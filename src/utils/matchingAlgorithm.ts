@@ -1,10 +1,13 @@
 import { UserProfile, TownLocation, RelationshipIntention } from '../types';
+import { calculateTownDistanceKm } from './cameroonTowns';
 
 export type MatchingSortMode = 'best_match' | 'same_town' | 'most_recent';
 
 export interface DiscoverFilterOptions {
   sortMode: MatchingSortMode;
   town: TownLocation | 'All';
+  country: string | 'All';
+  maxDistanceKm: number; // 0 = Any distance, else 25..500 km
   minAge: number;
   maxAge: number;
   intention: RelationshipIntention | 'All';
@@ -18,38 +21,36 @@ export interface MatchScoreResult {
   isSameTown: boolean;
   isSameIntention: boolean;
   isAgeCompatible: boolean;
+  distanceKm: number | null;
 }
 
 export const DEFAULT_DISCOVER_FILTERS: DiscoverFilterOptions = {
   sortMode: 'best_match',
   town: 'All',
+  country: 'All',
+  maxDistanceKm: 0,
   minAge: 18,
   maxAge: 55,
   intention: 'All'
 };
 
-/**
- * Calculates a matching compatibility score between the current user and a candidate.
- * Factors:
- * 1. Same Town / Proximity (35%)
- * 2. Shared Hobbies / Interests (30%)
- * 3. Relationship Intentions (25%)
- * 4. Age Proximity & Verification (10%)
- */
 export function calculateMatchScore(currentUser: UserProfile, candidate: UserProfile): MatchScoreResult {
-  let score = 42; // baseline foundation
+  let score = 42;
   const reasons: string[] = [];
 
-  // 1. Same Town / Location Proximity
   const isSameTown = candidate.town.toLowerCase() === currentUser.town.toLowerCase();
+  const distanceKm = calculateTownDistanceKm(currentUser.town, candidate.town);
+
   if (isSameTown) {
     score += 30;
     reasons.push(`Same town (${candidate.town})`);
+  } else if (distanceKm !== null && distanceKm <= 100) {
+    score += 14;
+    reasons.push(`${distanceKm} km away`);
   }
 
-  // 2. Shared Hobbies & Interests Overlap
   const userInterestsLower = (currentUser.interests || []).map(i => i.toLowerCase().trim());
-  const sharedInterests = (candidate.interests || []).filter(interest => 
+  const sharedInterests = (candidate.interests || []).filter(interest =>
     userInterestsLower.includes(interest.toLowerCase().trim())
   );
 
@@ -60,17 +61,15 @@ export function calculateMatchScore(currentUser: UserProfile, candidate: UserPro
     reasons.push(`${sharedInterests.length} shared hobby${sharedInterests.length > 1 ? 's' : ''} (${highlightInterests}${sharedInterests.length > 2 ? '...' : ''})`);
   }
 
-  // 3. Relationship Intentions
   const candidateIntents: string[] = candidate.relationshipIntentions || [candidate.relationshipIntention];
   const userIntents: string[] = currentUser.relationshipIntentions || [currentUser.relationshipIntention];
-  const isSameIntention = candidateIntents.some(ci => 
+  const isSameIntention = candidateIntents.some(ci =>
     userIntents.some(ui => ui === ci || (typeof ui === 'string' && ui.includes(ci)) || (typeof ci === 'string' && ci.includes(ui)))
   );
   if (isSameIntention) {
     score += 20;
-    reasons.push(`Shared intention`);
+    reasons.push('Shared intention');
   } else {
-    // Compatible intentions
     const compatiblePairs = [
       ['Relationship', 'Marriage'],
       ['Marriage', 'Relationship'],
@@ -83,11 +82,10 @@ export function calculateMatchScore(currentUser: UserProfile, candidate: UserPro
     );
     if (isCompatible) {
       score += 10;
-      reasons.push(`Compatible goal`);
+      reasons.push('Compatible goal');
     }
   }
 
-  // 4. Age Proximity
   let isAgeCompatible = false;
   if (candidate.age && currentUser.age) {
     const ageDiff = Math.abs(candidate.age - currentUser.age);
@@ -101,12 +99,10 @@ export function calculateMatchScore(currentUser: UserProfile, candidate: UserPro
     }
   }
 
-  // 5. Verification Bonus
   if (candidate.isVerified) {
     score += 5;
   }
 
-  // Normalization to 45% - 99%
   const matchPercentage = Math.min(99, Math.max(45, Math.round(score)));
 
   return {
@@ -116,13 +112,11 @@ export function calculateMatchScore(currentUser: UserProfile, candidate: UserPro
     sharedInterests,
     isSameTown,
     isSameIntention,
-    isAgeCompatible
+    isAgeCompatible,
+    distanceKm
   };
 }
 
-/**
- * Filters and sorts profiles according to active filters and matching algorithm.
- */
 export function filterAndRankProfiles(
   allProfiles: UserProfile[],
   currentUser: UserProfile,
@@ -130,24 +124,33 @@ export function filterAndRankProfiles(
   swipedIds: Set<string>,
   blockedIds: Set<string>
 ): { profile: UserProfile; match: MatchScoreResult }[] {
-  // 1. Basic eligibility filter (exclude self, swiped, blocked)
-  let eligible = allProfiles.filter(p => {
+  const eligible = allProfiles.filter(p => {
     if (p.id === currentUser.id) return false;
+    if (p.status === 'suspended' || p.status === 'banned') return false;
     if (blockedIds.has(p.id)) return false;
     if (swipedIds.has(p.id)) return false;
 
-    // Town filter
-    if (filters.town !== 'All' && p.town !== filters.town) {
+    if (filters.country && filters.country !== 'All') {
+      const pCountry = (p.nationality || 'Cameroon').toLowerCase();
+      if (pCountry !== filters.country.toLowerCase()) return false;
+    }
+
+    if (filters.town !== 'All' && p.town.toLowerCase() !== filters.town.toLowerCase()) {
       return false;
     }
 
-    // Age limit filter
+    if (filters.maxDistanceKm > 0) {
+      const dist = calculateTownDistanceKm(currentUser.town, p.town);
+      if (dist !== null && dist > filters.maxDistanceKm) {
+        return false;
+      }
+    }
+
     const age = p.age || 20;
     if (age < filters.minAge || age > filters.maxAge) {
       return false;
     }
 
-    // Relationship intention filter
     if (filters.intention !== 'All') {
       const pIntents: string[] = p.relationshipIntentions || [p.relationshipIntention];
       const matchIntent = pIntents.some(pi => pi === filters.intention || (typeof pi === 'string' && pi.includes(filters.intention)));
@@ -159,25 +162,23 @@ export function filterAndRankProfiles(
     return true;
   });
 
-  // 2. Compute match scores for each profile
   const scored = eligible.map(profile => ({
     profile,
     match: calculateMatchScore(currentUser, profile)
   }));
 
-  // 3. Sort based on selected algorithm mode
   if (filters.sortMode === 'best_match') {
-    // Highest compatibility score first
     scored.sort((a, b) => b.match.matchPercentage - a.match.matchPercentage);
   } else if (filters.sortMode === 'same_town') {
-    // Same town first, then score
     scored.sort((a, b) => {
       if (a.match.isSameTown && !b.match.isSameTown) return -1;
       if (!a.match.isSameTown && b.match.isSameTown) return 1;
+      const distA = a.match.distanceKm ?? 9999;
+      const distB = b.match.distanceKm ?? 9999;
+      if (distA !== distB) return distA - distB;
       return b.match.matchPercentage - a.match.matchPercentage;
     });
   } else if (filters.sortMode === 'most_recent') {
-    // Newest join date first
     scored.sort((a, b) => {
       const dateA = new Date(a.profile.createdAt || 0).getTime();
       const dateB = new Date(b.profile.createdAt || 0).getTime();

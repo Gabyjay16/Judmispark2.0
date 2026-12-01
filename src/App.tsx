@@ -1,19 +1,27 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  UserProfile, 
-  MatchConversation, 
-  InAppNotification 
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  UserProfile,
+  MatchConversation,
+  InAppNotification,
+  BroadcastAnnouncement
 } from './types';
-import { storage } from './utils/storage';
+import { storage, playChimeSound } from './utils/storage';
+import { realtime } from './utils/realtime';
+import { formatMoney } from './utils/currency';
+import { useTranslation } from './utils/i18n';
 import { DiscoverView } from './components/DiscoverView';
 import { MatchView } from './components/MatchView';
 import { LinkUpView } from './components/LinkUpView';
 import { TalkView } from './components/TalkView';
 import { EventsView } from './components/EventsView';
-import { WalletView } from './components/WalletView';
+import { LifestylePagesView } from './components/LifestylePagesView';
+import { JobsServicesView } from './components/JobsServicesView';
+import { TravelView } from './components/TravelView';
+import { WalletView, WalletTabType } from './components/WalletView';
 import { ProfileView } from './components/ProfileView';
 import { AdminView } from './components/AdminView';
 import { ChatModal } from './components/ChatModal';
+import { WebRTCCallModal } from './components/WebRTCCallModal';
 import { RegistrationModal } from './components/RegistrationModal';
 import { VoiceReportModal } from './components/VoiceReportModal';
 import { GiftSparkModal } from './components/GiftSparkModal';
@@ -21,32 +29,92 @@ import { ProfileDetailModal } from './components/ProfileDetailModal';
 import { NotificationsModal } from './components/NotificationsModal';
 import { ReferralPromoModal } from './components/ReferralPromoModal';
 import { LandingHomeView } from './components/LandingHomeView';
-import { 
-  Sparkles, 
-  Flame, 
-  MessageCircle, 
-  Zap, 
-  HeartHandshake, 
-  Calendar, 
-  Wallet, 
-  User, 
-  Bell, 
-  ShieldAlert, 
-  Users, 
-  Lock,
-  Crown
+import { KYCVerificationModal } from './components/KYCVerificationModal';
+import { PlatformSupportChatModal } from './components/PlatformSupportChatModal';
+import {
+  Flame,
+  MessageCircle,
+  Zap,
+  HeartHandshake,
+  Calendar,
+  Bell,
+  ShieldAlert,
+  Sparkles,
+  Briefcase,
+  Car,
+  X,
+  Radio,
+  CheckCircle2,
+  ArrowLeft,
+  Wallet
 } from 'lucide-react';
 
-type ActiveTab = 'discover' | 'matches' | 'linkup' | 'talk' | 'events' | 'wallet' | 'profile' | 'admin';
+type ActiveTab =
+  | 'discover'
+  | 'matches'
+  | 'linkup'
+  | 'talk'
+  | 'events'
+  | 'lifestyle'
+  | 'jobs'
+  | 'travel'
+  | 'wallet'
+  | 'profile'
+  | 'admin';
+
+const LIFESTYLE_SUB_TABS: ActiveTab[] = ['linkup', 'travel', 'talk'];
+
+const GUEST_VIEW_USER: UserProfile = {
+  id: 'guest_visitor',
+  walletId: 'GUEST-000000',
+  fullName: 'Guest Visitor',
+  displayName: 'Guest',
+  username: 'guest',
+  phoneNumber: '+237 600000000',
+  dateOfBirth: '2000-01-01',
+  age: 24,
+  gender: 'female',
+  genderPreference: 'everyone',
+  preferredLanguage: 'en',
+  nationality: 'Cameroon',
+  countryCode: 'CM',
+  currency: 'XAF',
+  town: 'Bamenda',
+  bio: '',
+  interests: [],
+  relationshipIntention: 'Friendship',
+  registrationVoiceUrl: '',
+  registrationVoiceDuration: 0,
+  registrationVoiceDate: new Date().toISOString(),
+  profilePicture:
+    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80',
+  photos: [],
+  isVerified: false,
+  isPremium: false,
+  referralCode: 'GUEST0',
+  registrationTier: 'simple',
+  role: 'user',
+  status: 'active',
+  createdAt: new Date().toISOString()
+};
 
 export default function App() {
+  const { lang, setLanguage, t } = useTranslation();
+
   const [currentUser, setCurrentUser] = useState<UserProfile>(storage.getCurrentUser());
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => storage.isUserLoggedIn());
+  const [guestBrowseView, setGuestBrowseView] = useState<'home' | 'travel' | 'jobs'>('home');
   const [activeTab, setActiveTab] = useState<ActiveTab>('discover');
-  
+  const [walletInitialTab, setWalletInitialTab] = useState<WalletTabType>('overview');
+
   // Modals state
-  const [isRegistrationOpen, setIsRegistrationOpen] = useState(false);
+  const [registrationModal, setRegistrationModal] = useState<{
+    open: boolean;
+    mode: 'simple' | 'full' | 'upgrade';
+  }>({ open: false, mode: 'simple' });
   const [isReferralPromoOpen, setIsReferralPromoOpen] = useState(false);
+  const [isKYCOpen, setIsKYCOpen] = useState(false);
+  const [isSupportChatOpen, setIsSupportChatOpen] = useState(false);
   const [activeChat, setActiveChat] = useState<{
     conversation: MatchConversation;
     otherUser: UserProfile;
@@ -58,66 +126,181 @@ export default function App() {
     conversation?: MatchConversation;
   } | null>(null);
 
-  const [activeGiftSpark, setActiveGiftSpark] = useState<UserProfile | null>(null);
+  const [activeGiftUser, setActiveGiftUser] = useState<UserProfile | null>(null);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [activeBroadcast, setActiveBroadcast] = useState<BroadcastAnnouncement | null>(null);
+  const [activeCall, setActiveCall] = useState<{
+    mode: 'outgoing' | 'incoming';
+    peerUser: UserProfile;
+    callType: 'audio' | 'video';
+    callId: string;
+    conversationId: string;
+    initialOffer?: RTCSessionDescriptionInit;
+  } | null>(null);
 
-  // Deep linking state for notifications
+  // Deep linking state
   const [talkInitialPostId, setTalkInitialPostId] = useState<string | null>(null);
   const [eventsInitialEventId, setEventsInitialEventId] = useState<string | null>(null);
+  const [eventsInitialEventCode, setEventsInitialEventCode] = useState<string | null>(null);
+  const [eventsInitialTicketCode, setEventsInitialTicketCode] = useState<string | null>(null);
+  const [travelInitialRideId, setTravelInitialRideId] = useState<string | null>(null);
 
   // App metrics
-  const [balance, setBalance] = useState<number>(0);
+  const [balanceCfa, setBalanceCfa] = useState<number>(0);
   const [notifications, setNotifications] = useState<InAppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
+
+  const tabEnterTimeRef = useRef<number>(Date.now());
+  const prevTabRef = useRef<ActiveTab>('discover');
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage((cur) => (cur === msg ? null : cur)), 3500);
+  };
 
   const refreshData = () => {
     const user = storage.getCurrentUser();
     setCurrentUser(user);
-    const bal = storage.calculateUserBalance(user.id);
-    setBalance(bal);
+    if (storage.isUserLoggedIn()) {
+      storage.checkAndNotifyDueAllowances(user.id);
+    }
+    setBalanceCfa(storage.calculateAvailableBalanceCfa(user.id));
 
     const notifs = storage.getUserNotifications(user.id);
     setNotifications(notifs);
-    setUnreadCount(notifs.filter(n => !n.read).length);
+    setUnreadCount(notifs.filter((n) => !n.read).length);
+
+    const now = Date.now();
+    const unreadBroadcast = storage
+      .getBroadcasts()
+      .find(
+        (b) =>
+          new Date(b.expiresAt).getTime() > now &&
+          (b.targetTown === 'All' || b.targetTown === user.town) &&
+          !b.readByUserIds.includes(user.id)
+      );
+    if (unreadBroadcast) {
+      setActiveBroadcast(unreadBroadcast);
+    }
   };
 
   useEffect(() => {
-    refreshData();
-    const unsubscribe = storage.onNotificationAdded(() => {
-      refreshData();
-    });
+    if (typeof window !== 'undefined') {
+      const path = window.location.pathname;
+      const evtMatch = path.match(/^\/event\/([A-Za-z0-9_-]+)/);
+      const tktMatch = path.match(/^\/ticket\/([A-Za-z0-9_-]+)/);
+      if (evtMatch) {
+        setEventsInitialEventCode(evtMatch[1]);
+        setActiveTab('events');
+      } else if (tktMatch) {
+        setEventsInitialTicketCode(tktMatch[1]);
+        setActiveTab('events');
+      }
+    }
 
-    // Check if user is logging in for the first time or has not seen the referral promo popup yet
+    refreshData();
+    const unsubscribe = storage.onNotificationAdded(() => refreshData());
+    const handleHydrated = () => refreshData();
+    window.addEventListener('judmispark_storage_hydrated', handleHydrated);
+
     const user = storage.getCurrentUser();
-    if (!storage.hasUserSeenReferralPromo(user.id)) {
-      const timer = setTimeout(() => {
-        setIsReferralPromoOpen(true);
-      }, 700);
+    if (storage.isUserLoggedIn() && user.preferredLanguage && user.preferredLanguage !== lang) {
+      setLanguage(user.preferredLanguage);
+    }
+
+    if (storage.isUserLoggedIn() && !storage.hasUserSeenReferralPromo(user.id)) {
+      const timer = setTimeout(() => setIsReferralPromoOpen(true), 700);
       return () => {
         clearTimeout(timer);
         unsubscribe();
+        window.removeEventListener('judmispark_storage_hydrated', handleHydrated);
       };
     }
-
     return () => {
       unsubscribe();
+      window.removeEventListener('judmispark_storage_hydrated', handleHydrated);
     };
   }, []);
+
+  // Real-time WebSocket presence + WebRTC incoming call signaling
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser.id) {
+      realtime.disconnect();
+      return;
+    }
+    realtime.connect(currentUser.id);
+    const unsubCall = realtime.subscribeCallSignals((signal) => {
+      if (signal.type === 'call:offer' && signal.toUserId === currentUser.id) {
+        const caller = storage.getUsers().find((u) => u.id === signal.fromUserId);
+        if (!caller) return;
+        setActiveCall((prev) => {
+          if (prev && prev.callId !== signal.callId) {
+            realtime.sendCallSignal({
+              type: 'call:reject',
+              callId: signal.callId,
+              fromUserId: currentUser.id,
+              toUserId: signal.fromUserId
+            });
+            return prev;
+          }
+          playChimeSound();
+          return {
+            mode: 'incoming',
+            peerUser: caller,
+            callType: signal.callType || 'audio',
+            callId: signal.callId,
+            conversationId: signal.conversationId || `conv_${caller.id}`,
+            initialOffer: signal.sdp
+          };
+        });
+      }
+    });
+    return () => {
+      unsubCall();
+    };
+  }, [isLoggedIn, currentUser.id]);
+
+  // 90-second activity heartbeat & page visit duration tracking
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    storage.recordHeartbeat(currentUser.id, activeTab);
+    const interval = setInterval(() => {
+      storage.recordHeartbeat(currentUser.id, activeTab);
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [isLoggedIn, currentUser.id, activeTab]);
+
+  useEffect(() => {
+    if (prevTabRef.current !== activeTab) {
+      const elapsedSec = (Date.now() - tabEnterTimeRef.current) / 1000;
+      storage.recordPageVisit(prevTabRef.current, elapsedSec);
+      prevTabRef.current = activeTab;
+      tabEnterTimeRef.current = Date.now();
+    }
+  }, [activeTab]);
 
   const handleCloseReferralPromo = () => {
     storage.markUserSeenReferralPromo(currentUser.id);
     setIsReferralPromoOpen(false);
   };
 
+  const handleDismissBroadcast = () => {
+    if (activeBroadcast) {
+      storage.markBroadcastRead(activeBroadcast.id, currentUser.id);
+      setActiveBroadcast(null);
+      refreshData();
+    }
+  };
+
   const handleStartChatWithUser = (targetUserId: string, initialMessage?: string) => {
     const allUsers = storage.getUsers();
-    const otherUser = allUsers.find(u => u.id === targetUserId);
+    const otherUser = allUsers.find((u) => u.id === targetUserId);
     if (!otherUser) return;
 
-    // Check if match conversation already exists
     const matches = storage.getMatches();
-    let conversation = matches.find(m => 
-      m.participants.includes(currentUser.id) && m.participants.includes(otherUser.id)
+    let conversation = matches.find(
+      (m) => m.participants.includes(currentUser.id) && m.participants.includes(otherUser.id)
     );
 
     if (!conversation) {
@@ -126,210 +309,392 @@ export default function App() {
         participants: [currentUser.id, otherUser.id],
         matchedAt: new Date().toISOString(),
         lastMessageAt: new Date().toISOString(),
-        lastMessageText: initialMessage || 'Connected via JudmiSpark',
+        lastMessageText: initialMessage || 'Connected via Judmi',
         lastMessageSenderId: currentUser.id,
-        userMessageCounts: {
-          [currentUser.id]: 0,
-          [otherUser.id]: 0
-        },
-        userHasSentVoiceNote: {
-          [currentUser.id]: false,
-          [otherUser.id]: false
-        },
+        userMessageCounts: { [currentUser.id]: 0, [otherUser.id]: 0 },
+        userHasSentVoiceNote: { [currentUser.id]: false, [otherUser.id]: false },
         isVoiceVerified: false,
-        isIdentityRevealed: {
-          [currentUser.id]: false,
-          [otherUser.id]: false
-        },
-        unreadCountByUser: {
-          [currentUser.id]: 0,
-          [otherUser.id]: 1
-        },
+        isIdentityRevealed: { [currentUser.id]: false, [otherUser.id]: false },
+        unreadCountByUser: { [currentUser.id]: 0, [otherUser.id]: 1 },
         status: 'active'
       };
-
       storage.setMatches([conversation, ...matches]);
     }
-
     setActiveChat({ conversation, otherUser });
   };
 
   const handleNotificationClick = (notif: InAppNotification) => {
-    // 1. Mark as read & update state
     storage.markNotificationAsRead(notif.id);
     refreshData();
     setIsNotificationsOpen(false);
 
-    // 2. Direct user to exact page and exact place/component
     switch (notif.type) {
       case 'match':
       case 'message':
       case 'voice_requirement': {
         const matches = storage.getMatches();
         const users = storage.getUsers();
-        
-        let conversation = matches.find(m => m.id === notif.relatedId);
-        
-        if (!conversation && notif.relatedId) {
-          conversation = matches.find(m => 
-            m.participants.includes(currentUser.id) && m.participants.includes(notif.relatedId!)
-          );
-        }
-
-        if (!conversation) {
-          conversation = matches.find(m => m.participants.includes(currentUser.id));
-        }
+        let conversation =
+          matches.find((m) => m.id === notif.relatedId) ||
+          (notif.relatedId
+            ? matches.find(
+                (m) => m.participants.includes(currentUser.id) && m.participants.includes(notif.relatedId!)
+              )
+            : undefined) ||
+          matches.find((m) => m.participants.includes(currentUser.id));
 
         if (conversation) {
-          const otherId = conversation.participants.find(id => id !== currentUser.id) || conversation.participants[0];
-          const otherUser = users.find(u => u.id === otherId);
+          const otherId =
+            conversation.participants.find((id) => id !== currentUser.id) || conversation.participants[0];
+          const otherUser = users.find((u) => u.id === otherId);
           if (otherUser) {
             setActiveChat({ conversation, otherUser });
             return;
           }
         }
-
-        if (notif.relatedId && notif.relatedId.startsWith('usr_')) {
+        if (notif.relatedId?.startsWith('usr_')) {
           handleStartChatWithUser(notif.relatedId);
           return;
         }
-
         setActiveTab('matches');
         break;
       }
 
-      case 'spark_received':
-      case 'spark_gift':
-      case 'withdrawal_status': {
+      case 'allowance_due':
+      case 'allowance_request':
+        setWalletInitialTab('allowances');
         setActiveTab('wallet');
         break;
-      }
 
-      case 'talk_reply': {
+      case 'spark_received':
+      case 'spark_gift':
+      case 'withdrawal_status':
+      case 'escrow_update':
+      case 'savings_invite':
+        setWalletInitialTab('overview');
+        setActiveTab('wallet');
+        break;
+
+      case 'kyc_status':
+        setIsKYCOpen(true);
+        break;
+
+      case 'travel_update':
+        setTravelInitialRideId(notif.relatedId || null);
+        setActiveTab('travel');
+        break;
+
+      case 'travel_route_alert':
+        setActiveTab('travel');
+        break;
+
+      case 'job_inquiry':
+      case 'saved_listing_alert':
+      case 'job_alert':
+        setActiveTab('jobs');
+        break;
+
+      case 'page_message':
+        setActiveTab('lifestyle');
+        break;
+
+      case 'talk_reply':
         setTalkInitialPostId(notif.relatedId || null);
         setActiveTab('talk');
         break;
-      }
 
-      case 'event_join': {
+      case 'event_join':
         setEventsInitialEventId(notif.relatedId || null);
         setActiveTab('events');
         break;
-      }
 
-      case 'linkup_reply': {
+      case 'linkup_reply':
         setActiveTab('linkup');
         break;
-      }
 
-      case 'premium_unlocked': {
+      case 'premium_unlocked':
         setActiveTab('profile');
         break;
-      }
 
-      case 'admin_alert':
-      case 'wallet_topup': {
-        if (storage.canUserApproveWallets(currentUser)) {
+      case 'admin_support':
+      case 'admin_welcome':
+      case 'welcome':
+        if (
+          (storage.canUserApproveWallets(currentUser) || currentUser.canSendBroadcasts) &&
+          notif.type === 'admin_support' &&
+          notif.relatedId &&
+          notif.relatedId !== currentUser.id
+        ) {
           setActiveTab('admin');
         } else {
-          setActiveTab('wallet');
+          setIsSupportChatOpen(true);
         }
         break;
-      }
 
-      default: {
-        if (notif.relatedId?.startsWith('evt_')) {
-          setEventsInitialEventId(notif.relatedId);
-          setActiveTab('events');
-        } else if (notif.relatedId?.startsWith('talk_')) {
-          setTalkInitialPostId(notif.relatedId);
-          setActiveTab('talk');
-        } else if (notif.relatedId?.startsWith('match_') || notif.relatedId?.startsWith('usr_')) {
-          handleStartChatWithUser(notif.relatedId.replace('match_', ''));
-        } else if (notif.relatedId?.startsWith('tx_') || notif.relatedId?.startsWith('SPK')) {
-          setActiveTab('wallet');
+      case 'admin_alert':
+      case 'wallet_topup':
+        if (storage.canUserApproveWallets(currentUser) || currentUser.canSendBroadcasts) {
+          setActiveTab('admin');
         } else {
-          setActiveTab('discover');
+          setWalletInitialTab('overview');
+          setActiveTab('wallet');
         }
         break;
-      }
+
+      default:
+        setActiveTab('discover');
+        break;
     }
   };
 
-  // If user is logged out, show the public Home / Landing Page
   if (!isLoggedIn) {
     return (
       <div className="min-h-screen bg-[#FAF4F0] text-[#2D151E] flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
-        <LandingHomeView
-          onOpenRegister={() => setIsRegistrationOpen(true)}
-          onLoginSuccess={(user) => {
-            setCurrentUser(user);
-            setIsLoggedIn(true);
-            storage.setUserLoggedIn(true);
-            refreshData();
-            setActiveTab('discover');
-          }}
-        />
+        {guestBrowseView === 'home' ? (
+          <LandingHomeView
+            onOpenRegister={(mode = 'simple') => setRegistrationModal({ open: true, mode })}
+            onLoginSuccess={(user) => {
+              setCurrentUser(user);
+              if (user.preferredLanguage) {
+                setLanguage(user.preferredLanguage);
+              }
+              setIsLoggedIn(true);
+              storage.setUserLoggedIn(true);
+              refreshData();
+              setActiveTab('discover');
+            }}
+            onBrowseTravel={() => setGuestBrowseView('travel')}
+            onBrowseJobs={() => setGuestBrowseView('jobs')}
+          />
+        ) : (
+          <div className="min-h-screen flex flex-col bg-[#FAF4F0]">
+            <header className="sticky top-0 z-40 bg-[#FAF4F0]/95 backdrop-blur-md border-b border-[#F0E2DA]">
+              <div className="max-w-3xl mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setGuestBrowseView('home')}
+                    className="py-1.5 px-3 rounded-full bg-white border border-[#E5D7CE] text-xs font-bold text-[#2D151E] flex items-center gap-1 cursor-pointer hover:bg-[#F8EFEA]"
+                  >
+                    <ArrowLeft size={13} />
+                    <span>{lang === 'fr' ? 'Accueil' : 'Home'}</span>
+                  </button>
 
-        {/* Registration Modal */}
+                  <div className="flex items-center gap-1 bg-[#F2E7DF] p-0.5 rounded-full border border-[#E5D7CE]">
+                    <button
+                      type="button"
+                      onClick={() => setGuestBrowseView('travel')}
+                      className={`px-3 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                        guestBrowseView === 'travel' ? 'bg-[#2D151E] text-white' : 'text-[#8A767E]'
+                      }`}
+                    >
+                      <Car size={12} /> {t.navTravel}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGuestBrowseView('jobs')}
+                      className={`px-3 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                        guestBrowseView === 'jobs' ? 'bg-[#2D151E] text-white' : 'text-[#8A767E]'
+                      }`}
+                    >
+                      <Briefcase size={12} /> {t.navJobs}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setRegistrationModal({ open: true, mode: 'simple' })}
+                    className="py-1.5 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                  >
+                    {t.simpleRegisterBtn}
+                  </button>
+                </div>
+              </div>
+            </header>
+
+            <main className="flex-1">
+              {guestBrowseView === 'travel' ? (
+                <TravelView
+                  currentUser={GUEST_VIEW_USER}
+                  isGuest={true}
+                  onRequireRegistration={(tier) =>
+                    setRegistrationModal({ open: true, mode: tier || 'simple' })
+                  }
+                />
+              ) : (
+                <JobsServicesView
+                  currentUser={GUEST_VIEW_USER}
+                  isGuest={true}
+                  onRequireRegistration={(tier) =>
+                    setRegistrationModal({ open: true, mode: tier || 'simple' })
+                  }
+                />
+              )}
+            </main>
+          </div>
+        )}
+
         <RegistrationModal
-          isOpen={isRegistrationOpen}
-          onClose={() => setIsRegistrationOpen(false)}
+          isOpen={registrationModal.open}
+          initialMode={registrationModal.mode}
+          onClose={() => setRegistrationModal({ open: false, mode: 'simple' })}
           onRegistered={(user) => {
             setCurrentUser(user);
+            if (user.preferredLanguage) {
+              setLanguage(user.preferredLanguage);
+            }
             setIsLoggedIn(true);
             storage.setUserLoggedIn(true);
-            setIsRegistrationOpen(false);
+            setRegistrationModal({ open: false, mode: 'simple' });
             refreshData();
-            setIsReferralPromoOpen(true);
-            setActiveTab('discover');
+            if (guestBrowseView === 'travel') {
+              setActiveTab('travel');
+            } else if (guestBrowseView === 'jobs') {
+              setActiveTab('jobs');
+            } else {
+              setActiveTab('discover');
+            }
+            setGuestBrowseView('home');
+            if (!user.isPremium) {
+              setIsReferralPromoOpen(true);
+            }
           }}
         />
       </div>
     );
   }
 
+  const showAdminHubBtn =
+    storage.canUserApproveWallets(currentUser) || Boolean(currentUser.canSendBroadcasts);
+  const isInsideLifestyleBranch =
+    activeTab === 'lifestyle' || LIFESTYLE_SUB_TABS.includes(activeTab);
+
+  const activeTabLabelMap: Record<ActiveTab, string> = {
+    discover: t.navDiscover,
+    matches: t.navMatch,
+    linkup: t.navLinkUp,
+    talk: t.navTalk,
+    events: t.navEvents,
+    lifestyle: t.navLifestyle,
+    jobs: t.navJobs,
+    travel: t.navTravel,
+    wallet: t.navWallet,
+    profile: t.navProfile,
+    admin: t.navAdmin
+  };
+
+  if (
+    isLoggedIn &&
+    (currentUser.status === 'suspended' || currentUser.status === 'banned') &&
+    currentUser.role !== 'admin'
+  ) {
+    return (
+      <div className="min-h-screen bg-[#FAF4F0] text-[#2D151E] flex flex-col items-center justify-center p-4 font-['Plus_Jakarta_Sans',sans-serif]">
+        <div className="bg-white border border-amber-300 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-xl text-center">
+          <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+            <ShieldAlert size={28} />
+          </div>
+          <h2 className="text-lg font-black text-[#2D151E]">
+            {currentUser.status === 'banned'
+              ? 'Account Permanently Suspended'
+              : 'Account Temporarily Suspended — Awaiting Admin Action'}
+          </h2>
+          <p className="text-xs text-[#8A767E] leading-relaxed">
+            {currentUser.suspensionReason ||
+              'Your account has received community reports and is temporarily paused while Platform Admin reviews the case.'}
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setIsSupportChatOpen(true)}
+              className="flex-1 py-2.5 px-4 rounded-full bg-[#FF4A70] text-white text-xs font-extrabold cursor-pointer"
+            >
+              Contact Platform Admin
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                realtime.disconnect();
+                storage.logoutUser();
+                setIsLoggedIn(false);
+                setGuestBrowseView('home');
+              }}
+              className="flex-1 py-2.5 px-4 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] text-xs font-bold cursor-pointer"
+            >
+              Log Out
+            </button>
+          </div>
+        </div>
+
+        {isSupportChatOpen && (
+          <PlatformSupportChatModal
+            currentUser={currentUser}
+            onClose={() => setIsSupportChatOpen(false)}
+            onRefresh={refreshData}
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#FAF4F0] text-[#2D151E] flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
-      {/* TOP APPLICATION BAR */}
+      {/* QUICK ACCESS HEADER */}
       <header className="sticky top-0 z-40 bg-[#FAF4F0]/90 backdrop-blur-md border-b border-[#F0E2DA]">
-        <div className="max-w-md md:max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
-          {/* Brand Logo with Coral 'J' circle as in screenshot */}
-          <div 
+        <div className="max-w-md md:max-w-3xl mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
+          {/* Brand */}
+          <div
             onClick={() => setActiveTab('discover')}
-            className="flex items-center gap-2.5 cursor-pointer select-none group"
+            className="flex items-center gap-2 cursor-pointer select-none group shrink-0"
           >
             <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#FF4A70] to-[#FF7B60] flex items-center justify-center text-white font-black text-sm shadow-md shadow-rose-500/20 group-hover:scale-105 transition-transform">
               J
             </div>
             <div>
-              <div className="flex items-center gap-1">
-                <span className="text-base font-black tracking-tight text-[#2D151E]">
-                  JudmiSpark
-                </span>
-                <span className="text-[10px] font-extrabold bg-[#FF4A70]/10 text-[#FF4A70] px-1.5 py-0.2 rounded-full border border-[#FF4A70]/20">
-                  CM
-                </span>
-              </div>
+              <span className="text-sm sm:text-base font-black tracking-tight text-[#2D151E] block leading-none">
+                Judmi
+              </span>
+              <span className="text-[10px] font-bold tracking-wider uppercase text-[#8A767E] block mt-0.5">
+                {activeTabLabelMap[activeTab]}
+              </span>
             </div>
           </div>
 
-          {/* Right Header Actions */}
-          <div className="flex items-center gap-2">
-            {/* Admin / Wallet Approver Hub button */}
-            {storage.canUserApproveWallets(currentUser) && (
+          {/* Right Quick Shortcuts */}
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {/* Wallet Quick Shortcut */}
+            <button
+              type="button"
+              onClick={() => {
+                setWalletInitialTab('overview');
+                setActiveTab('wallet');
+              }}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-extrabold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                activeTab === 'wallet'
+                  ? 'bg-[#FF4A70] text-white border-[#FF4A70]'
+                  : 'bg-white text-[#2D151E] border-[#E5D7CE] hover:bg-[#F8EFEA]'
+              }`}
+              title="Open Wallet"
+            >
+              <Wallet size={14} className={activeTab === 'wallet' ? 'text-white' : 'text-[#FF4A70]'} />
+              <span>{formatMoney(balanceCfa, currentUser)}</span>
+            </button>
+
+            {showAdminHubBtn && (
               <button
                 type="button"
                 onClick={() => setActiveTab('admin')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-bold transition cursor-pointer ${
+                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-full border text-xs font-bold transition cursor-pointer shrink-0 ${
                   activeTab === 'admin'
-                    ? 'bg-gradient-to-r from-[#F07238] via-[#F17E3F] to-[#E56830] text-white border-transparent shadow-md shadow-orange-500/20'
-                    : 'bg-[#F2E7DF] hover:bg-[#EBDED6] text-[#2D151E] border-[#E5D7CE]'
+                    ? 'bg-gradient-to-r from-[#F07238] to-[#E56830] text-white border-transparent'
+                    : 'bg-[#F2E7DF] text-[#2D151E] border-[#E5D7CE]'
                 }`}
-                title="Admin Dashboard & Wallet Approvals"
+                title="Admin & Moderation Hub"
               >
-                <ShieldAlert size={14} className={activeTab === 'admin' ? 'text-white' : 'text-[#F07238]'} />
-                <span className="hidden sm:inline">Admin Hub</span>
+                <ShieldAlert size={13} className={activeTab === 'admin' ? 'text-white' : 'text-[#F07238]'} />
+                <span className="hidden sm:inline">{t.navAdmin}</span>
               </button>
             )}
 
@@ -337,19 +702,79 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsNotificationsOpen(true)}
-              className="relative p-2 rounded-full bg-white text-[#2D151E] hover:bg-[#F8EFEA] border border-[#EADBD2] transition shadow-2xs cursor-pointer"
+              className="relative p-2 rounded-full bg-white text-[#2D151E] hover:bg-[#F8EFEA] border border-[#EADBD2] transition cursor-pointer shrink-0"
               title="Notifications"
             >
-              <Bell size={16} />
+              <Bell size={15} />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#FF4A70] text-white text-[10px] font-bold flex items-center justify-center shadow-md">
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#FF4A70] text-white text-[10px] font-bold flex items-center justify-center">
                   {unreadCount}
                 </span>
               )}
             </button>
+
+            {/* Profile Quick Shortcut */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('profile')}
+              className="w-8 h-8 rounded-full overflow-hidden border-2 border-[#FF4A70]/40 shrink-0 cursor-pointer"
+              title={t.navProfile}
+            >
+              <img
+                src={currentUser.profilePicture}
+                alt={currentUser.displayName}
+                className="w-full h-full object-cover"
+              />
+            </button>
           </div>
         </div>
+
+        {/* Back-to-Lifestyle & Switcher Bar when inside Link Up, Travel, or Talk */}
+        {LIFESTYLE_SUB_TABS.includes(activeTab) && (
+          <div className="max-w-md md:max-w-3xl mx-auto px-3 pb-2 flex items-center gap-1.5 overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => setActiveTab('lifestyle')}
+              className="px-3 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 bg-white border border-[#E5D7CE] text-[#2D151E] hover:bg-[#F8EFEA] cursor-pointer"
+            >
+              <ArrowLeft size={12} />
+              <span>{t.navLifestyle}</span>
+            </button>
+
+            {[
+              { id: 'linkup', label: t.navLinkUp, icon: Zap },
+              { id: 'travel', label: t.navTravel, icon: Car },
+              { id: 'talk', label: t.navTalk, icon: HeartHandshake }
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id as ActiveTab)}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition ${
+                    active
+                      ? 'bg-[#2D151E] text-white'
+                      : 'bg-white border border-[#E5D7CE] text-[#8A767E] hover:text-[#2D151E]'
+                  }`}
+                >
+                  <Icon size={12} />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </header>
+
+      {/* In-App Toast Banner */}
+      {toastMessage && (
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-[#2D151E] text-white px-4 py-2.5 rounded-full shadow-xl text-xs font-bold flex items-center gap-2">
+          <CheckCircle2 size={14} className="text-emerald-400 shrink-0" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
 
       {/* MAIN CONTENT ROUTE */}
       <main className="flex-1 flex flex-col min-h-0">
@@ -362,8 +787,9 @@ export default function App() {
             onBlockUser={(user) => {
               storage.addBlockedId(user.id);
               refreshData();
-              alert(`Blocked ${user.displayName}. Their profile will no longer appear.`);
+              showToast(`Blocked ${user.displayName}. Their profile will no longer appear.`);
             }}
+            onGiftSpark={(user) => setActiveGiftUser(user)}
           />
         )}
 
@@ -372,13 +798,25 @@ export default function App() {
             currentUser={currentUser}
             onOpenChat={(conv, other) => setActiveChat({ conversation: conv, otherUser: other })}
             onOpenProfile={(user) => setActiveProfileDetail(user)}
+            onOpenPremium={() => setIsReferralPromoOpen(true)}
+          />
+        )}
+
+        {activeTab === 'lifestyle' && (
+          <LifestylePagesView
+            currentUser={currentUser}
+            onOpenProfile={(user) => setActiveProfileDetail(user)}
+            onNavigate={(tab) => setActiveTab(tab)}
+            onOpenKYC={() => setIsKYCOpen(true)}
           />
         )}
 
         {activeTab === 'linkup' && (
           <LinkUpView
             currentUser={currentUser}
-            onOpenChatWithUser={(targetUserId, initialMsg) => handleStartChatWithUser(targetUserId, initialMsg)}
+            onOpenChatWithUser={(targetUserId, initialMsg) =>
+              handleStartChatWithUser(targetUserId, initialMsg)
+            }
           />
         )}
 
@@ -387,10 +825,13 @@ export default function App() {
             currentUser={currentUser}
             initialPostId={talkInitialPostId}
             onClearInitialPost={() => setTalkInitialPostId(null)}
-            onOpenPrivateTalkChat={(targetUserId, initialMsg) => handleStartChatWithUser(targetUserId, initialMsg)}
-            onReportContent={(type, id, name) => {
-              alert(`Report received for "${name}". The moderation team will review it.`);
+            onOpenPrivateTalkChat={(targetUserId, initialMsg) =>
+              handleStartChatWithUser(targetUserId, initialMsg)
+            }
+            onReportContent={(_type, _id, name) => {
+              showToast(`Report received for "${name}". The moderation team will review it.`);
             }}
+            onRefreshUser={refreshData}
           />
         )}
 
@@ -398,15 +839,47 @@ export default function App() {
           <EventsView
             currentUser={currentUser}
             initialEventId={eventsInitialEventId}
-            onClearInitialEvent={() => setEventsInitialEventId(null)}
+            initialEventCode={eventsInitialEventCode}
+            initialTicketCode={eventsInitialTicketCode}
+            onClearInitialEvent={() => {
+              setEventsInitialEventId(null);
+              setEventsInitialEventCode(null);
+              setEventsInitialTicketCode(null);
+            }}
+            onRefreshUser={refreshData}
+          />
+        )}
+
+        {activeTab === 'jobs' && (
+          <JobsServicesView
+            currentUser={currentUser}
+            onRequireRegistration={(tier) =>
+              setRegistrationModal({ open: true, mode: tier === 'full' ? 'upgrade' : 'simple' })
+            }
+            onRefreshUser={refreshData}
+          />
+        )}
+
+        {activeTab === 'travel' && (
+          <TravelView
+            currentUser={currentUser}
+            initialRideId={travelInitialRideId}
+            onClearInitialRide={() => setTravelInitialRideId(null)}
+            onRefreshUser={refreshData}
+            onOpenKYC={() => setIsKYCOpen(true)}
+            onRequireRegistration={(tier) =>
+              setRegistrationModal({ open: true, mode: tier === 'full' ? 'upgrade' : 'simple' })
+            }
           />
         )}
 
         {activeTab === 'wallet' && (
           <WalletView
             currentUser={currentUser}
+            initialTab={walletInitialTab}
             onRefreshUser={refreshData}
             onBack={() => setActiveTab('profile')}
+            onOpenKYC={() => setIsKYCOpen(true)}
           />
         )}
 
@@ -417,112 +890,128 @@ export default function App() {
             onLogout={() => {
               storage.logoutUser();
               setIsLoggedIn(false);
+              setGuestBrowseView('home');
             }}
-            onNavigateToWallet={() => setActiveTab('wallet')}
+            onNavigateToWallet={() => {
+              setWalletInitialTab('overview');
+              setActiveTab('wallet');
+            }}
+            onNavigateToAllowances={() => {
+              setWalletInitialTab('allowances');
+              setActiveTab('wallet');
+            }}
             onNavigateToAdmin={() => setActiveTab('admin')}
             onOpenReferralPromo={() => setIsReferralPromoOpen(true)}
+            onOpenKYC={() => setIsKYCOpen(true)}
+            onOpenSupportChat={() => setIsSupportChatOpen(true)}
+            onUpgradeFullRegistration={() => setRegistrationModal({ open: true, mode: 'upgrade' })}
           />
         )}
 
         {activeTab === 'admin' && (
-          <AdminView
-            currentUser={currentUser}
-            onExitAdmin={() => setActiveTab('profile')}
-          />
+          <AdminView currentUser={currentUser} onExitAdmin={() => setActiveTab('profile')} />
         )}
       </main>
 
-      {/* FLOATING SLEEK PILL DOCK (MATCHING SCREENSHOT AESTHETIC) */}
-      <nav id="bottom-navigation-bar" className="fixed bottom-3 left-1/2 -translate-x-1/2 z-40 w-[94%] max-w-md bg-[#221B1E]/95 backdrop-blur-md border border-white/10 rounded-full shadow-2xl px-2 py-1.5">
-        <div className="flex items-center justify-around">
-          {/* 1. Discover */}
+      {/* FLOATING 5-ITEM PILL DOCK: Discover · Match · Lifestyle · Jobs · Events */}
+      <nav
+        id="bottom-navigation-bar"
+        className="fixed bottom-3 left-1/2 -translate-x-1/2 z-40 w-[94%] max-w-md bg-white/95 backdrop-blur-md border border-[#E5D7CE] rounded-full shadow-2xl px-2 py-1.5"
+      >
+        <div className="grid grid-cols-5 items-center">
           <button
             type="button"
             onClick={() => setActiveTab('discover')}
-            className={`flex flex-col items-center justify-center p-1.5 rounded-xl transition cursor-pointer ${
-              activeTab === 'discover' 
-                ? 'text-[#FF4A70] font-bold' 
-                : 'text-[#A898A0] hover:text-white'
+            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-full transition cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTab === 'discover'
+                ? 'bg-[#FF4A70]/10 text-[#FF4A70] font-bold'
+                : 'text-[#8A767E] hover:text-[#2D151E]'
             }`}
           >
-            <Flame size={19} className={activeTab === 'discover' ? 'fill-[#FF4A70]/20' : ''} />
-            <span className="text-[10px] mt-0.5">Discover</span>
+            <Flame size={18} className={activeTab === 'discover' ? 'fill-[#FF4A70]/20' : ''} />
+            <span className="text-[10px] mt-0.5">{t.navDiscover}</span>
           </button>
 
-          {/* 2. Matches */}
           <button
             type="button"
             onClick={() => setActiveTab('matches')}
-            className={`flex flex-col items-center justify-center p-1.5 rounded-xl transition cursor-pointer ${
-              activeTab === 'matches' 
-                ? 'text-[#FF4A70] font-bold' 
-                : 'text-[#A898A0] hover:text-white'
+            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-full transition cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTab === 'matches'
+                ? 'bg-[#FF4A70]/10 text-[#FF4A70] font-bold'
+                : 'text-[#8A767E] hover:text-[#2D151E]'
             }`}
           >
-            <MessageCircle size={19} className={activeTab === 'matches' ? 'fill-[#FF4A70]/20' : ''} />
-            <span className="text-[10px] mt-0.5">Matches</span>
+            <MessageCircle size={18} />
+            <span className="text-[10px] mt-0.5">{t.navMatch}</span>
           </button>
 
-          {/* 3. Link Up */}
           <button
             type="button"
-            onClick={() => setActiveTab('linkup')}
-            className={`flex flex-col items-center justify-center p-1.5 rounded-xl transition cursor-pointer ${
-              activeTab === 'linkup' 
-                ? 'text-[#F39C24] font-bold' 
-                : 'text-[#A898A0] hover:text-white'
+            onClick={() => setActiveTab('lifestyle')}
+            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-full transition cursor-pointer whitespace-nowrap shrink-0 ${
+              isInsideLifestyleBranch
+                ? 'bg-[#FF4A70]/10 text-[#FF4A70] font-bold'
+                : 'text-[#8A767E] hover:text-[#2D151E]'
             }`}
           >
-            <Zap size={19} className={activeTab === 'linkup' ? 'fill-[#F39C24]/20' : ''} />
-            <span className="text-[10px] mt-0.5">Link Up</span>
+            <Sparkles size={18} />
+            <span className="text-[10px] mt-0.5">{t.navLifestyle}</span>
           </button>
 
-          {/* 4. Talk */}
           <button
             type="button"
-            onClick={() => setActiveTab('talk')}
-            className={`flex flex-col items-center justify-center p-1.5 rounded-xl transition cursor-pointer ${
-              activeTab === 'talk' 
-                ? 'text-[#FF4A70] font-bold' 
-                : 'text-[#A898A0] hover:text-white'
+            onClick={() => setActiveTab('jobs')}
+            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-full transition cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTab === 'jobs'
+                ? 'bg-[#FF4A70]/10 text-[#FF4A70] font-bold'
+                : 'text-[#8A767E] hover:text-[#2D151E]'
             }`}
           >
-            <HeartHandshake size={19} />
-            <span className="text-[10px] mt-0.5">Talk</span>
+            <Briefcase size={18} />
+            <span className="text-[10px] mt-0.5">{t.navJobs}</span>
           </button>
 
-          {/* 5. Events */}
           <button
             type="button"
             onClick={() => setActiveTab('events')}
-            className={`flex flex-col items-center justify-center p-1.5 rounded-xl transition cursor-pointer ${
-              activeTab === 'events' 
-                ? 'text-[#FF4A70] font-bold' 
-                : 'text-[#A898A0] hover:text-white'
+            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-full transition cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTab === 'events'
+                ? 'bg-[#FF4A70]/10 text-[#FF4A70] font-bold'
+                : 'text-[#8A767E] hover:text-[#2D151E]'
             }`}
           >
-            <Calendar size={19} />
-            <span className="text-[10px] mt-0.5">Events</span>
-          </button>
-
-          {/* 6. Profile */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('profile')}
-            className={`flex flex-col items-center justify-center p-1.5 rounded-xl transition cursor-pointer ${
-              activeTab === 'profile' 
-                ? 'text-[#FF4A70] font-bold' 
-                : 'text-[#A898A0] hover:text-white'
-            }`}
-          >
-            <User size={19} />
-            <span className="text-[10px] mt-0.5">Profile</span>
+            <Calendar size={18} />
+            <span className="text-[10px] mt-0.5">{t.navEvents}</span>
           </button>
         </div>
       </nav>
 
+      {/* ACTIVE BROADCAST ANNOUNCEMENT POP-UP */}
+      {activeBroadcast && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] flex items-center gap-1">
+                <Radio size={11} /> SYSTEM ANNOUNCEMENT ({activeBroadcast.targetTown})
+              </span>
+              <button type="button" onClick={handleDismissBroadcast} className="cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+            <h3 className="text-base font-black text-[#2D151E]">{activeBroadcast.title}</h3>
+            <p className="text-xs text-[#2D151E]/90 leading-relaxed">{activeBroadcast.message}</p>
+            <button
+              type="button"
+              onClick={handleDismissBroadcast}
+              className="w-full py-2.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-xs font-extrabold cursor-pointer"
+            >
+              Got It
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* MODALS */}
-      {/* 1. Chat Modal with 5-Message Voice Verification & Locks */}
       {activeChat && (
         <ChatModal
           currentUser={currentUser}
@@ -530,25 +1019,77 @@ export default function App() {
           otherUser={activeChat.otherUser}
           onClose={() => setActiveChat(null)}
           onOpenProfile={(u) => setActiveProfileDetail(u)}
-          onGiftSpark={(recipient) => setActiveGiftSpark(recipient)}
-          onReportVoiceIdentity={(conv, other) => setActiveVoiceReport({ reportedUser: other, conversation: conv })}
+          onGiftSpark={(recipient) => setActiveGiftUser(recipient)}
+          onReportVoiceIdentity={(conv, other) =>
+            setActiveVoiceReport({ reportedUser: other, conversation: conv })
+          }
+          onStartCall={(callType, peerUser, conv) => {
+            setActiveCall({
+              mode: 'outgoing',
+              peerUser,
+              callType,
+              callId: `call_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              conversationId: conv.id
+            });
+          }}
           onRefresh={refreshData}
         />
       )}
 
-      {/* 2. Registration Modal with Mandatory Voice Introduction */}
+      {activeCall && (
+        <WebRTCCallModal
+          currentUser={currentUser}
+          peerUser={activeCall.peerUser}
+          callType={activeCall.callType}
+          mode={activeCall.mode}
+          callId={activeCall.callId}
+          conversationId={activeCall.conversationId}
+          initialOffer={activeCall.initialOffer}
+          onClose={() => setActiveCall(null)}
+        />
+      )}
+
+      {isSupportChatOpen && (
+        <PlatformSupportChatModal
+          currentUser={currentUser}
+          onClose={() => setIsSupportChatOpen(false)}
+          onRefresh={refreshData}
+        />
+      )}
+
       <RegistrationModal
-        isOpen={isRegistrationOpen}
-        onClose={() => setIsRegistrationOpen(false)}
+        isOpen={registrationModal.open}
+        initialMode={registrationModal.mode}
+        existingUser={registrationModal.mode === 'upgrade' ? currentUser : null}
+        onClose={() => setRegistrationModal({ open: false, mode: 'simple' })}
         onRegistered={(user) => {
           setCurrentUser(user);
-          setIsRegistrationOpen(false);
+          if (user.preferredLanguage) {
+            setLanguage(user.preferredLanguage);
+          }
+          setIsLoggedIn(true);
+          storage.setUserLoggedIn(true);
+          setRegistrationModal({ open: false, mode: 'simple' });
           refreshData();
-          setIsReferralPromoOpen(true);
+          showToast(
+            user.registrationTier === 'full'
+              ? lang === 'fr'
+                ? 'Inscription complète réussie ! Tous les avantages VIP sont débloqués.'
+                : 'Full Registration complete! All VIP perks unlocked.'
+              : lang === 'fr'
+              ? 'Profil mis à jour !'
+              : 'Profile updated!'
+          );
         }}
       />
 
-      {/* 3. Voice Identity Report Modal */}
+      <KYCVerificationModal
+        currentUser={currentUser}
+        isOpen={isKYCOpen}
+        onClose={() => setIsKYCOpen(false)}
+        onSubmitted={() => refreshData()}
+      />
+
       {activeVoiceReport && (
         <VoiceReportModal
           currentUser={currentUser}
@@ -562,20 +1103,18 @@ export default function App() {
         />
       )}
 
-      {/* 4. Gift Spark Modal */}
-      {activeGiftSpark && (
+      {activeGiftUser && (
         <GiftSparkModal
           currentUser={currentUser}
-          recipient={activeGiftSpark}
-          onClose={() => setActiveGiftSpark(null)}
+          recipient={activeGiftUser}
+          onClose={() => setActiveGiftUser(null)}
           onGiftSent={() => {
-            setActiveGiftSpark(null);
+            setActiveGiftUser(null);
             refreshData();
           }}
         />
       )}
 
-      {/* 5. Full Profile Detail Modal */}
       {activeProfileDetail && (
         <ProfileDetailModal
           user={activeProfileDetail}
@@ -583,7 +1122,7 @@ export default function App() {
           onGift={() => {
             const u = activeProfileDetail;
             setActiveProfileDetail(null);
-            setActiveGiftSpark(u);
+            setActiveGiftUser(u);
           }}
           onReport={() => {
             const u = activeProfileDetail;
@@ -597,7 +1136,6 @@ export default function App() {
         />
       )}
 
-      {/* 6. Notifications Modal */}
       {isNotificationsOpen && (
         <NotificationsModal
           notifications={notifications}
@@ -610,7 +1148,6 @@ export default function App() {
         />
       )}
 
-      {/* 7. First-Time Login Referral & Free Premium VIP Modal */}
       <ReferralPromoModal
         isOpen={isReferralPromoOpen}
         currentUser={currentUser}

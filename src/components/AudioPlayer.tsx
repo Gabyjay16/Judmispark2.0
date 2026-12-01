@@ -82,8 +82,8 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
 
   const fallbackSpeechPlayback = () => {
     const textToSpeak = isRegistrationVoice
-      ? `Hello, my name is ${userName}. I am happy to be on JudmiSpark.`
-      : `Voice note from ${userName} on JudmiSpark.`;
+      ? `Hello, my name is ${userName}. I am happy to be on Judmi.`
+      : `Voice note from ${userName} on Judmi.`;
 
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();

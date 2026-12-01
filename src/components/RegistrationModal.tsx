@@ -1,36 +1,41 @@
-import React, { useState } from 'react';
-import { 
-  TownLocation, 
-  RelationshipIntention, 
-  UserProfile 
+import React, { useState, useEffect } from 'react';
+import {
+  TownLocation,
+  RelationshipIntention,
+  UserProfile
 } from '../types';
 import { AudioRecorder } from './AudioRecorder';
 import { RecordedAudioData } from '../utils/audio';
 import { storage } from '../utils/storage';
+import { processAndUploadMediaFile } from '../utils/mediaUpload';
 import { COUNTRIES, getCountryByName, CountryData } from '../utils/countries';
-import { getStoredLanguage, setStoredLanguage, SupportedLanguage } from '../utils/i18n';
-import { 
-  User, 
-  MapPin, 
-  Calendar, 
-  Sparkles, 
-  Lock, 
-  Phone, 
-  ArrowRight, 
-  ArrowLeft, 
-  CheckCircle2, 
-  Crown, 
-  Globe, 
+import { setStoredLanguage, SupportedLanguage, useTranslation } from '../utils/i18n';
+import {
+  User,
+  Calendar,
+  Lock,
+  Phone,
+  ArrowRight,
+  ArrowLeft,
+  CheckCircle2,
+  Crown,
+  Globe,
   Languages,
   Eye,
   EyeOff,
-  Mail
+  Mail,
+  AtSign,
+  Camera,
+  Zap,
+  Mic
 } from 'lucide-react';
 
 interface RegistrationModalProps {
   isOpen: boolean;
   onClose: () => void;
   onRegistered: (user: UserProfile) => void;
+  initialMode?: 'simple' | 'full' | 'upgrade';
+  existingUser?: UserProfile | null;
 }
 
 interface IntentionOption {
@@ -94,8 +99,8 @@ const RELATIONSHIP_INTENTIONS_LIST: IntentionOption[] = [
 ];
 
 const INTEREST_OPTIONS = [
-  'Music', 'Acoustic', 'Technology', 'Startups', 'Travel', 
-  'Foodie', 'Art', 'Fashion', 'Fitness', 'Hiking', 
+  'Music', 'Acoustic', 'Technology', 'Startups', 'Travel',
+  'Foodie', 'Art', 'Fashion', 'Fitness', 'Hiking',
   'Photography', 'Gaming', 'Books', 'Coffee', 'Basketball'
 ];
 
@@ -109,13 +114,31 @@ const DEFAULT_AVATARS: Record<string, string> = {
 export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   isOpen,
   onClose,
-  onRegistered
+  onRegistered,
+  initialMode = 'simple',
+  existingUser = null
 }) => {
-  const [lang, setLang] = useState<SupportedLanguage>(getStoredLanguage());
+  const { lang, setLang } = useTranslation();
+  const [mode, setMode] = useState<'simple' | 'full' | 'upgrade'>(initialMode);
   const [step, setStep] = useState<1 | 2>(1);
+
+  // Simple registration state (Name, Email or Phone, Country, Town, Language, Password)
+  const [simpleForm, setSimpleForm] = useState({
+    name: '',
+    contact: '',
+    nationality: 'Cameroon',
+    town: 'Bamenda' as TownLocation,
+    customTown: '',
+    language: lang as SupportedLanguage,
+    password: '',
+    confirmPassword: ''
+  });
+
+  // Full / Upgrade registration state
   const [formData, setFormData] = useState({
     fullName: '',
     displayName: '',
+    username: '',
     email: '',
     phoneNumber: '',
     pin: '',
@@ -128,6 +151,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     town: 'Bamenda' as TownLocation,
     customTown: '',
     neighborhood: '',
+    profilePhotoUrl: '',
     bio: '',
     interests: ['Music', 'Travel'] as string[],
     relationshipIntentions: [] as RelationshipIntention[]
@@ -138,15 +162,51 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setMode(initialMode);
+    setStep(1);
+    setError(null);
+    if (existingUser) {
+      const country = getCountryByName(existingUser.nationality || 'Cameroon');
+      setFormData(prev => ({
+        ...prev,
+        fullName: existingUser.fullName || existingUser.displayName,
+        displayName: existingUser.displayName,
+        username: existingUser.username || existingUser.displayName.toLowerCase().replace(/[^a-z0-9]/g, '') + Math.floor(10 + Math.random() * 89),
+        email: existingUser.email || '',
+        phoneNumber: existingUser.phoneNumber || '',
+        pin: existingUser.pin || '123456',
+        confirmPin: existingUser.pin || '123456',
+        nationality: country.name,
+        town: existingUser.town || country.towns[0] || 'Bamenda',
+        profilePhotoUrl: existingUser.profilePicture || '',
+        bio: existingUser.bio || '',
+        relationshipIntentions: existingUser.relationshipIntentions || ['Relationship']
+      }));
+    }
+  }, [isOpen, initialMode, existingUser]);
+
   if (!isOpen) return null;
 
-  const currentCountry: CountryData = getCountryByName(formData.nationality);
-  const isCameroon = currentCountry.code === 'CM';
+  const activeNationality = mode === 'simple' ? simpleForm.nationality : formData.nationality;
+  const currentCountry: CountryData = getCountryByName(activeNationality);
 
-  const toggleLang = () => {
-    const nextLang: SupportedLanguage = lang === 'en' ? 'fr' : 'en';
+  const toggleLang = (target?: SupportedLanguage) => {
+    const nextLang: SupportedLanguage = target || (lang === 'en' ? 'fr' : 'en');
     setLang(nextLang);
     setStoredLanguage(nextLang);
+    setSimpleForm(prev => ({ ...prev, language: nextLang }));
+  };
+
+  const handleSimpleCountryChange = (countryName: string) => {
+    const c = getCountryByName(countryName);
+    setSimpleForm(prev => ({
+      ...prev,
+      nationality: c.name,
+      town: c.towns[0] || 'Bamenda',
+      customTown: ''
+    }));
   };
 
   const handleCountryChange = (countryName: string) => {
@@ -169,48 +229,143 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
   const handleInterestToggle = (interest: string) => {
     if (formData.interests.includes(interest)) {
-      setFormData({
-        ...formData,
-        interests: formData.interests.filter(i => i !== interest)
-      });
-    } else {
-      if (formData.interests.length < 6) {
-        setFormData({
-          ...formData,
-          interests: [...formData.interests, interest]
-        });
-      }
+      setFormData({ ...formData, interests: formData.interests.filter(i => i !== interest) });
+    } else if (formData.interests.length < 6) {
+      setFormData({ ...formData, interests: [...formData.interests, interest] });
     }
   };
 
   const handleIntentionToggle = (intent: RelationshipIntention) => {
     const current = formData.relationshipIntentions;
     if (current.includes(intent)) {
-      // User can uncheck any checked intention
-      setFormData({
-        ...formData,
-        relationshipIntentions: current.filter(i => i !== intent)
-      });
+      setFormData({ ...formData, relationshipIntentions: current.filter(i => i !== intent) });
+    } else if (current.length < 2) {
+      setFormData({ ...formData, relationshipIntentions: [...current, intent] });
     } else {
-      if (current.length < 2) {
-        setFormData({
-          ...formData,
-          relationshipIntentions: [...current, intent]
-        });
-      } else {
-        // If 2 already selected, replace the 2nd one
-        setFormData({
-          ...formData,
-          relationshipIntentions: [current[0], intent]
-        });
-      }
+      setFormData({ ...formData, relationshipIntentions: [current[0], intent] });
     }
   };
 
+  // ================= SIMPLE REGISTRATION SUBMIT =================
+  const handleSimpleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = simpleForm.name.trim();
+    const cleanContact = simpleForm.contact.trim();
+    if (!cleanName) {
+      setError(lang === 'fr' ? 'Veuillez entrer votre nom.' : 'Please enter your name.');
+      return;
+    }
+    if (!cleanContact) {
+      setError(lang === 'fr' ? 'Veuillez entrer votre email ou numéro de téléphone.' : 'Please enter your email or phone number.');
+      return;
+    }
+    const isEmail = cleanContact.includes('@');
+    const users = storage.getUsers();
+    if (isEmail) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanContact.toLowerCase())) {
+        setError(lang === 'fr' ? 'Adresse email invalide.' : 'Please enter a valid email address.');
+        return;
+      }
+      if (users.some(u => (u.email || '').trim().toLowerCase() === cleanContact.toLowerCase())) {
+        setError(lang === 'fr' ? 'Un compte existe déjà avec cet email.' : 'An account with this email already exists.');
+        return;
+      }
+    } else {
+      const digits = cleanContact.replace(/[^0-9]/g, '');
+      if (digits.length < 6) {
+        setError(lang === 'fr' ? 'Numéro de téléphone invalide.' : 'Please enter a valid phone number.');
+        return;
+      }
+    }
+
+    if (simpleForm.password.trim().length < 6) {
+      setError(lang === 'fr' ? 'Le mot de passe doit contenir au moins 6 caractères.' : 'Password must be at least 6 characters.');
+      return;
+    }
+    if (simpleForm.password !== simpleForm.confirmPassword) {
+      setError(lang === 'fr' ? 'Les mots de passe ne correspondent pas.' : 'Passwords do not match.');
+      return;
+    }
+
+    const country = getCountryByName(simpleForm.nationality);
+    const finalTown = simpleForm.town === 'custom' ? (simpleForm.customTown.trim() || country.towns[0]) : simpleForm.town;
+    const randomSuffix = Math.floor(100000 + Math.random() * 900000);
+    const baseUsername = cleanName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'member';
+    const newUser: UserProfile = {
+      id: `usr_${Date.now()}`,
+      username: `${baseUsername}_${randomSuffix.toString().slice(-3)}`,
+      fullName: cleanName,
+      displayName: cleanName.split(' ')[0] || cleanName,
+      email: isEmail ? cleanContact.toLowerCase() : `${baseUsername}${randomSuffix}@judmi.app`,
+      phoneNumber: isEmail ? `${country.dialCode} 600000000` : cleanContact,
+      pin: simpleForm.password.trim(),
+      password: simpleForm.password.trim(),
+      role: 'user',
+      dateOfBirth: '2000-01-01',
+      age: 24,
+      gender: 'female',
+      genderPreference: 'everyone',
+      nationality: country.name,
+      countryCode: country.code,
+      currency: country.currency,
+      preferredLanguage: simpleForm.language,
+      town: finalTown,
+      profilePicture: DEFAULT_AVATARS.female,
+      photos: [DEFAULT_AVATARS.female],
+      bio: simpleForm.language === 'fr' ? 'Nouveau membre sur la plateforme.' : 'New community member.',
+      interests: ['Networking', 'Travel'],
+      relationshipIntention: 'Networking',
+      relationshipIntentions: ['Networking'],
+      registrationTier: 'simple',
+      hasSeenDiscoverHints: false,
+      isVerified: false,
+      kycStatus: 'unverified',
+      status: 'active',
+      registrationVoiceUrl: '',
+      registrationVoiceDuration: 4,
+      registrationVoiceDate: new Date().toISOString(),
+      isPremium: false,
+      referralCode: `${baseUsername.toUpperCase().slice(0, 6)}${Math.floor(10 + Math.random() * 89)}`,
+      walletId: `WLT-${randomSuffix}`,
+      discreteTalkNotifications: true,
+      createdAt: new Date().toISOString()
+    };
+
+    setStoredLanguage(simpleForm.language);
+    setLang(simpleForm.language);
+    storage.setCurrentUser(newUser);
+    storage.setUserLoggedIn(true);
+    storage.deliverWelcomeMessageToNewUser(newUser);
+
+    storage.addNotification({
+      id: `notif_simple_${Date.now()}`,
+      userId: newUser.id,
+      title: simpleForm.language === 'fr' ? 'Compte rapide activé !' : 'Simple Account Ready!',
+      message: simpleForm.language === 'fr'
+        ? 'Vous pouvez maintenant discuter, sauvegarder, noter et réserver des trajets. Complétez l’inscription complète pour créer des offres et débloquer le VIP.'
+        : 'You can now chat, save listings, post reviews, and book rides. Complete Full Registration anytime to post jobs/services and unlock Free VIP.',
+      type: 'system',
+      read: false,
+      createdAt: new Date().toISOString()
+    });
+
+    onRegistered(newUser);
+  };
+
+  // ================= FULL / UPGRADE STEP 1 =================
   const handleStep1Next = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.fullName.trim() || !formData.displayName.trim()) {
       setError(lang === 'fr' ? 'Veuillez renseigner votre nom complet et pseudo' : 'Please fill in your full name and display name');
+      return;
+    }
+    const cleanUsername = formData.username.trim().toLowerCase().replace(/^@/, '');
+    if (!cleanUsername || cleanUsername.length < 3 || !/^[a-z0-9_]+$/.test(cleanUsername)) {
+      setError(lang === 'fr' ? "Le nom d'utilisateur doit contenir au moins 3 lettres/chiffres" : 'Username must be at least 3 letters, numbers, or underscores');
+      return;
+    }
+    if (!existingUser && !storage.isUsernameAvailable(cleanUsername)) {
+      setError(lang === 'fr' ? "Ce nom d'utilisateur est déjà pris" : 'That @username is already taken. Please choose another.');
       return;
     }
     const cleanEmail = formData.email.trim().toLowerCase();
@@ -218,25 +373,23 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       setError(lang === 'fr' ? 'Veuillez entrer une adresse email valide' : 'Please enter a valid email address');
       return;
     }
-    const existingUsers = storage.getUsers();
-    if (existingUsers.some(u => (u.email || '').trim().toLowerCase() === cleanEmail)) {
-      setError(lang === 'fr' ? 'Un compte existe déjà avec cette adresse email' : 'An account with this email already exists');
-      return;
+    if (!existingUser) {
+      const existingUsers = storage.getUsers();
+      if (existingUsers.some(u => (u.email || '').trim().toLowerCase() === cleanEmail)) {
+        setError(lang === 'fr' ? 'Un compte existe déjà avec cette adresse email' : 'An account with this email already exists');
+        return;
+      }
     }
     if (!formData.phoneNumber.trim()) {
       setError(lang === 'fr' ? 'Veuillez entrer votre numéro de téléphone mobile' : 'Please enter your mobile phone number');
       return;
     }
-    if (formData.pin.trim().length !== 6) {
-      setError(lang === 'fr' ? 'Le mot de passe doit comporter exactement 6 caractères' : 'Password must be exactly 6 characters');
-      return;
-    }
-    if (!formData.confirmPin || formData.confirmPin.trim() === '') {
-      setError(lang === 'fr' ? 'Veuillez retaper votre mot de passe pour le confirmer' : 'Please retype your password to confirm');
+    if (formData.pin.trim().length < 6) {
+      setError(lang === 'fr' ? 'Le mot de passe doit comporter au moins 6 caractères' : 'Password must be at least 6 characters');
       return;
     }
     if (formData.pin.trim() !== formData.confirmPin.trim()) {
-      setError(lang === 'fr' ? 'Les deux mots de passe ne correspondent pas. Veuillez vérifier.' : 'Passwords do not match. Please verify both entries.');
+      setError(lang === 'fr' ? 'Les deux mots de passe ne correspondent pas.' : 'Passwords do not match.');
       return;
     }
     if (formData.town === 'custom' && !formData.customTown.trim()) {
@@ -251,37 +404,34 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     setStep(2);
   };
 
-  const handleVoiceCompleted = (voiceData: RecordedAudioData) => {
-    setRecordedVoice(voiceData);
-  };
-
   const handleFinalSubmit = () => {
     if (!recordedVoice) {
-      setError(lang === 'fr' ? "Un enregistrement vocal de présentation est obligatoire pour valider votre compte." : 'A permanent registration voice recording is required before completing registration.');
+      setError(lang === 'fr' ? "Un enregistrement vocal de présentation est obligatoire." : 'A permanent registration voice recording is required before completing registration.');
       return;
     }
 
     const age = calculateAge(formData.dateOfBirth);
     const randomSuffix = Math.floor(100000 + Math.random() * 900000);
-    const newUserId = `usr_${Date.now()}`;
     const cleanDisplayName = formData.displayName.replace(/\s+/g, '').toUpperCase();
     const finalTown = formData.town === 'custom' ? formData.customTown.trim() : formData.town;
 
-    const defaultPic = DEFAULT_AVATARS[formData.gender] || DEFAULT_AVATARS.female;
-    const finalIntentions = formData.relationshipIntentions.length > 0 
-      ? formData.relationshipIntentions 
+    const defaultPic = formData.profilePhotoUrl || existingUser?.profilePicture || DEFAULT_AVATARS[formData.gender] || DEFAULT_AVATARS.female;
+    const finalIntentions = formData.relationshipIntentions.length > 0
+      ? formData.relationshipIntentions
       : (['Relationship'] as RelationshipIntention[]);
     const finalIntentionString = finalIntentions.join(' & ');
 
     const newUser: UserProfile = {
-      id: newUserId,
+      ...(existingUser || {}),
+      id: existingUser ? existingUser.id : `usr_${Date.now()}`,
+      username: formData.username.trim().toLowerCase().replace(/^@/, ''),
       fullName: formData.fullName,
       displayName: formData.displayName,
       email: formData.email.trim().toLowerCase(),
       phoneNumber: formData.phoneNumber,
       pin: formData.pin.trim(),
       password: formData.pin.trim(),
-      role: 'user',
+      role: existingUser?.role || 'user',
       dateOfBirth: formData.dateOfBirth,
       age: age || 22,
       gender: formData.gender,
@@ -293,27 +443,31 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       town: finalTown,
       neighborhood: formData.neighborhood || undefined,
       profilePicture: defaultPic,
-      photos: [defaultPic],
-      bio: formData.bio || (lang === 'fr' ? 'Nouveau membre sur JudmiSpark ! Ravis de faire des connaissances.' : 'New member on JudmiSpark! Looking to connect.'),
+      photos: existingUser?.photos?.length ? existingUser.photos : [defaultPic],
+      bio: formData.bio || (lang === 'fr' ? 'Membre vérifié prêt à se connecter.' : 'Verified member ready to connect.'),
       interests: formData.interests.length > 0 ? formData.interests : ['Music', 'Travel'],
       relationshipIntention: finalIntentionString,
       relationshipIntentions: finalIntentions,
-      isVerified: true,
+      registrationTier: 'full',
+      hasSeenDiscoverHints: existingUser ? Boolean(existingUser.hasSeenDiscoverHints) : false,
+      isVerified: existingUser?.kycStatus === 'approved',
+      kycStatus: existingUser?.kycStatus || 'unverified',
       status: 'active',
       registrationVoiceUrl: recordedVoice.blobUrl,
       registrationVoiceDuration: recordedVoice.duration,
       registrationVoiceDate: new Date().toISOString(),
-      isPremium: false,
-      referralCode: `${cleanDisplayName}${Math.floor(10 + Math.random() * 89)}`,
-      walletId: `SPK-${randomSuffix}`,
-      createdAt: new Date().toISOString()
+      // Rule #7: Completing second/full registration automatically unlocks all Premium VIP services!
+      isPremium: true,
+      referralCode: existingUser?.referralCode || `${cleanDisplayName}${Math.floor(10 + Math.random() * 89)}`,
+      walletId: existingUser?.walletId || `WLT-${randomSuffix}`,
+      discreteTalkNotifications: true,
+      createdAt: existingUser?.createdAt || new Date().toISOString()
     };
 
-    // Save user to storage
     storage.setCurrentUser(newUser);
+    storage.setUserLoggedIn(true);
 
-    // Process referral if a referral code was provided
-    if (formData.referralCode && formData.referralCode.trim()) {
+    if (!existingUser && formData.referralCode && formData.referralCode.trim()) {
       const refResult = storage.processReferralRegistration(
         newUser.id,
         newUser.displayName,
@@ -324,9 +478,9 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
           id: `notif_ref_applied_${Date.now()}`,
           userId: newUser.id,
           title: lang === 'fr' ? 'Code de parrainage activé ✨' : 'Referral Link Verified ✨',
-          message: lang === 'fr' 
-            ? `Vous vous êtes inscrit avec le lien de parrainage de ${refResult.referrerName || 'un ami'} ! Il a reçu son statut VIP Premium.` 
-            : `You registered using ${refResult.referrerName || 'a friend'}'s referral link! They received automatic JudmiSpark Premium VIP access.`,
+          message: lang === 'fr'
+            ? `Vous avez utilisé le code de ${refResult.referrerName || 'un ami'} !`
+            : `You registered using ${refResult.referrerName || 'a friend'}'s referral link!`,
           type: 'system',
           read: false,
           createdAt: new Date().toISOString()
@@ -334,14 +488,17 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       }
     }
 
-    // Give welcome notification
+    if (!existingUser) {
+      storage.deliverWelcomeMessageToNewUser(newUser);
+    }
+
     storage.addNotification({
       id: `notif_${Date.now()}`,
       userId: newUser.id,
-      title: lang === 'fr' ? 'Bienvenue sur JudmiSpark ! ✨' : 'Welcome to JudmiSpark! ✨',
-      message: lang === 'fr' 
-        ? `Votre identité vocale permanente est enregistrée. Découvrez les profils à ${newUser.town} (${currentCountry.flag} ${newUser.nationality || 'Cameroun'}) !`
-        : `Your permanent voice identity has been registered. Discover people in ${newUser.town} (${currentCountry.flag} ${newUser.nationality || 'Cameroon'})!`,
+      title: lang === 'fr' ? 'Inscription Complète & VIP Débloqué ! 👑' : 'Full Registration Complete & VIP Unlocked! 👑',
+      message: lang === 'fr'
+        ? `Tous les services Premium VIP sont maintenant activés pour vous à ${newUser.town}. Vous pouvez aussi publier des emplois et services.`
+        : `All Premium VIP services are now unlocked for you in ${newUser.town}. You can now also create jobs and services.`,
       type: 'system',
       read: false,
       createdAt: new Date().toISOString()
@@ -353,33 +510,38 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md overflow-y-auto py-4 sm:py-8 px-3 sm:px-4 flex justify-center items-start">
       <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-lg w-full p-4 sm:p-6 space-y-4 shadow-2xl relative my-auto animate-in fade-in zoom-in-95 duration-200">
-        
+
         {/* Top Header & Language Switcher */}
         <div className="flex items-center justify-between pb-3 border-b border-[#EFE3DB]">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#F73B66] via-[#FF5864] to-[#FF874F] flex items-center justify-center text-white font-black text-sm shadow-xs">
-              ⚡
+              {mode === 'simple' ? <Zap size={15} /> : <Crown size={15} />}
             </div>
             <div>
               <h2 className="text-base font-extrabold text-[#2D151E]">
-                {lang === 'fr' ? 'Rejoindre JudmiSpark' : 'Join JudmiSpark'}
+                {mode === 'upgrade'
+                  ? (lang === 'fr' ? 'Compléter l’inscription (VIP gratuit)' : 'Complete Full Registration (Free VIP)')
+                  : mode === 'simple'
+                  ? (lang === 'fr' ? 'Inscription Rapide' : 'Simple Registration')
+                  : (lang === 'fr' ? 'Inscription Complète (VIP)' : 'Full Registration (Free VIP)')}
               </h2>
               <p className="text-[10px] text-[#8A767E]">
-                {lang === 'fr' ? 'Vérification vocale anti-usurpation' : 'Voice-Verified Anti-Catfish Community'}
+                {mode === 'simple'
+                  ? (lang === 'fr' ? 'Accès rapide aux discussions, trajets, avis & favoris' : 'Quick access to chat, saves, reviews & ride bookings')
+                  : (lang === 'fr' ? 'Débloque tous les services VIP + publication d’emplois & services' : 'Unlocks all Premium VIP features + post jobs & services')}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Language Toggle */}
             <button
               type="button"
-              onClick={toggleLang}
+              onClick={() => toggleLang()}
               className="py-1 px-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] text-xs font-bold border border-[#E5D7CE] flex items-center gap-1.5 transition cursor-pointer"
               title="Switch language / Changer de langue"
             >
               <Languages size={13} className="text-[#FF4A70]" />
-              <span>{lang === 'en' ? '🇬🇧 EN' : '🇫🇷 FR'}</span>
+              <span>{lang === 'en' ? 'EN' : 'FR'}</span>
             </button>
 
             <button
@@ -392,32 +554,42 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
           </div>
         </div>
 
-        {/* Step Indicator */}
-        <div className="flex items-center justify-between text-xs font-bold text-[#8A767E] px-1">
-          <div className="flex items-center gap-2">
-            <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs ${
-              step === 1 ? 'bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white shadow-2xs' : 'bg-emerald-600 text-white'
-            }`}>
-              {step === 1 ? '1' : '✓'}
-            </span>
-            <span className={step === 1 ? 'text-[#2D151E]' : 'text-[#8A767E]'}>
-              {lang === 'fr' ? 'Profil & Localité' : 'Profile & Location'}
-            </span>
+        {/* Mode Switcher (unless upgrading existing simple account) */}
+        {mode !== 'upgrade' && (
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE]">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('simple');
+                setError(null);
+              }}
+              className={`py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                mode === 'simple'
+                  ? 'bg-white text-[#2D151E] shadow-xs border border-[#EFE3DB]'
+                  : 'text-[#8A767E] hover:text-[#2D151E]'
+              }`}
+            >
+              <Zap size={13} className="text-[#FF4A70]" />
+              <span>{lang === 'fr' ? 'Simple (Rapide)' : 'Simple (Quick)'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('full');
+                setStep(1);
+                setError(null);
+              }}
+              className={`py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                mode === 'full'
+                  ? 'bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white shadow-xs'
+                  : 'text-[#8A767E] hover:text-[#2D151E]'
+              }`}
+            >
+              <Crown size={13} />
+              <span>{lang === 'fr' ? 'Complète (VIP)' : 'Full (Free VIP)'}</span>
+            </button>
           </div>
-
-          <div className="h-0.5 flex-1 mx-3 bg-[#EFE3DB]" />
-
-          <div className="flex items-center gap-2">
-            <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs ${
-              step === 2 ? 'bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white shadow-2xs' : 'bg-[#FAF4F0] text-[#8A767E] border border-[#E5D7CE]'
-            }`}>
-              2
-            </span>
-            <span className={step === 2 ? 'text-[#2D151E]' : 'text-[#8A767E]'}>
-              {lang === 'fr' ? 'Empreinte Vocale' : 'Voice Identity'}
-            </span>
-          </div>
-        </div>
+        )}
 
         {error && (
           <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
@@ -425,136 +597,130 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
           </div>
         )}
 
-        {/* STEP 1: Details */}
-        {step === 1 && (
-          <form onSubmit={handleStep1Next} className="space-y-3.5">
-            {/* Names */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  {lang === 'fr' ? 'Nom Complet' : 'Full Name'}
-                </label>
-                <div className="relative">
-                  <User size={14} className="absolute left-3 top-3 text-[#8A767E]" />
-                  <input
-                    type="text"
-                    required
-                    value={formData.fullName}
-                    onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                    placeholder="e.g. Sarah Nfor"
-                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E] placeholder-[#8A767E] focus:outline-none focus:border-[#FF4A70]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  {lang === 'fr' ? 'Pseudo public' : 'Display Name'}
-                </label>
+        {/* ================= SIMPLE REGISTRATION FORM ================= */}
+        {mode === 'simple' && (
+          <form onSubmit={handleSimpleSubmit} className="space-y-3.5">
+            <div>
+              <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                {lang === 'fr' ? 'Nom' : 'Name'}
+              </label>
+              <div className="relative">
+                <User size={14} className="absolute left-3 top-3 text-[#8A767E]" />
                 <input
                   type="text"
                   required
-                  value={formData.displayName}
-                  onChange={(e) => setFormData({ ...formData, displayName: e.target.value })}
-                  placeholder="e.g. Sarah"
-                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 px-3 text-xs text-[#2D151E] placeholder-[#8A767E] focus:outline-none focus:border-[#FF4A70]"
+                  value={simpleForm.name}
+                  onChange={(e) => setSimpleForm({ ...simpleForm, name: e.target.value })}
+                  placeholder={lang === 'fr' ? 'ex: Sarah Nfor' : 'e.g. Sarah Nfor'}
+                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
                 />
               </div>
             </div>
 
-            {/* NATIONALITY SELECTION */}
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-semibold text-[#2D151E]">
-                  {lang === 'fr' ? 'Nationalité / Pays d’origine' : 'Nationality / Country'}
-                </label>
-                <span className="text-[10px] text-[#FF4A70] font-semibold flex items-center gap-1">
-                  <Globe size={11} />
-                  <span>{currentCountry.currency}</span>
-                </span>
-              </div>
+              <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                {lang === 'fr' ? 'Email ou Numéro de Téléphone' : 'Email or Phone Number'}
+              </label>
               <div className="relative">
+                <Mail size={14} className="absolute left-3 top-3 text-[#8A767E]" />
+                <input
+                  type="text"
+                  required
+                  value={simpleForm.contact}
+                  onChange={(e) => setSimpleForm({ ...simpleForm, contact: e.target.value })}
+                  placeholder="you@email.com or +237 671..."
+                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                  {lang === 'fr' ? 'Pays' : 'Country'}
+                </label>
                 <select
-                  value={formData.nationality}
-                  onChange={(e) => handleCountryChange(e.target.value)}
-                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-3 pr-8 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70] appearance-none cursor-pointer"
+                  value={simpleForm.nationality}
+                  onChange={(e) => handleSimpleCountryChange(e.target.value)}
+                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 px-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70] cursor-pointer"
                 >
                   {COUNTRIES.map(c => (
                     <option key={c.code} value={c.name}>
-                      {c.flag} {c.name} ({c.dialCode}) - {c.currency}
+                      {c.flag} {c.name} ({c.currency})
                     </option>
                   ))}
                 </select>
-                <span className="absolute right-3 top-3 text-xs text-[#8A767E] pointer-events-none">▼</span>
-              </div>
-              {!isCameroon && (
-                <p className="text-[10px] text-[#8A767E] mt-1">
-                  {lang === 'fr'
-                    ? `🌍 Devise configurée : ${currentCountry.currency}. Code téléphonique : ${currentCountry.dialCode}`
-                    : `🌍 Currency configured: ${currentCountry.currency}. Dial code: ${currentCountry.dialCode}`}
-                </p>
-              )}
-            </div>
-
-            {/* Email Address (Used for login) & Mobile Phone */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  {lang === 'fr' ? 'Adresse Email (Connexion)' : 'Email Address (Login)'}
-                </label>
-                <div className="relative">
-                  <Mail size={14} className="absolute left-3 top-3 text-[#8A767E]" />
-                  <input
-                    type="email"
-                    required
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    placeholder="e.g. user@gmail.com"
-                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E] placeholder-[#8A767E] focus:outline-none focus:border-[#FF4A70]"
-                  />
-                </div>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  {lang === 'fr' ? 'Numéro Mobile (MoMo)' : 'Mobile Phone (MoMo)'}
+                  {lang === 'fr' ? `Ville (${currentCountry.name})` : `Town (${currentCountry.name})`}
                 </label>
-                <div className="relative">
-                  <Phone size={14} className="absolute left-3 top-3 text-[#8A767E]" />
+                <select
+                  value={simpleForm.town}
+                  onChange={(e) => setSimpleForm({ ...simpleForm, town: e.target.value as TownLocation })}
+                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 px-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70] cursor-pointer"
+                >
+                  {currentCountry.towns.map(t => (
+                    <option key={t} value={t}>{t}</option>
+                  ))}
+                  <option value="custom">{lang === 'fr' ? 'Autre ville...' : 'Other City...'}</option>
+                </select>
+                {simpleForm.town === 'custom' && (
                   <input
-                    type="tel"
+                    type="text"
                     required
-                    value={formData.phoneNumber}
-                    onChange={(e) => setFormData({ ...formData, phoneNumber: e.target.value })}
-                    placeholder={`e.g. ${currentCountry.dialCode} 671...`}
-                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E] placeholder-[#8A767E] focus:outline-none focus:border-[#FF4A70]"
+                    value={simpleForm.customTown}
+                    onChange={(e) => setSimpleForm({ ...simpleForm, customTown: e.target.value })}
+                    placeholder={lang === 'fr' ? 'Nom de la ville' : 'Enter town name'}
+                    className="mt-1.5 w-full bg-[#FAF4F0] border border-[#FF4A70] rounded-xl py-2 px-3 text-xs text-[#2D151E]"
                   />
-                </div>
+                )}
               </div>
             </div>
 
-            {/* Password & Retype Password */}
+            <div>
+              <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                {lang === 'fr' ? 'Langue préférée' : 'Preferred Language'}
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {(['en', 'fr'] as SupportedLanguage[]).map(code => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => toggleLang(code)}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                      simpleForm.language === code
+                        ? 'bg-[#FF4A70] text-white border-[#FF4A70]'
+                        : 'bg-[#FAF4F0] text-[#5C454F] border-[#E5D7CE]'
+                    }`}
+                  >
+                    {code === 'en' ? 'English (EN)' : 'Français (FR)'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  {lang === 'fr' ? 'Mot de passe (6 caractères)' : 'Password (6 characters)'}
+                  {lang === 'fr' ? 'Mot de passe (6+ car.)' : 'Password (6+ chars)'}
                 </label>
                 <div className="relative">
                   <Lock size={14} className="absolute left-3 top-3 text-[#8A767E]" />
                   <input
                     type={showPassword ? 'text' : 'password'}
-                    maxLength={6}
-                    minLength={6}
                     required
-                    value={formData.pin}
-                    onChange={(e) => setFormData({ ...formData, pin: e.target.value })}
-                    placeholder="e.g. 123456"
-                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-9 text-xs text-[#2D151E] placeholder-[#8A767E] focus:outline-none focus:border-[#FF4A70]"
+                    minLength={6}
+                    value={simpleForm.password}
+                    onChange={(e) => setSimpleForm({ ...simpleForm, password: e.target.value })}
+                    placeholder="••••••"
+                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-9 text-xs text-[#2D151E]"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-2.5 text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
+                    className="absolute right-3 top-2.5 text-[#8A767E] cursor-pointer"
                   >
                     {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
                   </button>
@@ -563,273 +729,498 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  {lang === 'fr' ? 'Retaper le mot de passe' : 'Retype Password'}
+                  {lang === 'fr' ? 'Confirmer mot de passe' : 'Confirm Password'}
                 </label>
-                <div className="relative">
-                  <Lock size={14} className="absolute left-3 top-3 text-[#8A767E]" />
-                  <input
-                    type={showConfirmPassword ? 'text' : 'password'}
-                    maxLength={6}
-                    minLength={6}
-                    required
-                    value={formData.confirmPin}
-                    onChange={(e) => setFormData({ ...formData, confirmPin: e.target.value })}
-                    placeholder="e.g. 123456"
-                    className={`w-full bg-[#FAF4F0] border rounded-xl py-2.5 pl-9 pr-9 text-xs text-[#2D151E] placeholder-[#8A767E] focus:outline-none ${
-                      formData.confirmPin && formData.pin !== formData.confirmPin
-                        ? 'border-rose-400 focus:border-rose-500'
-                        : formData.confirmPin && formData.pin === formData.confirmPin
-                        ? 'border-emerald-500 focus:border-emerald-600'
-                        : 'border-[#E5D7CE] focus:border-[#FF4A70]'
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                    className="absolute right-3 top-2.5 text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
-                  >
-                    {showConfirmPassword ? <EyeOff size={14} /> : <Eye size={14} />}
-                  </button>
-                </div>
-                {formData.confirmPin && formData.pin !== formData.confirmPin && (
-                  <p className="text-[10px] text-rose-600 mt-1">
-                    {lang === 'fr' ? 'Les mots de passe ne correspondent pas' : 'Passwords do not match'}
-                  </p>
-                )}
-                {formData.confirmPin && formData.pin === formData.confirmPin && formData.pin.length === 6 && (
-                  <p className="text-[10px] text-emerald-700 mt-1 flex items-center gap-1">
-                    <CheckCircle2 size={11} />
-                    <span>{lang === 'fr' ? 'Mots de passe identiques' : 'Passwords match'}</span>
-                  </p>
-                )}
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={simpleForm.confirmPassword}
+                  onChange={(e) => setSimpleForm({ ...simpleForm, confirmPassword: e.target.value })}
+                  placeholder="••••••"
+                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 px-3 text-xs text-[#2D151E]"
+                />
               </div>
-            </div>
-
-            {/* Location & DOB */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  {lang === 'fr' ? 'Ville / Localité' : 'Town / City'}
-                </label>
-                <select
-                  value={formData.town}
-                  onChange={(e) => setFormData({ ...formData, town: e.target.value as TownLocation })}
-                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 px-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70] cursor-pointer"
-                >
-                  {currentCountry.towns.map(t => (
-                    <option key={t} value={t}>{t}</option>
-                  ))}
-                  <option value="custom">✏️ {lang === 'fr' ? 'Autre ville...' : 'Other City...'}</option>
-                </select>
-
-                {formData.town === 'custom' && (
-                  <div className="mt-1.5">
-                    <input
-                      type="text"
-                      required
-                      placeholder={lang === 'fr' ? 'Entrez votre ville' : 'Enter your town/city name'}
-                      value={formData.customTown}
-                      onChange={(e) => setFormData({ ...formData, customTown: e.target.value })}
-                      className="w-full bg-[#FAF4F0] border border-[#FF4A70] rounded-xl py-2 px-3 text-xs text-[#2D151E] placeholder-[#8A767E] focus:outline-none"
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  {lang === 'fr' ? 'Date de Naissance' : 'Date of Birth'}
-                </label>
-                <div className="relative">
-                  <Calendar size={14} className="absolute left-3 top-3 text-[#8A767E]" />
-                  <input
-                    type="date"
-                    value={formData.dateOfBirth}
-                    onChange={(e) => setFormData({ ...formData, dateOfBirth: e.target.value })}
-                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Gender & Preference */}
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  {lang === 'fr' ? 'Genre' : 'Gender'}
-                </label>
-                <select
-                  value={formData.gender}
-                  onChange={(e) => setFormData({ ...formData, gender: e.target.value as any })}
-                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 px-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70] cursor-pointer"
-                >
-                  <option value="female">{lang === 'fr' ? 'Femme' : 'Woman'}</option>
-                  <option value="male">{lang === 'fr' ? 'Homme' : 'Man'}</option>
-                  <option value="non-binary">{lang === 'fr' ? 'Non-binaire' : 'Non-binary'}</option>
-                  <option value="other">{lang === 'fr' ? 'Autre' : 'Other'}</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  {lang === 'fr' ? 'Je cherche' : 'Looking For'}
-                </label>
-                <select
-                  value={formData.genderPreference}
-                  onChange={(e) => setFormData({ ...formData, genderPreference: e.target.value as any })}
-                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 px-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70] cursor-pointer"
-                >
-                  <option value="everyone">{lang === 'fr' ? 'Tout le monde' : 'Everyone'}</option>
-                  <option value="men">{lang === 'fr' ? 'Des Hommes' : 'Men'}</option>
-                  <option value="women">{lang === 'fr' ? 'Des Femmes' : 'Women'}</option>
-                </select>
-              </div>
-            </div>
-
-            {/* RELATIONSHIP INTENTIONS (CHOOSE UP TO TWO) */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-semibold text-[#2D151E]">
-                  {lang === 'fr' ? 'Intentions Relationnelles' : 'Relationship Intentions'}
-                </label>
-                <span className="text-[11px] font-bold text-[#FF4A70] bg-[#FAF4F0] px-2.5 py-0.5 rounded-full border border-[#FF4A70]/30">
-                  {lang === 'fr' 
-                    ? `Choisissez jusqu'à 2 (${formData.relationshipIntentions.length}/2)` 
-                    : `Choose up to 2 (${formData.relationshipIntentions.length}/2)`}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {RELATIONSHIP_INTENTIONS_LIST.map((item) => {
-                  const isSelected = formData.relationshipIntentions.includes(item.value);
-                  return (
-                    <button
-                      key={item.value}
-                      type="button"
-                      onClick={() => handleIntentionToggle(item.value)}
-                      className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2.5 ${
-                        isSelected
-                          ? 'bg-[#FAF4F0] border-[#FF4A70] text-[#2D151E] shadow-2xs ring-1 ring-[#FF4A70]/40'
-                          : 'bg-[#FAF4F0] border-[#E5D7CE] text-[#5C454F] hover:border-[#FF4A70]/40'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="text-xl shrink-0">{item.icon}</span>
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold truncate">
-                            {lang === 'fr' ? item.labelFr : item.labelEn}
-                          </p>
-                          <p className="text-[10px] text-[#8A767E] truncate">
-                            {lang === 'fr' ? item.descFr : item.descEn}
-                          </p>
-                        </div>
-                      </div>
-                      <div className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 text-[10px] ${
-                        isSelected 
-                          ? 'bg-[#FF4A70] border-[#FF4A70] text-white font-bold' 
-                          : 'border-[#E5D7CE]'
-                      }`}>
-                        {isSelected && '✓'}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Referral Code (Optional) */}
-            <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-3 space-y-1">
-              <div className="flex items-center gap-1.5 text-[#FF4A70] text-xs font-bold">
-                <Crown size={14} />
-                <span>{lang === 'fr' ? 'Lien de parrainage (Optionnel)' : 'Friend Referral Code (Optional)'}</span>
-              </div>
-              <input
-                type="text"
-                placeholder="e.g. BRANDON92"
-                value={formData.referralCode}
-                onChange={(e) => setFormData({ ...formData, referralCode: e.target.value.toUpperCase() })}
-                className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2 text-xs font-mono font-bold text-[#2D151E] uppercase placeholder-[#8A767E] focus:outline-none focus:border-[#FF4A70]"
-              />
-              <p className="text-[10px] text-[#8A767E]">
-                {lang === 'fr' 
-                  ? 'Si un ami vous a invité, entrez son code pour lui débloquer le VIP Premium gratuitement !'
-                  : 'Entering a friend\'s code gives them automatic Free JudmiSpark Premium VIP!'}
-              </p>
             </div>
 
             <button
               type="submit"
-              className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs shadow-md shadow-rose-500/20 transition cursor-pointer flex items-center justify-center gap-2"
+              className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs shadow-md shadow-rose-500/20 transition cursor-pointer flex items-center justify-center gap-2"
             >
-              <span>{lang === 'fr' ? 'Continuer vers l\'enregistrement vocal' : 'Continue to Voice Recording'}</span>
+              <span>{lang === 'fr' ? 'Créer mon compte rapide' : 'Create Simple Account'}</span>
               <ArrowRight size={14} />
             </button>
           </form>
         )}
 
-        {/* STEP 2: Mandatory Voice Intro Recording */}
-        {step === 2 && (
-          <div className="space-y-4">
-            <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-4 space-y-2">
-              <div className="flex items-center gap-2 text-[#FF4A70] font-bold text-xs">
-                <Sparkles size={16} />
-                <span>{lang === 'fr' ? 'Vérification Vocale Permanente Obligatoire' : 'Permanent Voice Note Verification'}</span>
-              </div>
-              <p className="text-xs text-[#5C454F] leading-relaxed">
-                {lang === 'fr'
-                  ? `Pour garantir une communauté 100% sans usurpation d'identité en ${currentCountry.name}, chaque profil doit enregistrer une note vocale d'introduction de 5 à 15 secondes. Cela prouve que vous êtes bien la personne sur vos photos.`
-                  : `To eliminate romance scams and fake profiles in ${currentCountry.name}, every member must record a 5-15 second voice greeting. This is permanently attached to your profile to prove authenticity.`}
-              </p>
-              <div className="bg-white p-2.5 rounded-xl border border-[#E5D7CE] text-[11px] text-[#8A767E] italic">
-                "{lang === 'fr' 
-                  ? `Bonjour, je suis ${formData.displayName || 'votre nom'} à ${formData.town === 'custom' ? formData.customTown : formData.town} (${currentCountry.name}). Ravis de vous rencontrer sur JudmiSpark !`
-                  : `Hey, I'm ${formData.displayName || 'your name'} in ${formData.town === 'custom' ? formData.customTown : formData.town} (${currentCountry.name}). Excited to meet real people on JudmiSpark!`}"
-              </div>
-            </div>
-
-            {/* Audio Recorder Component */}
-            <AudioRecorder
-              isRegistration={true}
-              userName={formData.displayName}
-              onRecordingComplete={handleVoiceCompleted}
-            />
-
-            {recordedVoice && (
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-2 text-emerald-700 text-xs font-semibold">
-                <CheckCircle2 size={16} />
-                <span>
-                  {lang === 'fr' 
-                    ? `Voix enregistrée (${recordedVoice.duration}s). Prêt à finaliser votre compte !`
-                    : `Voice recorded (${recordedVoice.duration}s). Ready to activate your account!`}
+        {/* ================= FULL / UPGRADE REGISTRATION ================= */}
+        {mode !== 'simple' && (
+          <>
+            <div className="flex items-center justify-between text-xs font-bold text-[#8A767E] px-1">
+              <div className="flex items-center gap-2">
+                <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs ${
+                  step === 1 ? 'bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white shadow-2xs' : 'bg-emerald-600 text-white'
+                }`}>
+                  {step === 1 ? '1' : '✓'}
+                </span>
+                <span className={step === 1 ? 'text-[#2D151E]' : 'text-[#8A767E]'}>
+                  {lang === 'fr' ? 'Profil & Localité' : 'Profile & Location'}
                 </span>
               </div>
+
+              <div className="h-0.5 flex-1 mx-3 bg-[#EFE3DB]" />
+
+              <div className="flex items-center gap-2">
+                <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs ${
+                  step === 2 ? 'bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white shadow-2xs' : 'bg-[#FAF4F0] text-[#8A767E] border border-[#E5D7CE]'
+                }`}>
+                  2
+                </span>
+                <span className={step === 2 ? 'text-[#2D151E]' : 'text-[#8A767E]'}>
+                  {lang === 'fr' ? 'Empreinte Vocale' : 'Voice Identity'}
+                </span>
+              </div>
+            </div>
+
+            {step === 1 && (
+              <form onSubmit={handleStep1Next} className="space-y-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                      {lang === 'fr' ? 'Nom Complet' : 'Full Name'}
+                    </label>
+                    <div className="relative">
+                      <User size={14} className="absolute left-3 top-3 text-[#8A767E]" />
+                      <input
+                        type="text"
+                        required
+                        value={formData.fullName}
+                        onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                        placeholder="e.g. Sarah Nfor"
+                        className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                      {lang === 'fr' ? 'Pseudo public' : 'Display Name'}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={formData.displayName}
+                      onChange={(e) => setFormData({ ...formData, displayName: e.target.value })}
+                      placeholder="e.g. Sarah"
+                      className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 px-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                      Unique @username
+                    </label>
+                    <div className="relative">
+                      <AtSign size={14} className="absolute left-3 top-3 text-[#8A767E]" />
+                      <input
+                        type="text"
+                        required
+                        value={formData.username}
+                        onChange={(e) => setFormData({ ...formData, username: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })}
+                        placeholder="e.g. sarah_nfor"
+                        className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                      Profile Photo (Optional)
+                    </label>
+                    <label className="flex items-center gap-2 bg-[#FAF4F0] border border-dashed border-[#E5D7CE] hover:border-[#FF4A70] rounded-xl py-2 px-3 text-xs text-[#5C454F] cursor-pointer transition">
+                      <Camera size={14} className="text-[#FF4A70] shrink-0" />
+                      <span className="truncate">{formData.profilePhotoUrl ? 'Photo attached ✓' : 'Upload selfie/photo'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          void processAndUploadMediaFile(file).then((url) => {
+                            if (url) {
+                              setFormData(prev => ({ ...prev, profilePhotoUrl: url }));
+                            }
+                          });
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-[#2D151E]">
+                      {lang === 'fr' ? 'Pays d’origine' : 'Country'}
+                    </label>
+                    <span className="text-[10px] text-[#FF4A70] font-semibold flex items-center gap-1">
+                      <Globe size={11} />
+                      <span>{currentCountry.currency}</span>
+                    </span>
+                  </div>
+                  <select
+                    value={formData.nationality}
+                    onChange={(e) => handleCountryChange(e.target.value)}
+                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 px-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70] cursor-pointer"
+                  >
+                    {COUNTRIES.map(c => (
+                      <option key={c.code} value={c.name}>
+                        {c.flag} {c.name} ({c.dialCode}) - {c.currency}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                      {lang === 'fr' ? 'Adresse Email' : 'Email Address'}
+                    </label>
+                    <div className="relative">
+                      <Mail size={14} className="absolute left-3 top-3 text-[#8A767E]" />
+                      <input
+                        type="email"
+                        required
+                        value={formData.email}
+                        onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                        placeholder="e.g. user@gmail.com"
+                        className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                      {lang === 'fr' ? 'Téléphone Mobile' : 'Mobile Phone'}
+                    </label>
+                    <div className="relative">
+                      <Phone size={14} className="absolute left-3 top-3 text-[#8A767E]" />
+                      <input
+                        type="tel"
+                        required
+                        value={formData.phoneNumber}
+                        onChange={(e) => setFormData({ ...formData, phoneNumber: e.target.value })}
+                        placeholder={`e.g. ${currentCountry.dialCode} 671...`}
+                        className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                      {lang === 'fr' ? 'Mot de passe (6+ car.)' : 'Password (6+ chars)'}
+                    </label>
+                    <div className="relative">
+                      <Lock size={14} className="absolute left-3 top-3 text-[#8A767E]" />
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        minLength={6}
+                        required
+                        value={formData.pin}
+                        onChange={(e) => setFormData({ ...formData, pin: e.target.value })}
+                        placeholder="••••••"
+                        className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-9 text-xs text-[#2D151E]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3 top-2.5 text-[#8A767E] cursor-pointer"
+                      >
+                        {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                      {lang === 'fr' ? 'Confirmer le mot de passe' : 'Confirm Password'}
+                    </label>
+                    <div className="relative">
+                      <Lock size={14} className="absolute left-3 top-3 text-[#8A767E]" />
+                      <input
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        minLength={6}
+                        required
+                        value={formData.confirmPin}
+                        onChange={(e) => setFormData({ ...formData, confirmPin: e.target.value })}
+                        placeholder="••••••"
+                        className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-9 text-xs text-[#2D151E]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                        className="absolute right-3 top-2.5 text-[#8A767E] cursor-pointer"
+                      >
+                        {showConfirmPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                      {lang === 'fr' ? `Ville (${currentCountry.name})` : `Town (${currentCountry.name})`}
+                    </label>
+                    <select
+                      value={formData.town}
+                      onChange={(e) => setFormData({ ...formData, town: e.target.value as TownLocation })}
+                      className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 px-3 text-xs text-[#2D151E] cursor-pointer"
+                    >
+                      {currentCountry.towns.map(t => (
+                        <option key={t} value={t}>{t}</option>
+                      ))}
+                      <option value="custom">{lang === 'fr' ? 'Autre ville...' : 'Other City...'}</option>
+                    </select>
+                    {formData.town === 'custom' && (
+                      <input
+                        type="text"
+                        required
+                        placeholder={lang === 'fr' ? 'Entrez votre ville' : 'Enter your town/city name'}
+                        value={formData.customTown}
+                        onChange={(e) => setFormData({ ...formData, customTown: e.target.value })}
+                        className="mt-1.5 w-full bg-[#FAF4F0] border border-[#FF4A70] rounded-xl py-2 px-3 text-xs text-[#2D151E]"
+                      />
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                      {lang === 'fr' ? 'Date de Naissance' : 'Date of Birth'}
+                    </label>
+                    <div className="relative">
+                      <Calendar size={14} className="absolute left-3 top-3 text-[#8A767E]" />
+                      <input
+                        type="date"
+                        value={formData.dateOfBirth}
+                        onChange={(e) => setFormData({ ...formData, dateOfBirth: e.target.value })}
+                        className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                      {lang === 'fr' ? 'Genre' : 'Gender'}
+                    </label>
+                    <select
+                      value={formData.gender}
+                      onChange={(e) => setFormData({ ...formData, gender: e.target.value as any })}
+                      className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 px-3 text-xs text-[#2D151E] cursor-pointer"
+                    >
+                      <option value="female">{lang === 'fr' ? 'Femme' : 'Woman'}</option>
+                      <option value="male">{lang === 'fr' ? 'Homme' : 'Man'}</option>
+                      <option value="non-binary">{lang === 'fr' ? 'Non-binaire' : 'Non-binary'}</option>
+                      <option value="other">{lang === 'fr' ? 'Autre' : 'Other'}</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                      {lang === 'fr' ? 'Je cherche' : 'Looking For'}
+                    </label>
+                    <select
+                      value={formData.genderPreference}
+                      onChange={(e) => setFormData({ ...formData, genderPreference: e.target.value as any })}
+                      className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 px-3 text-xs text-[#2D151E] cursor-pointer"
+                    >
+                      <option value="everyone">{lang === 'fr' ? 'Tout le monde' : 'Everyone'}</option>
+                      <option value="men">{lang === 'fr' ? 'Des Hommes' : 'Men'}</option>
+                      <option value="women">{lang === 'fr' ? 'Des Femmes' : 'Women'}</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-semibold text-[#2D151E]">
+                      {lang === 'fr' ? 'Intentions Relationnelles' : 'Relationship Intentions'}
+                    </label>
+                    <span className="text-[11px] font-bold text-[#FF4A70]">
+                      {formData.relationshipIntentions.length}/2
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {RELATIONSHIP_INTENTIONS_LIST.map((item) => {
+                      const isSelected = formData.relationshipIntentions.includes(item.value);
+                      return (
+                        <button
+                          key={item.value}
+                          type="button"
+                          onClick={() => handleIntentionToggle(item.value)}
+                          className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2.5 ${
+                            isSelected
+                              ? 'bg-[#FAF4F0] border-[#FF4A70] text-[#2D151E] ring-1 ring-[#FF4A70]/40'
+                              : 'bg-[#FAF4F0] border-[#E5D7CE] text-[#5C454F]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="text-xl shrink-0">{item.icon}</span>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold truncate">
+                                {lang === 'fr' ? item.labelFr : item.labelEn}
+                              </p>
+                              <p className="text-[10px] text-[#8A767E] truncate">
+                                {lang === 'fr' ? item.descFr : item.descEn}
+                              </p>
+                            </div>
+                          </div>
+                          <div className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 text-[10px] ${
+                            isSelected ? 'bg-[#FF4A70] border-[#FF4A70] text-white font-bold' : 'border-[#E5D7CE]'
+                          }`}>
+                            {isSelected && '✓'}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <textarea
+                    rows={2}
+                    value={formData.bio}
+                    onChange={(e) => setFormData({ ...formData, bio: e.target.value })}
+                    placeholder={lang === 'fr' ? 'Parlez un peu de vous...' : 'Share a little about your vibe & interests...'}
+                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] resize-none"
+                  />
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-semibold text-[#2D151E]">
+                        {lang === 'fr' ? 'Centres d’intérêt' : 'Interests'}
+                      </span>
+                      <span className="text-[10px] text-[#8A767E]">{formData.interests.length}/6</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {INTEREST_OPTIONS.map(interest => {
+                        const active = formData.interests.includes(interest);
+                        return (
+                          <button
+                            key={interest}
+                            type="button"
+                            onClick={() => handleInterestToggle(interest)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
+                              active
+                                ? 'bg-[#FF4A70] text-white border-[#FF4A70]'
+                                : 'bg-[#FAF4F0] text-[#5C454F] border-[#E5D7CE]'
+                            }`}
+                          >
+                            {interest}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {!existingUser && (
+                  <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-3 space-y-1">
+                    <div className="flex items-center gap-1.5 text-[#FF4A70] text-xs font-bold">
+                      <Crown size={14} />
+                      <span>{lang === 'fr' ? 'Code de parrainage (Optionnel)' : 'Friend Referral Code (Optional)'}</span>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="e.g. BRANDON92"
+                      value={formData.referralCode}
+                      onChange={(e) => setFormData({ ...formData, referralCode: e.target.value.toUpperCase() })}
+                      className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2 text-xs font-mono font-bold text-[#2D151E] uppercase"
+                    />
+                  </div>
+                )}
+
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+                  <strong>{lang === 'fr' ? 'Avantage VIP gratuit :' : 'Free VIP Included:'}</strong>{' '}
+                  {lang === 'fr'
+                    ? 'Terminer cette inscription complète débloque automatiquement tous les services Premium VIP. La vérification ID (KYC) n’est demandée que pour créer une page ou retirer plus de 15 000 CFA/jour.'
+                    : 'Completing Full Registration automatically unlocks all Premium VIP features! ID verification is separate and only needed for Social Pages or withdrawals over 15,000 CFA/day.'}
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs shadow-md shadow-rose-500/20 transition cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <span>{lang === 'fr' ? 'Continuer vers l’enregistrement vocal' : 'Continue to Voice Recording'}</span>
+                  <ArrowRight size={14} />
+                </button>
+              </form>
             )}
 
-            <div className="flex items-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setStep(1)}
-                className="py-2.5 px-4 rounded-full bg-[#FAF4F0] text-[#8A767E] hover:text-[#2D151E] text-xs font-bold flex items-center gap-1.5 transition cursor-pointer border border-[#E5D7CE]"
-              >
-                <ArrowLeft size={14} />
-                <span>{lang === 'fr' ? 'Retour' : 'Back'}</span>
-              </button>
+            {step === 2 && (
+              <div className="space-y-4">
+                <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-4 space-y-2">
+                  <div className="flex items-center gap-2 text-[#FF4A70] font-bold text-xs">
+                    <Mic size={16} />
+                    <span>{lang === 'fr' ? 'Empreinte Vocale Obligatoire' : 'Permanent Voice Note Verification'}</span>
+                  </div>
+                  <p className="text-xs text-[#5C454F] leading-relaxed">
+                    {lang === 'fr'
+                      ? `Enregistrez une courte salutation vocale (5-15s) pour confirmer votre authenticité.`
+                      : `Record a short 5-15 second voice greeting to verify your profile and unlock Free VIP.`}
+                  </p>
+                </div>
 
-              <button
-                type="button"
-                onClick={handleFinalSubmit}
-                disabled={!recordedVoice}
-                className={`flex-1 py-2.5 rounded-full font-extrabold text-xs shadow-md transition flex items-center justify-center gap-2 cursor-pointer ${
-                  recordedVoice 
-                    ? 'bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white shadow-rose-500/20 hover:opacity-95' 
-                    : 'bg-[#FAF4F0] text-[#8A767E] border border-[#E5D7CE] cursor-not-allowed opacity-60'
-                }`}
-              >
-                <span>{lang === 'fr' ? 'Activer Mon Compte Vérifié' : 'Complete & Activate Account'}</span>
-                <CheckCircle2 size={14} />
-              </button>
-            </div>
-          </div>
+                <AudioRecorder
+                  isRegistration={true}
+                  userName={formData.displayName}
+                  onRecordingComplete={setRecordedVoice}
+                />
+
+                {recordedVoice && (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-2 text-emerald-700 text-xs font-semibold">
+                    <CheckCircle2 size={16} />
+                    <span>
+                      {lang === 'fr'
+                        ? `Voix enregistrée (${recordedVoice.duration}s). Prêt à débloquer le VIP !`
+                        : `Voice recorded (${recordedVoice.duration}s). Ready to unlock Premium VIP!`}
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setStep(1)}
+                    className="py-2.5 px-4 rounded-full bg-[#FAF4F0] text-[#8A767E] hover:text-[#2D151E] text-xs font-bold flex items-center gap-1.5 transition cursor-pointer border border-[#E5D7CE]"
+                  >
+                    <ArrowLeft size={14} />
+                    <span>{lang === 'fr' ? 'Retour' : 'Back'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleFinalSubmit}
+                    disabled={!recordedVoice}
+                    className={`flex-1 py-2.5 rounded-full font-extrabold text-xs shadow-md transition flex items-center justify-center gap-2 cursor-pointer ${
+                      recordedVoice
+                        ? 'bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white shadow-rose-500/20 hover:opacity-95'
+                        : 'bg-[#FAF4F0] text-[#8A767E] border border-[#E5D7CE] cursor-not-allowed opacity-60'
+                    }`}
+                  >
+                    <span>{lang === 'fr' ? 'Activer Compte & VIP Gratuit' : 'Complete & Unlock Premium VIP'}</span>
+                    <CheckCircle2 size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

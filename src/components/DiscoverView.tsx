@@ -28,7 +28,10 @@ import {
   Repeat,
   Trash2,
   Info,
-  Sliders
+  Sliders,
+  Star,
+  Gift,
+  RotateCcw
 } from 'lucide-react';
 
 interface DiscoverViewProps {
@@ -37,6 +40,8 @@ interface DiscoverViewProps {
   onOpenProfile: (user: UserProfile) => void;
   onReportUser: (user: UserProfile) => void;
   onBlockUser: (user: UserProfile) => void;
+  onGiftSpark?: (user: UserProfile) => void;
+  onRefreshUser?: () => void;
 }
 
 export const DiscoverView: React.FC<DiscoverViewProps> = ({
@@ -44,7 +49,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   onMatchCreated,
   onOpenProfile,
   onReportUser,
-  onBlockUser
+  onBlockUser,
+  onGiftSpark,
+  onRefreshUser
 }) => {
   const [rankedProfiles, setRankedProfiles] = useState<{ profile: UserProfile; match: MatchScoreResult }[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -57,9 +64,20 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const [lastMatchedUser, setLastMatchedUser] = useState<UserProfile | null>(null);
   const [feedbackToast, setFeedbackToast] = useState<{ id: number; type: 'greeting' | 'like' | 'removed'; title: string; subtitle?: string } | null>(null);
   const [likedProfileIds, setLikedProfileIds] = useState<Set<string>>(new Set());
+  const [showOnboardingHints, setShowOnboardingHints] = useState<boolean>(() => !currentUser.hasSeenDiscoverHints);
 
   const clickTimerRef = useRef<NodeJS.Timeout | null>(null);
   const lastTapTimeRef = useRef<number>(0);
+
+  const dismissOnboardingHints = () => {
+    if (!showOnboardingHints) return;
+    setShowOnboardingHints(false);
+    if (!currentUser.hasSeenDiscoverHints) {
+      const updated = { ...currentUser, hasSeenDiscoverHints: true };
+      storage.updateUser(updated);
+      onRefreshUser?.();
+    }
+  };
 
   // Auto-dismiss feedback toast
   useEffect(() => {
@@ -91,11 +109,13 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const currentProfile = currentScored?.profile;
 
   const goToNextProfile = () => {
+    dismissOnboardingHints();
     if (rankedProfiles.length === 0) return;
     const newCount = interactionCount + 1;
     setInteractionCount(newCount);
 
-    if (newCount >= nextAdThreshold) {
+    // Premium members enjoy ad-free browsing
+    if (!currentUser.isPremium && newCount >= nextAdThreshold) {
       const ads = storage.getAds().filter(a => a.active);
       if (ads.length > 0) {
         const randomAd = ads[Math.floor(Math.random() * ads.length)];
@@ -305,13 +325,68 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     }
   };
 
+  const handleSuperLike = (target: UserProfile) => {
+    storage.addSwipedId(target.id);
+    setLikedProfileIds(prev => new Set(prev).add(target.id));
+    storage.addLike(currentUser.id, target.id, 'super_like');
+    storage.addNotification({
+      id: `notif_super_${Date.now()}`,
+      userId: target.id,
+      title: `⭐ Super Like from ${currentUser.displayName}!`,
+      message: `${currentUser.displayName} sent you a priority Super Like on Discover.`,
+      type: 'match',
+      relatedId: currentUser.id,
+      read: false,
+      createdAt: new Date().toISOString()
+    });
+    try {
+      confetti({ particleCount: 40, spread: 60, origin: { y: 0.8 } });
+    } catch {
+      // ignore
+    }
+    setFeedbackToast({
+      id: Date.now(),
+      type: 'greeting',
+      title: `Super Liked ${target.displayName}! ⭐`,
+      subtitle: 'They received a priority Super Like alert'
+    });
+  };
+
+  const handleRewindPass = () => {
+    if (!currentUser.isPremium) {
+      setFeedbackToast({
+        id: Date.now(),
+        type: 'removed',
+        title: 'Premium Rewind Pass',
+        subtitle: 'Invite 1 friend or unlock Premium to undo passes within 24h'
+      });
+      return;
+    }
+    const restored = storage.rewindLastPass();
+    if (!restored) {
+      setFeedbackToast({
+        id: Date.now(),
+        type: 'removed',
+        title: 'No recent pass to rewind',
+        subtitle: 'Only passes from the last 24 hours can be rewound'
+      });
+      return;
+    }
+    loadProfiles();
+    setFeedbackToast({
+      id: Date.now(),
+      type: 'like',
+      title: `Rewound ${restored.displayName}'s profile ↺`,
+      subtitle: 'Restored back to your Discover feed'
+    });
+  };
+
   const handleInteraction = (type: 'like' | 'pass') => {
     if (!currentProfile) return;
 
     if (type === 'pass') {
       const removedName = currentProfile.displayName;
-      // Permanently register swipe so it won't be seen again
-      storage.addSwipedId(currentProfile.id);
+      storage.recordPass(currentProfile.id);
 
       // Immediately filter this card out from the current discovery list
       const nextRanked = rankedProfiles.filter(p => p.profile.id !== currentProfile.id);
@@ -321,12 +396,11 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         setCurrentIndex(Math.max(0, nextRanked.length - 1));
       }
 
-      // Show confirmation popup: "Card removed"
       setFeedbackToast({
         id: Date.now(),
         type: 'removed',
         title: 'Card removed',
-        subtitle: `${removedName}'s card removed from your feed`
+        subtitle: `${removedName}'s card removed${currentUser.isPremium ? ' (Rewind available 24h)' : ''}`
       });
 
       return;
@@ -374,7 +448,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   }, [filters]);
 
   return (
-    <div id="discover-container" className="max-w-md mx-auto w-full px-3 pt-2 pb-[68px] h-[calc(100vh-3.5rem)] flex flex-col justify-start">
+    <div id="discover-container" className="max-w-md mx-auto w-full px-3 pt-1 pb-2 h-[calc(100dvh-7.35rem)] overflow-hidden flex flex-col justify-start">
       {/* FILTER & ALGORITHM MODAL */}
       <DiscoverFilterModal
         isOpen={isFilterModalOpen}
@@ -395,13 +469,13 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               <Sparkles size={28} />
             </div>
             <span className="text-[11px] font-bold text-[#FF4A70] tracking-wider uppercase">
-              It's a JudmiSpark Match!
+              It&apos;s a Judmi Match!
             </span>
             <h3 className="text-xl font-extrabold text-[#2D151E] mt-1">
               You and {lastMatchedUser.displayName}
             </h3>
             <p className="text-xs text-[#7A666F] mt-1 mb-4">
-              You both felt the spark! Remember: Match chats require exchanging voice notes within 5 messages.
+              You both felt a connection! Remember: Match chats require exchanging voice notes within 5 messages.
             </p>
 
             <div className="flex items-center justify-center gap-3 mb-5">
@@ -521,8 +595,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onPrevUser={goToPrevProfile}
           />
 
-          {/* Card Body with Voice Note & Interests */}
-          <div className="p-3 space-y-2 bg-white shrink-0 flex flex-col justify-between">
+          {/* Compact Card Body with Voice Note & Interests so full card fits on screen */}
+          <div className="p-2.5 space-y-1.5 bg-white shrink-0 flex flex-col justify-between">
             {/* Permanent Voice Introduction Player */}
             <div>
               <AudioPlayer
@@ -531,20 +605,21 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 userName={currentProfile.displayName}
                 isRegistrationVoice={true}
                 seed={currentProfile.id}
+                compact={true}
               />
             </div>
 
             {/* Interests Chips */}
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {currentProfile.interests.slice(0, 4).map(interest => {
+            <div className="flex flex-wrap gap-1">
+              {currentProfile.interests.slice(0, 3).map(interest => {
                 const isShared = (currentScored?.match.sharedInterests || [])
                   .some(si => si.toLowerCase().trim() === interest.toLowerCase().trim());
                 return (
-                  <span 
-                    key={interest} 
-                    className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full border transition ${
-                      isShared 
-                        ? 'bg-[#FF4A70]/10 text-[#FF4A70] border-[#FF4A70]/30 shadow-2xs font-bold' 
+                  <span
+                    key={interest}
+                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border transition ${
+                      isShared
+                        ? 'bg-[#FF4A70]/10 text-[#FF4A70] border-[#FF4A70]/30 font-bold'
                         : 'bg-[#FAF4F0] text-[#7A666F] border-[#E9DDD5]'
                     }`}
                   >
@@ -552,52 +627,143 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   </span>
                 );
               })}
-              {currentProfile.interests.length > 4 && (
+              {currentProfile.interests.length > 3 && (
                 <span className="text-[10px] font-medium text-[#8A767E] px-1 py-0.5">
-                  +{currentProfile.interests.length - 4} more
+                  +{currentProfile.interests.length - 3}
                 </span>
               )}
             </div>
 
-            {/* Action Buttons: Pass (X), Swap (Middle), and Like (Heart) */}
-            <div className="flex items-center justify-center gap-5 pt-1.5 border-t border-[#F2E7DF]">
+            {/* Action Buttons: Rewind, Pass (X), Super Like, Next, Gift, Like (Heart) */}
+            <div className="flex items-center justify-center gap-2 pt-1 border-t border-[#F2E7DF]">
+              {/* Rewind Pass (Premium) */}
+              <button
+                type="button"
+                onClick={handleRewindPass}
+                className="w-10 h-10 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#7A666F] hover:text-amber-600 flex items-center justify-center border border-[#E5D7CE] transition active:scale-95 cursor-pointer"
+                title={currentUser.isPremium ? 'Rewind Last Pass (24h)' : 'Rewind Pass (Premium)'}
+              >
+                <RotateCcw size={16} />
+              </button>
+
               {/* Pass Button */}
               <button
                 id="discover-pass-btn"
                 type="button"
                 onClick={() => handleInteraction('pass')}
-                className="w-12 h-12 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#7A666F] hover:text-[#FF4A70] flex items-center justify-center shadow-sm border border-[#E5D7CE] transition hover:scale-110 active:scale-95 group cursor-pointer"
+                className="w-11 h-11 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#7A666F] hover:text-[#FF4A70] flex items-center justify-center shadow-sm border border-[#E5D7CE] transition hover:scale-105 active:scale-95 group cursor-pointer"
                 title="Pass"
               >
-                <X size={22} className="group-hover:rotate-90 transition-transform" />
+                <X size={20} className="group-hover:rotate-90 transition-transform" />
               </button>
 
-              {/* Intuitive SWAP Profile Button in Middle */}
+              {/* Super Like */}
+              <button
+                type="button"
+                onClick={() => handleSuperLike(currentProfile)}
+                className="w-10 h-10 rounded-full bg-sky-50 hover:bg-sky-100 text-sky-600 flex items-center justify-center border border-sky-200 transition hover:scale-105 active:scale-95 cursor-pointer"
+                title="Super Like"
+              >
+                <Star size={17} className="fill-sky-500 text-sky-500" />
+              </button>
+
+              {/* Swap Button */}
               <button
                 id="discover-swap-btn"
                 type="button"
                 onClick={goToNextProfile}
-                className="h-11 px-5 rounded-full bg-[#2D151E] hover:bg-black text-white flex items-center gap-2 border border-[#2D151E] shadow-md transition hover:scale-105 active:scale-95 group font-bold text-xs cursor-pointer"
-                title="Swap to Next User Card"
+                className="h-10 px-3.5 rounded-full bg-[#2D151E] hover:bg-black text-white flex items-center gap-1.5 border border-[#2D151E] shadow-md transition active:scale-95 font-bold text-xs cursor-pointer"
+                title="Next Profile"
               >
-                <Repeat size={15} className="text-[#FF7B60] group-hover:rotate-180 transition-transform duration-300" />
-                <span>Swap</span>
+                <Repeat size={14} className="text-[#FF7B60]" />
+                <span>Next</span>
               </button>
 
-              {/* Like / Love Button (Single Tap = Like, Double Tap = Instant Greeting) */}
+              {/* Send Money Gift Directly */}
+              {onGiftSpark && (
+                <button
+                  type="button"
+                  onClick={() => onGiftSpark(currentProfile)}
+                  className="w-10 h-10 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-600 flex items-center justify-center border border-amber-200 transition hover:scale-105 active:scale-95 cursor-pointer"
+                  title="Send Gift"
+                >
+                  <Gift size={17} />
+                </button>
+              )}
+
+              {/* Like / Love Button */}
               <button
                 id="discover-like-btn"
                 type="button"
-                onClick={handleHeartClick}
-                className={`w-12 h-12 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white flex items-center justify-center shadow-lg shadow-rose-500/25 hover:shadow-rose-500/40 transition hover:scale-110 active:scale-95 group cursor-pointer ${
+                onClick={(e) => {
+                  dismissOnboardingHints();
+                  handleHeartClick(e);
+                }}
+                className={`w-11 h-11 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white flex items-center justify-center shadow-lg shadow-rose-500/25 hover:shadow-rose-500/40 transition hover:scale-105 active:scale-95 group cursor-pointer ${
                   isCurrentProfileLiked ? 'ring-2 ring-[#FF4A70]' : ''
                 }`}
                 title="Single tap to Like ❤️ | Double tap to send Hello 👋"
               >
-                <Heart size={22} className={`fill-current transition-transform ${isCurrentProfileLiked ? 'scale-110' : 'group-hover:scale-110'}`} />
+                <Heart size={20} className={`fill-current transition-transform ${isCurrentProfileLiked ? 'scale-110' : 'group-hover:scale-110'}`} />
               </button>
             </div>
           </div>
+
+          {/* ONE-TIME ANIMATED ONBOARDING HINTS FOR FIRST-TIME USERS */}
+          {showOnboardingHints && (
+            <div
+              onClick={dismissOnboardingHints}
+              className="absolute inset-0 z-40 bg-black/70 backdrop-blur-[2px] flex flex-col justify-between p-4 text-white animate-in fade-in duration-200 cursor-pointer"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
+                  Quick Discover Guide
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    dismissOnboardingHints();
+                  }}
+                  className="px-3 py-1 rounded-full bg-white text-[#2D151E] text-xs font-extrabold shadow cursor-pointer"
+                >
+                  Got it
+                </button>
+              </div>
+
+              <div className="space-y-3 my-auto">
+                <div className="bg-white/15 border border-white/25 rounded-2xl p-3 flex items-center gap-3 backdrop-blur-md">
+                  <span className="text-xl animate-pulse shrink-0">↔️</span>
+                  <div>
+                    <p className="text-xs font-extrabold">Swipe Left or Right on Photo</p>
+                    <p className="text-[11px] text-white/85">Browse through this person’s photos &amp; videos.</p>
+                  </div>
+                </div>
+
+                <div className="bg-white/15 border border-white/25 rounded-2xl p-3 flex items-center gap-3 backdrop-blur-md">
+                  <span className="text-xl animate-bounce shrink-0">👆</span>
+                  <div>
+                    <p className="text-xs font-extrabold">Tap Sides to Switch Person</p>
+                    <p className="text-[11px] text-white/85">Tap left or right edge to jump to the previous or next profile.</p>
+                  </div>
+                </div>
+
+                <div className="bg-rose-500/35 border border-rose-300/40 rounded-2xl p-3 flex items-center gap-3 backdrop-blur-md">
+                  <span className="text-xl animate-pulse shrink-0">❤️</span>
+                  <div>
+                    <p className="text-xs font-extrabold">Double-Tap Like to Say Hello</p>
+                    <p className="text-[11px] text-white/90">
+                      Double-tapping Heart sends “Hello {currentProfile.displayName}! 👋” automatically!
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-[10px] text-center text-white/75">
+                Tap anywhere to dismiss · Shown only once
+              </p>
+            </div>
+          )}
         </div>
       ) : (
         /* EMPTY STATE: All profiles swiped or filtered */

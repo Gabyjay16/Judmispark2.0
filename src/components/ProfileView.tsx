@@ -7,15 +7,16 @@ import {
 } from '../types';
 import { storage } from '../utils/storage';
 import { COUNTRIES, getCountryByName } from '../utils/countries';
-import { getStoredLanguage, setStoredLanguage, SupportedLanguage } from '../utils/i18n';
+import { formatMoney } from '../utils/currency';
+import { useTranslation, SupportedLanguage } from '../utils/i18n';
 import { AudioPlayer } from './AudioPlayer';
 import { MediaGallery } from './MediaGallery';
+import { PWAInstallButton } from './PWAInstallButton';
 import { 
   User, 
   MapPin, 
   ShieldCheck, 
   Lock, 
-  Sparkles, 
   Crown, 
   Share2, 
   Users, 
@@ -28,7 +29,6 @@ import {
   Wallet,
   ChevronRight,
   Smartphone,
-  Zap,
   ArrowUpRight,
   ShieldAlert,
   Bell,
@@ -39,7 +39,11 @@ import {
   Video as VideoIcon,
   Languages,
   Globe,
-  Settings
+  Settings,
+  Eye,
+  X,
+  Gift,
+  MessageSquare
 } from 'lucide-react';
 import { notificationService, NotificationSettings } from '../utils/notificationService';
 
@@ -48,8 +52,12 @@ interface ProfileViewProps {
   onRefreshUser: () => void;
   onLogout: () => void;
   onNavigateToWallet: () => void;
+  onNavigateToAllowances?: () => void;
+  onOpenSupportChat?: () => void;
+  onUpgradeFullRegistration?: () => void;
   onNavigateToAdmin?: () => void;
   onOpenReferralPromo?: () => void;
+  onOpenKYC?: () => void;
 }
 
 const CAMEROON_TOWNS: TownLocation[] = [
@@ -68,14 +76,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onRefreshUser,
   onLogout,
   onNavigateToWallet,
+  onNavigateToAllowances,
+  onOpenSupportChat,
+  onUpgradeFullRegistration,
   onNavigateToAdmin,
-  onOpenReferralPromo
+  onOpenReferralPromo,
+  onOpenKYC
 }) => {
-  const [currentLang, setCurrentLang] = useState<SupportedLanguage>(() => {
-    return currentUser.preferredLanguage || getStoredLanguage();
-  });
+  const { t, lang: currentLang, setLanguage } = useTranslation();
   const [isEditing, setIsEditing] = useState(false);
   const [showMediaSection, setShowMediaSection] = useState(true);
+  const [showViewsModal, setShowViewsModal] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [editForm, setEditForm] = useState({
     displayName: currentUser.displayName,
@@ -120,8 +131,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const editCountry = getCountryByName(editForm.nationality);
 
   const handleLanguageChange = (lang: SupportedLanguage) => {
-    setCurrentLang(lang);
-    setStoredLanguage(lang);
+    setLanguage(lang);
     const updated: UserProfile = {
       ...currentUser,
       preferredLanguage: lang
@@ -131,11 +141,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   };
 
   const referrals = storage.getUserReferrals(currentUser.id);
-  const balance = storage.calculateUserBalance(currentUser.id);
+  const balanceCfa = storage.calculateAvailableBalanceCfa(currentUser.id);
   const canApprove = storage.canUserApproveWallets(currentUser);
+  const weeklyViews = storage.getWeeklyProfileViews(currentUser.id);
+  const allUsers = storage.getUsers();
 
   const handleCopyReferral = () => {
-    navigator.clipboard.writeText(`https://judmispark.com/join?ref=${currentUser.referralCode}`);
+    navigator.clipboard.writeText(`https://judmi.app/join?ref=${currentUser.referralCode}`);
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 2000);
   };
@@ -165,11 +177,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   };
 
   const handleUpdateMedia = (newPhotos: string[], newVideos: ProfileVideo[], newProfilePic?: string) => {
+    const latestUser = storage.getCurrentUser();
     const updated: UserProfile = {
-      ...currentUser,
+      ...latestUser,
       photos: newPhotos,
       videos: newVideos,
-      profilePicture: newProfilePic !== undefined ? newProfilePic : (currentUser.profilePicture || newPhotos[0] || '')
+      profilePicture: newProfilePic !== undefined ? newProfilePic : (latestUser.profilePicture || newPhotos[0] || '')
     };
 
     storage.updateUser(updated);
@@ -179,30 +192,87 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   return (
     <div id="profile-page-view" className="max-w-md mx-auto w-full px-4 py-4 space-y-3.5 pb-28 text-[#2D151E]">
       
-      {/* 1. TOP PROMO BANNER (EXACT TO Screenshot_20260923-123603.jpg) */}
+      {/* 1. TOP PROFILE VIEWS / PROMO BANNER */}
       <div 
-        onClick={onOpenReferralPromo}
+        onClick={() => {
+          if (currentUser.isPremium) {
+            setShowViewsModal(true);
+          } else {
+            onOpenReferralPromo?.();
+          }
+        }}
         className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[24px] p-4 text-center cursor-pointer hover:bg-[#EBDED6] transition shadow-2xs"
       >
         <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E] block mb-1">
           PROFILE VIEWS THIS WEEK
         </span>
-        <div className="text-xs sm:text-sm font-bold text-[#2D151E] flex items-center justify-center gap-1.5">
-          <span>✦</span>
-          <span>Premium perk — invite a friend to see this</span>
-        </div>
+        {currentUser.isPremium ? (
+          <div className="text-xs sm:text-sm font-bold text-[#2D151E] flex items-center justify-center gap-1.5">
+            <Eye size={15} className="text-[#FF4A70]" />
+            <span className="tabular-nums">{weeklyViews.length} unique member{weeklyViews.length === 1 ? '' : 's'} viewed your profile</span>
+          </div>
+        ) : (
+          <div className="text-xs sm:text-sm font-bold text-[#2D151E] flex items-center justify-center gap-1.5">
+            <span>✦</span>
+            <span>Premium perk — invite a friend to see this ({weeklyViews.length} hidden)</span>
+          </div>
+        )}
       </div>
 
-      {/* 2. USER DETAILS PILL ROWS (EXACT TO Screenshot_20260923-123603.jpg) */}
+      {/* 2. USER DETAILS PILL ROWS */}
       <div className="space-y-2.5">
         {/* ROW 1: FULL NAME */}
         <div className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[22px] px-5 py-3.5 flex items-center justify-between">
           <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
             FULL NAME
           </span>
-          <span className="text-xs sm:text-sm font-bold text-[#2D151E]">
-            {currentUser.fullName || currentUser.displayName}
+          <span className="text-xs sm:text-sm font-bold text-[#2D151E] flex items-center gap-1.5">
+            <span>{currentUser.fullName || currentUser.displayName}</span>
+            {currentUser.isPremium && (
+              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-400 text-[#2D151E] text-[10px] font-black">
+                <Crown size={10} /> VIP
+              </span>
+            )}
           </span>
+        </div>
+
+        {/* ROW 1B: @USERNAME */}
+        <div className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[22px] px-5 py-3.5 flex items-center justify-between">
+          <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
+            USERNAME
+          </span>
+          <span className="text-xs sm:text-sm font-bold text-[#FF4A70] font-mono">
+            @{currentUser.username || 'member'}
+          </span>
+        </div>
+
+        {/* ROW 1C: KYC ID VERIFICATION STATUS */}
+        <div className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[22px] px-5 py-3 flex items-center justify-between">
+          <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
+            ID VERIFICATION (KYC)
+          </span>
+          {currentUser.kycStatus === 'approved' ? (
+            <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold ${
+              currentUser.kycBadgeTier === 'gold' || currentUser.isPremium
+                ? 'bg-amber-400 text-[#2D151E]'
+                : 'bg-sky-500 text-white'
+            }`}>
+              <ShieldCheck size={13} />
+              <span>{currentUser.kycBadgeTier === 'gold' || currentUser.isPremium ? 'Gold Verified' : 'Blue Verified'}</span>
+            </span>
+          ) : currentUser.kycStatus === 'pending' ? (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">
+              <Clock size={12} /> Under Review
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenKYC}
+              className="px-3 py-1 rounded-full bg-[#FF4A70] text-white text-xs font-bold cursor-pointer hover:opacity-95"
+            >
+              Verify ID Now
+            </button>
+          )}
         </div>
 
         {/* ROW 2: PHONE */}
@@ -268,27 +338,82 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       </div>
 
-      {/* 3. VIBRANT GRADIENT ACTION BUTTONS (EXACT TO Screenshot_20260923-123603.jpg) */}
+      {/* 3. ACTION BUTTONS */}
       <div className="space-y-2.5 pt-1">
-        {/* ✦ Spark Wallet Button (Rose/Coral Gradient) */}
+        {currentUser.registrationTier === 'simple' && onUpgradeFullRegistration && (
+          <button
+            type="button"
+            onClick={onUpgradeFullRegistration}
+            className="w-full bg-gradient-to-r from-emerald-600 to-teal-500 hover:opacity-95 text-white rounded-[24px] px-5 py-4 font-bold flex items-center justify-between shadow-md shadow-emerald-500/20 transition cursor-pointer"
+          >
+            <div className="flex items-center gap-2 text-sm font-extrabold text-left">
+              <Crown size={18} />
+              <div>
+                <span className="block">{t.upgradeFullAccount}</span>
+                <span className="block text-[10px] font-medium text-white/90">
+                  {currentLang === 'fr'
+                    ? 'Débloquez VIP gratuit, emplois & services'
+                    : 'Unlock all Free VIP perks, post Jobs & Services'}
+                </span>
+              </div>
+            </div>
+            <span className="text-sm font-extrabold shrink-0">→</span>
+          </button>
+        )}
+
+        {/* Wallet Button */}
         <button
           type="button"
           onClick={onNavigateToWallet}
           className="w-full bg-gradient-to-r from-[#FA4468] via-[#FF586E] to-[#FF7558] hover:opacity-95 text-white rounded-[24px] px-5 py-4 font-bold flex items-center justify-between shadow-md shadow-rose-500/20 transition cursor-pointer"
         >
           <div className="flex items-center gap-2 text-sm sm:text-base font-extrabold">
-            <span>✦</span>
-            <span>Spark Wallet</span>
-            <span className="text-xs font-semibold opacity-90 ml-1">
-              ({balance} Sparks)
+            <Wallet size={17} />
+            <span>{t.navWallet}</span>
+            <span className="text-xs font-semibold opacity-95 ml-1">
+              ({formatMoney(balanceCfa, currentUser)})
             </span>
           </div>
           <span className="text-sm font-extrabold">
-            Open →
+            {currentLang === 'fr' ? 'Ouvrir →' : 'Open →'}
           </span>
         </button>
 
-        {/* ★ Premium & invites Button (Gold/Amber Gradient) */}
+        {/* Scheduled Gifting & Allowances Button */}
+        {onNavigateToAllowances && (
+          <button
+            type="button"
+            onClick={onNavigateToAllowances}
+            className="w-full bg-gradient-to-r from-[#7C3AED] to-[#EC4899] hover:opacity-95 text-white rounded-[24px] px-5 py-4 font-bold flex items-center justify-between shadow-md shadow-purple-500/20 transition cursor-pointer"
+          >
+            <div className="flex items-center gap-2 text-sm font-extrabold">
+              <Gift size={17} />
+              <span>{t.scheduledAllowances}</span>
+            </div>
+            <span className="text-sm font-extrabold">
+              {currentLang === 'fr' ? 'Ouvrir →' : 'Open →'}
+            </span>
+          </button>
+        )}
+
+        {/* Talk with Platform Admin Button */}
+        {onOpenSupportChat && (
+          <button
+            type="button"
+            onClick={onOpenSupportChat}
+            className="w-full bg-[#2D151E] hover:bg-black text-white rounded-[24px] px-5 py-4 font-bold flex items-center justify-between shadow-md transition cursor-pointer"
+          >
+            <div className="flex items-center gap-2 text-sm font-extrabold">
+              <MessageSquare size={17} className="text-[#FF874F]" />
+              <span>{t.talkWithAdmin}</span>
+            </div>
+            <span className="text-sm font-extrabold">
+              {currentLang === 'fr' ? 'Ouvrir →' : 'Open →'}
+            </span>
+          </button>
+        )}
+
+        {/* Premium & invites Button */}
         <button
           type="button"
           onClick={onOpenReferralPromo}
@@ -296,7 +421,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         >
           <div className="flex items-center gap-2 text-sm sm:text-base font-extrabold">
             <span>★</span>
-            <span>Premium & invites</span>
+            <span>{currentLang === 'fr' ? 'Premium & invitations' : 'Premium & invites'}</span>
             {currentUser.isPremium && (
               <span className="text-[10px] bg-white/25 px-2 py-0.5 rounded-full font-black">
                 VIP
@@ -304,11 +429,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             )}
           </div>
           <span className="text-sm font-extrabold">
-            Open →
+            {currentLang === 'fr' ? 'Ouvrir →' : 'Open →'}
           </span>
         </button>
 
-        {/* ⚙ Admin area Button (Orange/Coral Gradient) */}
+        {/* Admin area Button */}
         {canApprove && (
           <button
             type="button"
@@ -317,16 +442,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           >
             <div className="flex items-center gap-2 text-sm sm:text-base font-extrabold">
               <span>⚙</span>
-              <span>Admin area</span>
+              <span>{currentLang === 'fr' ? 'Espace Admin' : 'Admin area'}</span>
               <span className="text-[10px] bg-white/25 px-2 py-0.5 rounded-full font-black">
                 Approver
               </span>
             </div>
             <span className="text-sm font-extrabold">
-              Open →
+              {currentLang === 'fr' ? 'Ouvrir →' : 'Open →'}
             </span>
           </button>
         )}
+
+        {/* PWA Mobile Install Card */}
+        <PWAInstallButton variant="card" />
 
         {/* Log Out Button */}
         <button
@@ -334,7 +462,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           onClick={onLogout}
           className="w-full bg-[#EFE4DC] hover:bg-[#E8DCD3] text-[#4A353E] rounded-[24px] py-4 font-bold text-center transition cursor-pointer text-sm shadow-2xs"
         >
-          Log out
+          {t.logOut}
         </button>
       </div>
 
@@ -483,6 +611,60 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             Save Profile Changes
           </button>
         </form>
+      )}
+
+      {/* 7-DAY PROFILE VIEWS MODAL (PREMIUM) */}
+      {showViewsModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowViewsModal(false)}
+        >
+          <div
+            className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl max-h-[80vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
+              <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
+                <Eye size={16} className="text-[#FF4A70]" />
+                <span>Profile Views (Last 7 Days)</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowViewsModal(false)}
+                className="text-xs font-bold text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {weeklyViews.length === 0 ? (
+              <p className="text-xs text-[#8A767E] text-center py-6">
+                No unique profile views recorded in the past 7 days yet.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {weeklyViews.map(v => {
+                  const viewer = allUsers.find(u => u.id === v.viewerId);
+                  if (!viewer) return null;
+                  return (
+                    <div key={v.id} className="flex items-center justify-between bg-[#FAF4F0] p-2.5 rounded-2xl border border-[#EFE3DB]">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <img src={viewer.profilePicture} alt={viewer.displayName} className="w-10 h-10 rounded-full object-cover border border-[#FF4A70]/30" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#2D151E] truncate">{viewer.displayName}, {viewer.age}</p>
+                          <p className="text-[10px] text-[#8A767E] truncate">{viewer.town}</p>
+                        </div>
+                      </div>
+                      <span className="text-[10px] text-[#8A767E] shrink-0">
+                        {new Date(v.viewedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
     </div>

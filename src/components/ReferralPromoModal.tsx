@@ -44,12 +44,12 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
   };
 
   const handleShare = async () => {
-    const shareText = `Hey! Join me on JudmiSpark Cameroon — the verified voice dating & community app. Use my code "${referralCode}" to connect with local singles and friends: ${inviteLink}`;
+    const shareText = `Hey! Join me on Judmi — the verified voice dating, travel & community app. Use my code "${referralCode}" to connect with local singles and friends: ${inviteLink}`;
     
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'Join JudmiSpark Cameroon',
+          title: 'Join Judmi',
           text: shareText,
           url: inviteLink
         });
@@ -110,11 +110,11 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
             <div>
               <div className="flex items-center gap-1.5">
                 <span className="text-[10px] font-black tracking-wider uppercase bg-[#FAF4F0] text-[#FF4A70] border border-[#FF4A70]/30 px-2 py-0.5 rounded-full">
-                  Special First-Time Offer
+                  {currentUser.isPremium ? 'VIP Active' : 'Special First-Time Offer'}
                 </span>
               </div>
               <h3 className="text-lg font-black text-[#2D151E] mt-0.5">
-                Get Free Premium VIP! 👑
+                {currentUser.isPremium ? 'Your Premium VIP Is Active! 👑' : 'Get Free Premium VIP! 👑'}
               </h3>
             </div>
           </div>
@@ -134,7 +134,7 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
           {/* Promo Explainer Card */}
           <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-3.5 space-y-2">
             <p className="text-xs text-[#5C454F] leading-relaxed font-medium">
-              Invite your friends or singles to <strong className="text-[#2D151E]">JudmiSpark</strong>. When someone registers with your invite code, your account <strong className="text-[#FF4A70]">instantly unlocks 100% Free Premium VIP Service</strong> (Worth 5,000 CFA / month)!
+              Invite your friends or singles to <strong className="text-[#2D151E]">Judmi</strong>. When someone registers with your invite code, your account <strong className="text-[#FF4A70]">instantly unlocks 100% Free Premium VIP Service</strong> (Worth 5,000 CFA / month)!
             </p>
 
             {/* Referral Code Box */}

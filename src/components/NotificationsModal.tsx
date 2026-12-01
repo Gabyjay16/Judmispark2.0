@@ -189,7 +189,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           </div>
 
           <p className="text-[11px] text-[#8A767E] leading-relaxed">
-            Get instant lock screen and banner notifications when someone matches with you, sends a voice message, or sends Sparks—even when your browser is minimized or in another tab.
+            Get instant lock screen and banner notifications when someone matches with you, sends a voice message, or sends a wallet gift—even when your browser is minimized or in another tab.
           </p>
 
           <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -276,7 +276,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                 </label>
 
                 <label className="flex items-center justify-between cursor-pointer">
-                  <span className="text-xs text-[#2D151E]">Spark Gifts & Digital Wallet</span>
+                  <span className="text-xs text-[#2D151E]">Gifts & Digital Wallet</span>
                   <input
                     type="checkbox"
                     checked={settings.notifyOnGifts}

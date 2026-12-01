@@ -19,6 +19,23 @@ export type RelationshipIntention =
 
 export type UserRole = 'user' | 'admin';
 
+export type KYCStatus = 'unverified' | 'pending' | 'approved' | 'rejected';
+
+export interface KYCSubmission {
+  id: string;
+  userId: string;
+  userName: string;
+  documentType: 'national_id' | 'passport' | 'drivers_license';
+  frontPhotoUrl: string;
+  backPhotoUrl: string;
+  selfieWithDocUrl: string;
+  status: 'pending' | 'approved' | 'rejected';
+  submittedAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  rejectionReason?: string;
+}
+
 export interface ProfileVideo {
   id: string;
   url: string;
@@ -30,6 +47,7 @@ export interface ProfileVideo {
 
 export interface UserProfile {
   id: string;
+  username?: string; // Unique @username handle
   fullName: string;
   displayName: string;
   email?: string;
@@ -41,9 +59,9 @@ export interface UserProfile {
   age: number;
   gender: 'male' | 'female' | 'non-binary' | 'other';
   genderPreference: 'everyone' | 'women' | 'men';
-  nationality?: string; // e.g. Cameroon, Nigeria, France, etc.
-  countryCode?: string; // e.g. CM, NG, FR, etc.
-  currency?: string; // e.g. XAF, NGN, EUR, USD
+  nationality?: string;
+  countryCode?: string;
+  currency?: string;
   preferredLanguage?: 'en' | 'fr';
   town: TownLocation;
   neighborhood?: string;
@@ -55,7 +73,10 @@ export interface UserProfile {
   relationshipIntention: RelationshipIntention | string;
   relationshipIntentions?: RelationshipIntention[];
   isVerified: boolean;
+  kycStatus?: KYCStatus;
+  kycBadgeTier?: 'blue' | 'gold';
   status: 'active' | 'suspended' | 'banned';
+  suspensionReason?: string;
   // Mandatory permanent registration voice recording
   registrationVoiceUrl: string;
   registrationVoiceDuration: number;
@@ -65,7 +86,24 @@ export interface UserProfile {
   referralCode: string;
   walletId: string; // e.g. SPK-827491
   canApproveWallets?: boolean; // Granted by Admin to view and approve wallet top-ups and withdrawals
+  canSendBroadcasts?: boolean; // Delegated by Admin to send announcements
+  discreteTalkNotifications?: boolean;
+  registrationTier?: 'simple' | 'full';
+  hasSeenDiscoverHints?: boolean;
+  lastSeenAt?: string;
   createdAt: string;
+}
+
+export interface ProfileViewRecord {
+  id: string;
+  viewerId: string;
+  viewedUserId: string;
+  viewedAt: string;
+}
+
+export interface PassedProfileRecord {
+  userId: string;
+  passedAt: string;
 }
 
 export interface PaymentInfoConfig {
@@ -80,6 +118,12 @@ export interface PaymentInfoConfig {
   instructions?: string;
   updatedAt?: string;
   updatedBy?: string;
+}
+
+export interface GatewayConfig {
+  fapshiFloatCfa: number;
+  fapshiEnabled: boolean;
+  updatedAt: string;
 }
 
 export interface Advertisement {
@@ -110,15 +154,15 @@ export interface MatchConversation {
   lastMessageAt: string;
   lastMessageText: string;
   lastMessageSenderId: string;
-  userMessageCounts: Record<string, number>; // e.g. { user1: 4, user2: 3 }
-  userHasSentVoiceNote: Record<string, boolean>; // e.g. { user1: true, user2: false }
-  isVoiceVerified: boolean; // true once BOTH users have exchanged voice notes
-  isIdentityRevealed: Record<string, boolean>; // { user1: true, user2: false }
+  userMessageCounts: Record<string, number>;
+  userHasSentVoiceNote: Record<string, boolean>;
+  isVoiceVerified: boolean;
+  isIdentityRevealed: Record<string, boolean>;
   identityRevealRequestedBy?: string;
   unreadCountByUser: Record<string, number>;
   status: 'active' | 'blocked';
   blockedBy?: string;
-  isLikedMatch?: boolean; // Indicates match originated from a single-tap profile like
+  isLikedMatch?: boolean;
 }
 
 export interface LikeRecord {
@@ -126,7 +170,13 @@ export interface LikeRecord {
   fromUserId: string;
   toUserId: string;
   createdAt: string;
-  type: 'single_tap_like' | 'greeting';
+  type: 'single_tap_like' | 'greeting' | 'super_like';
+}
+
+export interface ChatReplyQuote {
+  messageId: string;
+  senderName: string;
+  textPreview: string;
 }
 
 export interface ChatMessage {
@@ -139,6 +189,7 @@ export interface ChatMessage {
   voiceDuration?: number;
   imageUrl?: string;
   isVoiceNote: boolean;
+  replyTo?: ChatReplyQuote;
   createdAt: string;
   read: boolean;
   isSystemMessage?: boolean;
@@ -151,12 +202,15 @@ export interface LinkUpPost {
   userPhoto: string;
   userAge?: number;
   userGender?: 'male' | 'female' | 'non-binary' | 'other';
-  isAnonymous: boolean; // Location still visible!
+  isAnonymous: boolean;
   town: TownLocation;
+  area?: string;
+  venue?: string;
   availability: 'Today' | 'Tonight' | 'Right Now' | 'This Afternoon';
   time: string;
   message: string;
-  createdAt: string; // Expires in 24 hours
+  spotlightUntil?: string;
+  createdAt: string;
   expiresAt: string;
   replyCount: number;
   status: 'active' | 'expired';
@@ -198,23 +252,48 @@ export interface TalkReply {
 
 export interface EventItem {
   id: string;
+  shareCode?: string; // e.g. EVT-8492A
   creatorId: string;
   creatorName: string;
   creatorPhoto: string;
+  authorType?: 'user' | 'page';
+  pageId?: string;
+  pageName?: string;
+  pageAvatar?: string;
   title: string;
   description: string;
   date: string;
+  startDate?: string;
+  endDate?: string;
   time: string;
   town: TownLocation;
   neighborhood: string;
   venue?: string;
   photos: string[]; // Up to 3 photos
+  ticketPriceSparks?: number; // Legacy field
+  ticketPriceCfa?: number; // 0 = Free
+  spotlightUntil?: string;
   chatMode: 'Open Chat' | 'Creator Only' | 'Disabled';
   joinedUserIds: string[];
   createdAt: string;
   eventDateTime: string; // ISO
-  expiresAt: string; // eventDateTime + 3 hours
+  expiresAt: string;
   status: 'upcoming' | 'expired';
+}
+
+export interface EventTicket {
+  id: string;
+  eventId: string;
+  eventTitle: string;
+  eventShareCode: string;
+  holderId: string;
+  holderName: string;
+  ticketCode: string; // Unique alphanumeric e.g. TCK-7F92K8
+  priceSparks: number;
+  priceCfa?: number;
+  status: 'valid' | 'checked_in' | 'cancelled';
+  purchasedAt: string;
+  checkedInAt?: string;
 }
 
 export interface EventChatMessage {
@@ -227,15 +306,337 @@ export interface EventChatMessage {
   voiceUrl?: string;
   voiceDuration?: number;
   imageUrl?: string;
+  replyTo?: ChatReplyQuote;
   createdAt: string;
 }
 
+// LIFESTYLE & SOCIAL PAGES
+export interface LifestyleCommentReply {
+  id: string;
+  commentId: string;
+  authorId: string;
+  authorName: string;
+  authorUsername?: string;
+  authorPhoto: string;
+  replyToName?: string;
+  text: string;
+  imageUrl?: string;
+  createdAt: string;
+}
+
+export interface LifestylePostComment {
+  id: string;
+  postId: string;
+  authorId: string;
+  authorName: string;
+  authorUsername?: string;
+  authorPhoto: string;
+  text: string;
+  imageUrl?: string;
+  replies?: LifestyleCommentReply[];
+  createdAt: string;
+}
+
+export interface LifestylePost {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorUsername?: string;
+  authorPhoto: string;
+  authorType?: 'user' | 'page';
+  pageId?: string;
+  pageName?: string;
+  pageAvatar?: string;
+  caption: string;
+  mediaUrl: string;
+  mediaType?: 'image' | 'video';
+  visibility?: 'followers' | 'public';
+  signedToken: string; // Private signed URL token for followers-only feed
+  town: TownLocation;
+  likedBy: string[];
+  comments?: LifestylePostComment[];
+  shareCount?: number;
+  createdAt: string;
+}
+
+export interface MomentStory {
+  id: string;
+  userId: string;
+  userName: string;
+  userPhoto: string;
+  mediaUrl: string;
+  mediaType?: 'image' | 'video';
+  visibility?: 'followers' | 'public';
+  caption?: string;
+  viewedBy: string[];
+  createdAt: string;
+  expiresAt: string; // 24 hours
+}
+
+export interface SocialPage {
+  id: string;
+  ownerId: string;
+  ownerName: string;
+  hideOwnerIdentity: boolean;
+  name: string;
+  handle: string; // e.g. spice_lounge_dla
+  category: string;
+  bio: string;
+  town: TownLocation;
+  avatarUrl: string;
+  coverUrl?: string;
+  isVerified: boolean;
+  followerIds: string[];
+  status?: 'active' | 'suspended' | 'banned';
+  suspensionReason?: string;
+  suspendedAt?: string;
+  createdAt: string;
+}
+
+export interface PageChatThread {
+  id: string;
+  pageId: string;
+  pageName: string;
+  pageAvatar: string;
+  visitorId: string;
+  visitorName: string;
+  ownerId: string;
+  lastMessageText: string;
+  lastMessageAt: string;
+}
+
+export interface PageChatMessage {
+  id: string;
+  threadId: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+  replyTo?: ChatReplyQuote;
+  createdAt: string;
+}
+
+// JOBS & WORKER SERVICES
+export interface JobDocumentAttachment {
+  name: string;
+  url: string;
+  mimeType?: string;
+}
+
+export interface JobListing {
+  id: string;
+  ownerId: string;
+  ownerName: string;
+  ownerPhoto: string;
+  authorType?: 'user' | 'page';
+  pageId?: string;
+  pageName?: string;
+  pageAvatar?: string;
+  hideDetailsUntilFollow?: boolean;
+  jobAlertFeeCfa?: number;
+  title: string;
+  description: string;
+  salaryBudgetText: string;
+  salaryCfa?: number;
+  employmentType?: 'Full-time' | 'Part-time';
+  town: TownLocation;
+  category: string;
+  photos?: string[]; // Up to 8 photos
+  documents?: JobDocumentAttachment[];
+  status: 'active' | 'inactive' | 'taken';
+  favoritedBy: string[];
+  applicantIds: string[];
+  createdAt: string;
+}
+
+export interface JobNotificationSubscription {
+  id: string;
+  pageId: string;
+  pageName: string;
+  userId: string;
+  expertise: string;
+  feePaidCfa: number;
+  active?: boolean;
+  createdAt: string;
+}
+
+export interface ServiceReview {
+  id: string;
+  serviceId: string;
+  reviewerId: string;
+  reviewerName: string;
+  reviewerPhoto: string;
+  rating: number; // 1 to 5
+  comment: string;
+  createdAt: string;
+}
+
+export interface WorkerServiceProfile {
+  id: string;
+  workerId: string;
+  workerName: string;
+  workerPhoto: string;
+  jobTitle: string; // Mandatory
+  description: string;
+  skills: string[];
+  pricingMode: 'fixed' | 'per_request';
+  priceSparks?: number;
+  priceCfa?: number;
+  preferredEscrowPlan?: EscrowPlan;
+  town: TownLocation;
+  portfolioPhotos: string[]; // Up to 12 photos
+  portfolioVideos: string[]; // Up to 6 videos
+  status: 'active' | 'inactive' | 'taken';
+  favoritedBy: string[];
+  createdAt: string;
+}
+
+export interface JobInquiryThread {
+  id: string;
+  listingType: 'job' | 'service';
+  listingId: string;
+  listingTitle: string;
+  ownerId: string;
+  applicantId: string;
+  applicantName: string;
+  ownerName: string;
+  lastMessageText: string;
+  lastMessageAt: string;
+}
+
+export interface JobInquiryMessage {
+  id: string;
+  threadId: string;
+  senderId: string;
+  senderName: string;
+  text?: string;
+  imageUrl?: string;
+  attachmentUrl?: string;
+  attachmentName?: string;
+  attachmentSignedUrl?: string; // Short-lived private bucket signed link
+  voiceUrl?: string;
+  voiceDuration?: number;
+  isVoiceNote?: boolean;
+  replyTo?: ChatReplyQuote;
+  createdAt: string;
+}
+
+// TRAVEL RIDE-SHARING
+export interface TravelRide {
+  id: string;
+  driverId: string;
+  driverName: string;
+  driverPhoto: string;
+  driverVerified: boolean;
+  fromTown: string;
+  toTown: string;
+  departureDate: string;
+  departureTime: string;
+  totalSeats: number;
+  availableSeats: number;
+  priceSparksPerSeat: number;
+  priceCfaPerSeat?: number;
+  luggageAllowance: 'Small Bag' | 'Medium Suitcase' | 'Large Luggage' | 'Extra Cargo';
+  plateNumber: string;
+  vehiclePhotos: string[];
+  passengerInstructions?: string;
+  escrowPlan?: EscrowPlan;
+  hiddenForumUserIds?: string[];
+  liveGpsEnabled?: boolean;
+  liveGpsCoords?: { lat: number; lng: number; updatedAt: string };
+  status: 'scheduled' | 'in_progress' | 'completed' | 'cancelled' | 'disputed';
+  startedAt?: string;
+  completedAt?: string;
+  createdAt: string;
+}
+
+export interface TravelReview {
+  id: string;
+  rideId: string;
+  driverId: string;
+  reviewerId: string;
+  reviewerName: string;
+  reviewerPhoto: string;
+  rating: number; // 1 to 5
+  comment: string;
+  createdAt: string;
+}
+
+export interface PassengerRating {
+  id: string;
+  rideId: string;
+  bookingId?: string;
+  driverId: string;
+  driverName: string;
+  driverPhoto: string;
+  passengerId: string;
+  passengerName: string;
+  rating: number; // 1 to 5
+  comment: string;
+  createdAt: string;
+}
+
+export interface TravelRouteAlertSubscription {
+  id: string;
+  userId: string;
+  fromTown: string;
+  toTown: string;
+  dates: string[];
+  feePaidCfa: number;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface RideBooking {
+  id: string;
+  rideId: string;
+  passengerId: string;
+  passengerName: string;
+  driverId: string;
+  seatsBooked: number;
+  escrowSparks: number;
+  paidSparks?: number;
+  escrowCfa?: number;
+  paidCfa?: number;
+  boardingCode: string; // 8-character alphanumeric code
+  boardingVerified: boolean;
+  hideInForum?: boolean; // OFF by default
+  status: 'escrow_held' | 'boarded' | 'completed' | 'refunded' | 'disputed';
+  disputeReason?: string;
+  boardedAt?: string;
+  completedAt?: string;
+  createdAt: string;
+}
+
+export interface TripChatMessage {
+  id: string;
+  rideId: string;
+  channel?: 'private' | 'forum';
+  recipientId?: string;
+  senderId: string;
+  senderName: string;
+  text?: string;
+  imageUrl?: string;
+  voiceUrl?: string;
+  voiceDuration?: number;
+  isVoiceNote?: boolean;
+  replyTo?: ChatReplyQuote;
+  createdAt: string;
+}
+
+// WALLET, ESCROW & SAVINGS
 export type TransactionType = 
   | 'DEPOSIT' 
   | 'WITHDRAWAL' 
   | 'TRANSFER' 
   | 'GIFT' 
+  | 'PAYMENT'
   | 'REFUND' 
+  | 'ESCROW_HOLD'
+  | 'ESCROW_RELEASE'
+  | 'SAVINGS_DEPOSIT'
+  | 'SAVINGS_WITHDRAWAL'
+  | 'RIDE_ESCROW'
+  | 'TICKET_PURCHASE'
   | 'ADMIN_ADJUSTMENT';
 
 export interface WalletTransaction {
@@ -243,24 +644,192 @@ export interface WalletTransaction {
   walletId: string;
   userId: string;
   transactionType: TransactionType;
-  sparks: number; // 1 Spark = 500 CFA
+  sparks: number; // Legacy internal units (converted via cfaAmount)
   cfaAmount: number;
+  feeCfa?: number;
+  netCfaAmount?: number;
   senderId?: string;
   receiverId?: string;
   senderWalletId?: string;
   receiverWalletId?: string;
   reference: string;
-  provider?: 'MTN_MOMO' | 'ORANGE_MONEY' | 'INTERNAL';
+  provider?: 'MTN_MOMO' | 'ORANGE_MONEY' | 'FAPSHI' | 'INTERNAL' | 'INTL_MANUAL' | 'BITCOIN';
   providerReference?: string;
-  screenshotUrl?: string; // Proof of payment screenshot uploaded by user
+  screenshotUrl?: string;
   momoNumber?: string;
   momoAccountName?: string;
   adminRejectionReason?: string;
   reviewedBy?: string;
   reviewedAt?: string;
-  status: 'COMPLETED' | 'PENDING' | 'FAILED' | 'REJECTED';
+  status: 'COMPLETED' | 'PENDING' | 'FAILED' | 'REJECTED' | 'QUEUED_LOW_FLOAT';
   note?: string;
   createdAt: string;
+}
+
+export type EscrowPlan = 'full_hold' | 'split_30_70' | 'upfront_locked';
+
+export interface EscrowContract {
+  id: string;
+  clientId: string;
+  clientName: string;
+  workerId: string;
+  workerName: string;
+  workerWalletId: string;
+  title: string;
+  totalSparks: number;
+  releasedSparks: number;
+  lockedSparks: number; // Used for upfront_locked or held amount
+  totalCfa?: number;
+  releasedCfa?: number;
+  lockedCfa?: number;
+  plan: EscrowPlan;
+  status: 'active' | 'partially_released' | 'completed' | 'disputed' | 'cancelled';
+  disputeReason?: string;
+  resolutionNotes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SavingsVault {
+  id: string;
+  userId: string;
+  title: string;
+  targetSparks: number;
+  currentSparks: number;
+  targetCfa?: number;
+  currentCfa?: number;
+  targetDate: string;
+  status: 'active' | 'matured' | 'withdrawn';
+  createdAt: string;
+}
+
+export interface JointSavingsTransaction {
+  id: string;
+  vaultId: string;
+  userId: string;
+  userName: string;
+  type: 'deposit' | 'withdrawal';
+  cfaAmount: number;
+  createdAt: string;
+}
+
+export interface JointSavingsVault {
+  id: string;
+  creatorId: string;
+  creatorName: string;
+  partnerId: string;
+  partnerName: string;
+  memberIds?: string[];
+  title: string;
+  targetSparks: number;
+  targetCfa?: number;
+  creatorContributedSparks: number;
+  partnerContributedSparks: number;
+  contributionsByUserCfa?: Record<string, number>;
+  targetDate: string;
+  inviteStatus: 'pending' | 'accepted' | 'declined';
+  withdrawalApprovals: Record<string, boolean>; // Unanimous agreement safety
+  transactions?: JointSavingsTransaction[];
+  status: 'active' | 'withdrawn';
+  createdAt: string;
+}
+
+export type AllowanceScheduleType = 'hourly' | 'daily' | 'target_date';
+
+export interface AllowanceOverLimitRequest {
+  id: string;
+  requestedCfa: number;
+  reason?: string;
+  status: 'pending' | 'approved_full' | 'approved_partial' | 'rejected';
+  approvedCfa?: number;
+  createdAt: string;
+  resolvedAt?: string;
+}
+
+export interface ScheduledAllowanceGift {
+  id: string;
+  gifterId: string;
+  gifterName: string;
+  recipientId: string;
+  recipientName: string;
+  recipientWalletId: string;
+  totalCfa: number;
+  withdrawnCfa: number;
+  reclaimedCfa: number;
+  scheduleType: AllowanceScheduleType;
+  allowancePerPeriodCfa: number;
+  releaseDate?: string;
+  status: 'active' | 'paused' | 'completed' | 'reclaimed';
+  notificationsMutedByRecipient: boolean;
+  lastDueNotifiedPeriod?: number;
+  overLimitRequests: AllowanceOverLimitRequest[];
+  note?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IntlPaymentConfig {
+  bitcoinAddressOrLink: string;
+  bitcoinLabel?: string;
+  instructionsEn: string;
+  instructionsFr: string;
+  processingEtaText: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface WelcomeMessageConfig {
+  enabled: boolean;
+  titleEn: string;
+  messageEn: string;
+  titleFr: string;
+  messageFr: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface AdminSupportMessage {
+  id: string;
+  threadUserId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: 'user' | 'admin';
+  isAdminSender?: boolean;
+  text?: string;
+  imageUrl?: string;
+  voiceUrl?: string;
+  voiceDuration?: number;
+  isVoiceNote?: boolean;
+  replyTo?: ChatReplyQuote;
+  readByAdmin?: boolean;
+  readByUser?: boolean;
+  createdAt: string;
+}
+
+// ADMIN BROADCASTS & LIVE ANALYTICS
+export interface BroadcastAnnouncement {
+  id: string;
+  senderId: string;
+  senderName: string;
+  title: string;
+  message: string;
+  targetTown: TownLocation | 'All';
+  expiresAt: string;
+  readByUserIds: string[];
+  createdAt: string;
+}
+
+export interface ActivityHeartbeat {
+  userId: string;
+  currentPage: string;
+  lastBeatAt: string;
+  sessionStartAt: string;
+}
+
+export interface PageTrafficStat {
+  page: string;
+  visits: number;
+  totalDurationSeconds: number;
 }
 
 export interface ReferralRecord {
@@ -278,7 +847,7 @@ export interface ModerationReport {
   id: string;
   reporterId: string;
   reporterName: string;
-  targetType: 'user' | 'voice_identity' | 'talk_post' | 'event' | 'link_up';
+  targetType: 'user' | 'voice_identity' | 'talk_post' | 'event' | 'link_up' | 'social_page';
   targetId: string;
   targetUserId: string;
   targetUserName: string;
@@ -295,8 +864,8 @@ export interface ModerationReport {
   reason: string;
   details?: string;
   additionalComments?: string;
+  evidencePhotos?: string[];
   conversationId?: string;
-  // Specific voice comparison evidence for Voice Identity reports
   registrationVoiceUrl?: string;
   registrationVoiceDuration?: number;
   conversationVoiceUrl?: string;
@@ -337,7 +906,23 @@ export interface InAppNotification {
     | 'withdrawal_status' 
     | 'wallet_topup'
     | 'admin_alert'
-    | 'premium_unlocked' 
+    | 'premium_unlocked'
+    | 'kyc_status'
+    | 'escrow_update'
+    | 'travel_update'
+    | 'travel_alert'
+    | 'travel_route_alert'
+    | 'job_inquiry'
+    | 'job_alert'
+    | 'saved_listing_alert'
+    | 'savings_invite'
+    | 'allowance_due'
+    | 'allowance_request'
+    | 'admin_support'
+    | 'admin_welcome'
+    | 'welcome'
+    | 'broadcast'
+    | 'page_message'
     | 'system';
   relatedId?: string;
   read: boolean;

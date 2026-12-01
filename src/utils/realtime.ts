@@ -1,0 +1,389 @@
+import { useEffect, useState } from 'react';
+
+export interface TypingUserInfo {
+  userId: string;
+  userName: string;
+}
+
+export type CallSignalMessage =
+  | {
+      type: 'call:offer';
+      callId: string;
+      conversationId: string;
+      fromUserId: string;
+      fromUserName: string;
+      fromUserPhoto: string;
+      toUserId: string;
+      callType: 'audio' | 'video';
+      sdp: RTCSessionDescriptionInit;
+    }
+  | {
+      type: 'call:answer';
+      callId: string;
+      fromUserId: string;
+      toUserId: string;
+      sdp: RTCSessionDescriptionInit;
+    }
+  | {
+      type: 'call:ice';
+      callId: string;
+      fromUserId: string;
+      toUserId: string;
+      candidate: RTCIceCandidateInit;
+    }
+  | {
+      type: 'call:end';
+      callId: string;
+      fromUserId: string;
+      toUserId: string;
+    }
+  | {
+      type: 'call:reject';
+      callId: string;
+      fromUserId: string;
+      toUserId: string;
+    }
+  | {
+      type: 'call:unavailable';
+      callId: string;
+      toUserId: string;
+    };
+
+type Listener = () => void;
+type CallSignalListener = (signal: CallSignalMessage) => void;
+
+class RealtimeClient {
+  private ws: WebSocket | null = null;
+  private currentUserId: string | null = null;
+  private onlineUserIds = new Set<string>();
+  private lastSeenByUser: Record<string, string> = {};
+  private typingByRoom: Record<string, TypingUserInfo[]> = {};
+  private listeners = new Set<Listener>();
+  private callListeners = new Set<CallSignalListener>();
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private typingSendTimers: Record<string, ReturnType<typeof setTimeout>> = {};
+  private lastPersistedLastSeenKey = 'judmispark_last_seen_cache';
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = localStorage.getItem(this.lastPersistedLastSeenKey);
+        if (cached) {
+          this.lastSeenByUser = JSON.parse(cached);
+        }
+      } catch {
+        // Ignore storage read issues
+      }
+    }
+  }
+
+  private persistLastSeenCache() {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.setItem(this.lastPersistedLastSeenKey, JSON.stringify(this.lastSeenByUser));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+
+  private emitChange() {
+    this.listeners.forEach((cb) => {
+      try {
+        cb();
+      } catch {
+        // Ignore listener errors
+      }
+    });
+  }
+
+  connect(userId: string) {
+    if (typeof window === 'undefined' || !userId) return;
+    const isSameUser = this.currentUserId === userId;
+    this.currentUserId = userId;
+    this.onlineUserIds.add(userId);
+    this.lastSeenByUser[userId] = new Date().toISOString();
+    this.persistLastSeenCache();
+
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      if (!isSameUser) {
+        this.ws.send(JSON.stringify({ type: 'auth', userId }));
+      }
+      this.emitChange();
+      return;
+    }
+
+    if (this.ws && this.ws.readyState === WebSocket.CONNECTING) {
+      return;
+    }
+
+    this.openSocket();
+  }
+
+  disconnect() {
+    if (this.currentUserId) {
+      this.lastSeenByUser[this.currentUserId] = new Date().toISOString();
+      this.onlineUserIds.delete(this.currentUserId);
+      this.persistLastSeenCache();
+    }
+    this.currentUserId = null;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+    if (this.ws) {
+      this.ws.close();
+      this.ws = null;
+    }
+    this.emitChange();
+  }
+
+  private openSocket() {
+    if (typeof window === 'undefined') return;
+    try {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+      this.ws = ws;
+
+      ws.onopen = () => {
+        if (this.currentUserId) {
+          ws.send(JSON.stringify({ type: 'auth', userId: this.currentUserId }));
+        }
+        if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+        this.heartbeatTimer = setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN && this.currentUserId) {
+            ws.send(JSON.stringify({ type: 'presence:ping' }));
+            this.lastSeenByUser[this.currentUserId] = new Date().toISOString();
+            this.persistLastSeenCache();
+          }
+        }, 25000);
+      };
+
+      ws.onmessage = (event) => {
+        let msg: any;
+        try {
+          msg = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        if (!msg || typeof msg.type !== 'string') return;
+
+        if (msg.type === 'presence:snapshot') {
+          const nextOnline = new Set<string>(Array.isArray(msg.onlineUserIds) ? msg.onlineUserIds : []);
+          if (this.currentUserId) nextOnline.add(this.currentUserId);
+          this.onlineUserIds = nextOnline;
+          if (msg.lastSeenByUser && typeof msg.lastSeenByUser === 'object') {
+            this.lastSeenByUser = { ...this.lastSeenByUser, ...msg.lastSeenByUser };
+            this.persistLastSeenCache();
+          }
+          if (msg.typingByRoom && typeof msg.typingByRoom === 'object') {
+            this.typingByRoom = msg.typingByRoom;
+          }
+          this.emitChange();
+          return;
+        }
+
+        if (msg.type === 'presence:update' && typeof msg.userId === 'string') {
+          if (msg.online) {
+            this.onlineUserIds.add(msg.userId);
+          } else {
+            this.onlineUserIds.delete(msg.userId);
+          }
+          if (msg.lastSeenAt) {
+            this.lastSeenByUser[msg.userId] = msg.lastSeenAt;
+            this.persistLastSeenCache();
+          }
+          this.emitChange();
+          return;
+        }
+
+        if (msg.type === 'chat:typing' && typeof msg.roomId === 'string' && typeof msg.userId === 'string') {
+          const currentList = this.typingByRoom[msg.roomId] || [];
+          const filtered = currentList.filter((u) => u.userId !== msg.userId);
+          if (msg.isTyping) {
+            filtered.push({ userId: msg.userId, userName: msg.userName || 'User' });
+          }
+          this.typingByRoom = {
+            ...this.typingByRoom,
+            [msg.roomId]: filtered
+          };
+          this.emitChange();
+          return;
+        }
+
+        if (msg.type.startsWith('call:')) {
+          this.callListeners.forEach((cb) => {
+            try {
+              cb(msg as CallSignalMessage);
+            } catch {
+              // Ignore listener errors
+            }
+          });
+        }
+      };
+
+      ws.onclose = () => {
+        if (this.heartbeatTimer) {
+          clearInterval(this.heartbeatTimer);
+          this.heartbeatTimer = null;
+        }
+        if (this.currentUserId) {
+          this.reconnectTimer = setTimeout(() => this.openSocket(), 2500);
+        }
+      };
+
+      ws.onerror = () => {
+        // Handled cleanly via onclose reconnect
+      };
+    } catch {
+      // Fallback gracefully when WS unavailable
+    }
+  }
+
+  sendTyping(roomId: string, userId: string, userName: string, isTyping: boolean) {
+    if (!roomId || !userId) return;
+    if (this.typingSendTimers[roomId]) {
+      clearTimeout(this.typingSendTimers[roomId]);
+      delete this.typingSendTimers[roomId];
+    }
+
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(
+        JSON.stringify({
+          type: 'chat:typing',
+          roomId,
+          userId,
+          userName,
+          isTyping
+        })
+      );
+    }
+
+    if (isTyping) {
+      this.typingSendTimers[roomId] = setTimeout(() => {
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+          this.ws.send(
+            JSON.stringify({
+              type: 'chat:typing',
+              roomId,
+              userId,
+              userName,
+              isTyping: false
+            })
+          );
+        }
+      }, 3000);
+    }
+  }
+
+  sendCallSignal(signal: CallSignalMessage) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(signal));
+      return true;
+    }
+    return false;
+  }
+
+  isUserOnline(userId?: string): boolean {
+    if (!userId) return false;
+    return this.onlineUserIds.has(userId);
+  }
+
+  getLastSeen(userId?: string, fallbackLastSeen?: string): string | undefined {
+    if (!userId) return fallbackLastSeen;
+    return this.lastSeenByUser[userId] || fallbackLastSeen;
+  }
+
+  getTypingUsersInRoom(roomId?: string, excludeUserId?: string): TypingUserInfo[] {
+    if (!roomId) return [];
+    const list = this.typingByRoom[roomId] || [];
+    return excludeUserId ? list.filter((u) => u.userId !== excludeUserId) : list;
+  }
+
+  isUserTypingInRoom(roomId?: string, userId?: string): boolean {
+    if (!roomId || !userId) return false;
+    return (this.typingByRoom[roomId] || []).some((u) => u.userId === userId);
+  }
+
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  subscribeCallSignals(listener: CallSignalListener): () => void {
+    this.callListeners.add(listener);
+    return () => this.callListeners.delete(listener);
+  }
+}
+
+export const realtime = new RealtimeClient();
+
+export function formatLastSeenLabel(lastSeenIso?: string): string {
+  if (!lastSeenIso) return 'Last seen recently';
+  const date = new Date(lastSeenIso);
+  if (Number.isNaN(date.getTime())) return 'Last seen recently';
+  const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+  if (diffSec < 60) return 'Last seen just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `Last seen ${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) {
+    return `Last seen today at ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  }
+  const diffDays = Math.floor(diffHr / 24);
+  if (diffDays === 1) {
+    return `Last seen yesterday at ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  }
+  return `Last seen ${date.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+export function useUserPresence(
+  targetUserId?: string,
+  roomId?: string,
+  fallbackLastSeen?: string,
+  currentUserId?: string
+) {
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    const unsub = realtime.subscribe(() => setTick((n) => n + 1));
+    const timer = setInterval(() => setTick((n) => n + 1), 30000);
+    return () => {
+      unsub();
+      clearInterval(timer);
+    };
+  }, [targetUserId, roomId]);
+
+  const isOnline = realtime.isUserOnline(targetUserId);
+  const lastSeenAt = realtime.getLastSeen(targetUserId, fallbackLastSeen);
+  const typingUsers = realtime.getTypingUsersInRoom(roomId, currentUserId);
+  const isTargetTyping = targetUserId
+    ? realtime.isUserTypingInRoom(roomId, targetUserId)
+    : typingUsers.length > 0;
+
+  let statusText: string;
+  if (isTargetTyping) {
+    statusText = 'typing...';
+  } else if (typingUsers.length > 0 && !targetUserId) {
+    statusText =
+      typingUsers.length === 1
+        ? `${typingUsers[0].userName} is typing...`
+        : `${typingUsers.length} people typing...`;
+  } else if (isOnline) {
+    statusText = 'Online';
+  } else {
+    statusText = formatLastSeenLabel(lastSeenAt);
+  }
+
+  return {
+    isOnline,
+    isTyping: isTargetTyping || typingUsers.length > 0,
+    typingUsers,
+    lastSeenAt,
+    statusText
+  };
+}

@@ -13,8 +13,10 @@ import {
   RotateCcw, 
   Check, 
   Sliders,
-  Compass
+  Compass,
+  Globe
 } from 'lucide-react';
+import { COUNTRIES } from '../utils/countries';
 
 interface DiscoverFilterModalProps {
   isOpen: boolean;
@@ -71,6 +73,8 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
     setFilters({
       sortMode: 'best_match',
       town: 'All',
+      country: 'All',
+      maxDistanceKm: 0,
       minAge: 18,
       maxAge: 55,
       intention: 'All'
@@ -257,6 +261,44 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
                   {town === 'All' ? '🇨🇲 All' : town}
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* Section 2B: Free Distance Radius & Country Broadener */}
+          <div className="space-y-3 bg-[#FAF4F0] p-3.5 rounded-2xl border border-[#E5D7CE]">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-[#2D151E] flex items-center gap-1.5">
+                <Compass size={13} className="text-[#FF4A70]" />
+                <span>Distance Radius (Free)</span>
+              </label>
+              <span className="text-xs font-extrabold text-[#FF4A70] bg-white px-2.5 py-0.5 rounded-full border border-[#E5D7CE]">
+                {filters.maxDistanceKm === 0 ? 'Any distance' : `Within ${filters.maxDistanceKm} km`}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={500}
+              step={25}
+              value={filters.maxDistanceKm}
+              onChange={(e) => setFilters(prev => ({ ...prev, maxDistanceKm: Number(e.target.value) }))}
+              className="w-full accent-[#FF4A70] bg-[#E5D7CE] h-1.5 rounded-lg cursor-pointer"
+            />
+            <div>
+              <label className="text-xs font-bold text-[#2D151E] flex items-center gap-1.5 mb-1.5">
+                <Globe size={13} className="text-[#FF4A70]" />
+                <span>Broaden Discovery by Country</span>
+              </label>
+              <select
+                value={filters.country}
+                onChange={(e) => setFilters(prev => ({ ...prev, country: e.target.value }))}
+                className="w-full bg-white border border-[#E5D7CE] rounded-xl py-2 px-3 text-xs font-semibold text-[#2D151E] focus:outline-none focus:border-[#FF4A70] cursor-pointer"
+              >
+                <option value="All">🌍 All Countries</option>
+                {COUNTRIES.filter(c => c.code !== 'XX').map(c => (
+                  <option key={c.code} value={c.name}>{c.flag} {c.name}</option>
+                ))}
+              </select>
             </div>
           </div>
 

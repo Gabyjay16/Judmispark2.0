@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { UserProfile } from '../types';
+import { storage } from '../utils/storage';
 import { AudioPlayer } from './AudioPlayer';
 import { MediaGallery } from './MediaGallery';
-import { MapPin, ShieldCheck, X, Heart, Gift, Flag, Lock, ArrowLeft } from 'lucide-react';
+import { MapPin, ShieldCheck, X, Heart, Gift, Flag, Lock, ArrowLeft, Crown } from 'lucide-react';
 
 interface ProfileDetailModalProps {
   user: UserProfile;
@@ -19,6 +20,16 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
   onGift,
   onReport
 }) => {
+  useEffect(() => {
+    const me = storage.getCurrentUser();
+    if (me?.id && user?.id && me.id !== user.id) {
+      storage.recordProfileView(me.id, user.id);
+    }
+  }, [user.id]);
+
+  const isKycVerified = user.kycStatus === 'approved' || user.isVerified;
+  const isGoldBadge = user.kycBadgeTier === 'gold' || user.isPremium;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-md overflow-y-auto">
       <div className="bg-white border border-[#EFE3DB] rounded-3xl w-full max-w-md my-6 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
@@ -50,14 +61,35 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
           </button>
 
           <div className="absolute bottom-4 left-4 right-4">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-2xl font-black text-white">{user.displayName}, {user.age}</h2>
-              {user.isVerified && <ShieldCheck size={20} className="text-emerald-400" />}
+              {isKycVerified && (
+                <span
+                  title={isGoldBadge ? 'Gold Verified KYC' : 'Blue Verified KYC'}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                    isGoldBadge
+                      ? 'bg-amber-400/95 text-[#2D151E]'
+                      : 'bg-sky-500/95 text-white'
+                  }`}
+                >
+                  <ShieldCheck size={12} />
+                  <span>{isGoldBadge ? 'Verified' : 'ID Verified'}</span>
+                </span>
+              )}
+              {user.isPremium && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-amber-500 text-[#2D151E] text-[10px] font-black shadow-sm">
+                  <Crown size={11} />
+                  <span>VIP</span>
+                </span>
+              )}
             </div>
+            {user.username && (
+              <div className="text-[11px] font-bold text-white/80 mt-0.5">@{user.username}</div>
+            )}
             <div className="flex items-center gap-1 text-xs text-white/90 mt-1">
               <MapPin size={12} className="text-[#FF4A70]" />
               <span>{user.town}</span>
-              {user.neighborhood && <span>• {user.neighborhood}</span>}
+              {user.neighborhood && <span>· {user.neighborhood}</span>}
             </div>
           </div>
         </div>
@@ -123,7 +155,7 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
                 className="flex-1 py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[#FF4A70] font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
                 <Gift size={14} />
-                <span>Gift Sparks</span>
+                <span>Send Gift</span>
               </button>
             )}
 

@@ -18,7 +18,9 @@ import {
   ChevronDown,
   Check,
   Sparkles,
-  Sliders
+  Sliders,
+  Crown,
+  Info
 } from 'lucide-react';
 
 export interface MediaItem {
@@ -241,7 +243,7 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
 
   return (
     <div 
-      className="relative flex-1 min-h-[240px] w-full overflow-hidden bg-neutral-950 select-none group"
+      className="relative flex-1 min-h-[180px] w-full overflow-hidden bg-neutral-950 select-none group"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
       onMouseDown={handleMouseDown}
@@ -382,6 +384,19 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
             )}
           </div>
 
+          {/* View Full Profile Button */}
+          <button
+            type="button"
+            title="View Full Profile"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenProfile();
+            }}
+            className="w-6 h-6 rounded-full bg-black/60 backdrop-blur-md text-neutral-200 hover:text-white flex items-center justify-center border border-white/10 transition cursor-pointer"
+          >
+            <Info size={11} />
+          </button>
+
           {/* Report Button */}
           <button
             type="button"
@@ -455,9 +470,14 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
             <h2 className="text-xl font-extrabold text-white truncate">
               {user.displayName}, {user.age}
             </h2>
-            {user.isVerified && (
-              <span title="Voice Verified User" className="text-emerald-400 shrink-0">
-                <ShieldCheck size={16} className="fill-emerald-400/20" />
+            {(user.isVerified || user.kycStatus === 'approved') && (
+              <span title={user.kycStatus === 'approved' ? 'ID & Voice Verified' : 'Voice Verified User'} className={user.kycBadgeTier === 'gold' ? 'text-amber-400 shrink-0' : 'text-sky-400 shrink-0'}>
+                <ShieldCheck size={16} className="fill-current/20" />
+              </span>
+            )}
+            {user.isPremium && (
+              <span title="VIP Member" className="text-amber-400 shrink-0">
+                <Crown size={15} />
               </span>
             )}
           </div>

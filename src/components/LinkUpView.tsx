@@ -56,18 +56,24 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
   const [postToDelete, setPostToDelete] = useState<LinkUpPost | null>(null);
   const [postedToast, setPostedToast] = useState<string | null>(null);
   const [highlightedPostId, setHighlightedPostId] = useState<string | null>(null);
+  const [limitError, setLimitError] = useState<string | null>(null);
   
   const [newPost, setNewPost] = useState({
     town: currentUser.town,
+    area: '',
+    venue: '',
     availability: 'Tonight' as const,
     time: '7:30 PM',
     message: '',
-    isAnonymous: false
+    isAnonymous: false,
+    useSpotlight: currentUser.isPremium
   });
 
   const allPosts = storage.getLinkUps();
   const myPosts = allPosts.filter(p => p.userId === currentUser.id);
   const myPostsCount = myPosts.length;
+  const dailyCreatedCount = storage.getDailyCreatedCount(currentUser.id, 'linkup');
+  const dailyLimit = currentUser.isPremium ? 10 : 5;
 
   // Active filters count
   const activeFiltersCount = 
@@ -91,32 +97,41 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
     }, 2000);
   };
 
-  // Filter posts by town, gender, and age
-  const filteredPosts = allPosts.filter(p => {
-    if (p.status === 'expired') return false;
-    
-    // Town filter
-    if (selectedTown !== 'All' && p.town !== selectedTown) return false;
-
-    // Gender filter
-    if (selectedGender !== 'all') {
-      const gender = p.userGender || (p.userId === currentUser.id ? currentUser.gender : undefined);
-      if (gender && gender !== selectedGender) return false;
-    }
-
-    // Age filter
-    const age = p.userAge || (p.userId === currentUser.id ? currentUser.age : 24);
-    if (age < minAge || age > maxAge) return false;
-
-    return true;
-  });
+  // Filter & sort posts (active 3h Spotlight posts pinned first)
+  const filteredPosts = allPosts
+    .filter(p => {
+      if (p.status === 'expired') return false;
+      if (selectedTown !== 'All' && p.town !== selectedTown) return false;
+      if (selectedGender !== 'all') {
+        const gender = p.userGender || (p.userId === currentUser.id ? currentUser.gender : undefined);
+        if (gender && gender !== selectedGender) return false;
+      }
+      const age = p.userAge || (p.userId === currentUser.id ? currentUser.age : 24);
+      if (age < minAge || age > maxAge) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      const aSpot = a.spotlightUntil && new Date(a.spotlightUntil).getTime() > Date.now() ? 1 : 0;
+      const bSpot = b.spotlightUntil && new Date(b.spotlightUntil).getTime() > Date.now() ? 1 : 0;
+      if (aSpot !== bSpot) return bSpot - aSpot;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
 
   const handleCreateLinkUp = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPost.message.trim()) return;
 
+    if (dailyCreatedCount >= dailyLimit) {
+      setLimitError(`Daily limit reached (${dailyLimit}/day). ${currentUser.isPremium ? 'Try again tomorrow.' : 'Upgrade to VIP for 10/day + 3h Spotlight!'}`);
+      return;
+    }
+    setLimitError(null);
+
     const created = new Date();
     const expires = new Date(created.getTime() + 24 * 3600 * 1000); // 24 hours exact
+    const spotlightUntil = currentUser.isPremium && newPost.useSpotlight
+      ? new Date(created.getTime() + 3 * 3600 * 1000).toISOString()
+      : undefined;
     const newPostId = `link_${Date.now()}`;
 
     const post: LinkUpPost = {
@@ -128,9 +143,12 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
       userGender: currentUser.gender,
       isAnonymous: newPost.isAnonymous,
       town: newPost.town,
+      area: newPost.area.trim() || undefined,
+      venue: newPost.venue.trim() || undefined,
       availability: newPost.availability,
       time: newPost.time || 'Tonight',
       message: newPost.message.trim(),
+      spotlightUntil,
       createdAt: created.toISOString(),
       expiresAt: expires.toISOString(),
       replyCount: 0,
@@ -141,22 +159,22 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
     setIsCreateModalOpen(false);
     setNewPost({
       town: currentUser.town,
+      area: '',
+      venue: '',
       availability: 'Tonight',
       time: '7:30 PM',
       message: '',
-      isAnonymous: false
+      isAnonymous: false,
+      useSpotlight: currentUser.isPremium
     });
 
-    // Ensure the post is visible if current town filter would hide it
     if (selectedTown !== 'All' && selectedTown !== post.town) {
       setSelectedTown('All');
     }
 
-    // Show small confirmation message
-    setPostedToast('Link Up Posted! 🎉');
+    setPostedToast(spotlightUntil ? 'Link Up Posted + 3h Spotlight Active!' : 'Link Up Posted!');
     setHighlightedPostId(newPostId);
 
-    // Scroll to the post and highlight once automatically
     setTimeout(() => {
       const el = document.getElementById(`post-${newPostId}`);
       if (el) {
@@ -164,15 +182,8 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
       }
     }, 100);
 
-    // Automatically remove highlight after 1.6s (short snappy highlight)
-    setTimeout(() => {
-      setHighlightedPostId(null);
-    }, 1600);
-
-    // Remove toast after 2s
-    setTimeout(() => {
-      setPostedToast(null);
-    }, 2000);
+    setTimeout(() => setHighlightedPostId(null), 1600);
+    setTimeout(() => setPostedToast(null), 2200);
   };
 
   const calculateHoursRemaining = (expiresAt: string) => {
@@ -419,8 +430,14 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
 
                             <span className="text-[10px] font-bold text-[#FF4A70] bg-[#FF4A70]/10 px-2 py-0.5 rounded-full border border-[#FF4A70]/20 flex items-center gap-0.5">
                               <MapPin size={10} className="text-[#FF4A70]" />
-                              <span>{post.town}</span>
+                              <span>{post.town}{post.area ? ` · ${post.area}` : ''}</span>
                             </span>
+                            {post.spotlightUntil && new Date(post.spotlightUntil).getTime() > Date.now() && (
+                              <span className="text-[10px] font-black text-amber-700 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full flex items-center gap-0.5">
+                                <Sparkles size={9} />
+                                <span>Spotlight</span>
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -432,11 +449,16 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Message */}
-                    <div className="bg-[#FAF4F0] p-3.5 rounded-2xl border border-[#EFE3DB]">
+                    {/* Message & Venue */}
+                    <div className="bg-[#FAF4F0] p-3.5 rounded-2xl border border-[#EFE3DB] space-y-1.5">
                       <p className="text-xs text-[#2D151E] leading-relaxed font-medium">
                         "{post.message}"
                       </p>
+                      {post.venue && (
+                        <p className="text-[11px] font-semibold text-[#8A767E]">
+                          Venue: <span className="text-[#2D151E]">{post.venue}</span>
+                        </p>
+                      )}
                     </div>
 
                     {/* Footer details & Action */}
@@ -460,11 +482,11 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                       ) : (
                         <button
                           type="button"
-                          onClick={() => onOpenChatWithUser(post.userId, `Hey! Saw your Link Up in ${post.town}: "${post.message}"`)}
+                          onClick={() => onOpenChatWithUser(post.userId, `Hey! I'm in for your Link Up in ${post.town}${post.venue ? ` at ${post.venue}` : ''}: "${post.message}"`)}
                           className="py-1.5 px-4 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-extrabold text-xs flex items-center gap-1.5 transition active:scale-95 shadow-md shadow-rose-500/20 cursor-pointer"
                         >
                           <MessageSquare size={13} />
-                          <span>Connect</span>
+                          <span>I'm In</span>
                         </button>
                       )}
                     </div>
@@ -831,6 +853,17 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
             </div>
 
             <form onSubmit={handleCreateLinkUp} className="space-y-3">
+              <div className="flex items-center justify-between text-[11px] bg-[#FAF4F0] px-3 py-1.5 rounded-xl border border-[#EFE3DB]">
+                <span className="text-[#8A767E]">Daily posts used today:</span>
+                <span className="font-bold text-[#2D151E] tabular-nums">{dailyCreatedCount} / {dailyLimit}</span>
+              </div>
+
+              {limitError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                  {limitError}
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold text-[#2D151E] mb-1">
                   Town / City (Always displayed)
@@ -844,6 +877,33 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                     <option key={t} value={t}>{t}</option>
                   ))}
                 </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                    Area / Neighborhood
+                  </label>
+                  <input
+                    type="text"
+                    value={newPost.area}
+                    onChange={(e) => setNewPost({ ...newPost, area: e.target.value })}
+                    placeholder="e.g. Bonapriso"
+                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                    Venue (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={newPost.venue}
+                    onChange={(e) => setNewPost({ ...newPost, venue: e.target.value })}
+                    placeholder="e.g. Cafe Royale"
+                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -913,6 +973,31 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                 >
                   <span className={`w-4 h-4 rounded-full bg-white absolute top-1 transition-transform ${
                     newPost.isAnonymous ? 'right-1' : 'left-1'
+                  }`} />
+                </button>
+              </div>
+
+              {/* Premium 3h Spotlight Boost Toggle */}
+              <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl flex items-center justify-between">
+                <div>
+                  <div className="text-xs font-bold text-[#2D151E] flex items-center gap-1.5">
+                    <Sparkles size={13} className="text-amber-500" />
+                    <span>3-Hour Spotlight Boost</span>
+                  </div>
+                  <p className="text-[10px] text-[#8A767E] mt-0.5">
+                    {currentUser.isPremium ? 'Pin at top of local Link Up feed for 3 hours.' : 'VIP perk: pins your post to the top for 3h.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={!currentUser.isPremium}
+                  onClick={() => setNewPost({ ...newPost, useSpotlight: !newPost.useSpotlight })}
+                  className={`w-10 h-6 rounded-full transition-colors relative ${
+                    !currentUser.isPremium ? 'bg-[#E5D7CE] opacity-60 cursor-not-allowed' : newPost.useSpotlight ? 'bg-amber-500 cursor-pointer' : 'bg-[#E5D7CE] cursor-pointer'
+                  }`}
+                >
+                  <span className={`w-4 h-4 rounded-full bg-white absolute top-1 transition-transform ${
+                    currentUser.isPremium && newPost.useSpotlight ? 'right-1' : 'left-1'
                   }`} />
                 </button>
               </div>

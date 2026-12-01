@@ -19,6 +19,7 @@ import {
   Clock,
   Sparkles
 } from 'lucide-react';
+import { processAndUploadMediaFile } from '../utils/mediaUpload';
 
 interface MediaGalleryProps {
   user: UserProfile;
@@ -72,11 +73,13 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
   const photoFileInputRef = useRef<HTMLInputElement>(null);
   const videoFileInputRef = useRef<HTMLInputElement>(null);
 
-  const photos = user.photos || (user.profilePicture ? [user.profilePicture] : []);
+  const photos = (user.photos && user.photos.length > 0)
+    ? user.photos
+    : (user.profilePicture ? [user.profilePicture] : []);
   const videos = user.videos || [];
 
   // ================= PHOTOS LOGIC (UP TO 7) =================
-  const handlePhotoFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -93,23 +96,18 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
     setIsLoading(true);
     setErrorMessage(null);
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const dataUrl = event.target?.result as string;
-      if (dataUrl) {
-        const updatedPhotos = [...photos, dataUrl];
-        onUpdateMedia(updatedPhotos, videos);
-        setIsAddPhotoOpen(false);
-        setIsLoading(false);
-        setStatusMessage('Photo uploaded successfully.');
-        setTimeout(() => setStatusMessage(null), 3000);
-      }
-    };
-    reader.onerror = () => {
+    try {
+      const mediaUrl = await processAndUploadMediaFile(file, { maxDim: 1080, quality: 0.8 });
+      const updatedPhotos = [...photos, mediaUrl];
+      onUpdateMedia(updatedPhotos, videos);
+      setIsAddPhotoOpen(false);
+      setIsLoading(false);
+      setStatusMessage('Photo uploaded successfully.');
+      setTimeout(() => setStatusMessage(null), 3000);
+    } catch {
       setErrorMessage('Failed to read image file. Please try another image.');
       setIsLoading(false);
-    };
-    reader.readAsDataURL(file);
+    }
 
     // Reset input
     if (photoFileInputRef.current) photoFileInputRef.current.value = '';
@@ -150,9 +148,11 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
   };
 
   const handleSetAsPrimary = (photoUrl: string) => {
-    onUpdateMedia(photos, videos, photoUrl);
-    setStatusMessage('Set as main profile picture.');
-    setTimeout(() => setStatusMessage(null), 3000);
+    if (!photoUrl) return;
+    const nextPhotos = photos.includes(photoUrl) ? photos : [photoUrl, ...photos];
+    onUpdateMedia(nextPhotos, videos, photoUrl);
+    setStatusMessage('Updated your profile pic!');
+    setTimeout(() => setStatusMessage(null), 3500);
   };
 
   // ================= VIDEOS LOGIC (UP TO 2, MAX 1 MIN) =================
@@ -192,29 +192,27 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
         return;
       }
 
-      // Valid video! Convert to base64 or object URL
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const dataUrl = event.target?.result as string;
-        const newVideo: ProfileVideo = {
-          id: `vid_${Date.now()}`,
-          url: dataUrl || objectUrl,
-          duration: Math.round(rawDuration),
-          title: videoTitleInput.trim() || `Video #${videos.length + 1}`,
-          createdAt: new Date().toISOString()
-        };
+      // Valid video! Upload to /api/media so profile storage stays compact
+      processAndUploadMediaFile(file)
+        .then((mediaUrl) => {
+          const newVideo: ProfileVideo = {
+            id: `vid_${Date.now()}`,
+            url: mediaUrl || objectUrl,
+            duration: Math.round(rawDuration),
+            title: videoTitleInput.trim() || `Video #${videos.length + 1}`,
+            createdAt: new Date().toISOString()
+          };
 
-        const updatedVideos = [...videos, newVideo];
-        onUpdateMedia(photos, updatedVideos);
-        setIsAddVideoOpen(false);
-        setVideoTitleInput('');
-        setIsLoading(false);
-      };
-      reader.onerror = () => {
-        setErrorMessage('Failed to process video file.');
-        setIsLoading(false);
-      };
-      reader.readAsDataURL(file);
+          const updatedVideos = [...videos, newVideo];
+          onUpdateMedia(photos, updatedVideos);
+          setIsAddVideoOpen(false);
+          setVideoTitleInput('');
+          setIsLoading(false);
+        })
+        .catch(() => {
+          setErrorMessage('Failed to process video file.');
+          setIsLoading(false);
+        });
     };
 
     tempVideo.onerror = () => {
@@ -454,77 +452,90 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
             </div>
           ) : (
             /* Photos Grid */
-            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
               {photos.map((photoUrl, idx) => {
                 const isPrimary = photoUrl === user.profilePicture;
                 return (
                   <div
                     key={`photo_${idx}_${photoUrl.slice(-15)}`}
-                    className="group relative aspect-[3/4] rounded-2xl overflow-hidden bg-[#FAF4F0] border border-[#E5D7CE] hover:border-[#FF4A70]/60 transition shadow-xs"
+                    className="group rounded-2xl overflow-hidden bg-[#FAF4F0] border border-[#E5D7CE] hover:border-[#FF4A70]/60 transition shadow-xs flex flex-col"
                   >
-                    <img
-                      src={photoUrl}
-                      alt={`User photo ${idx + 1}`}
-                      className="w-full h-full object-cover cursor-pointer"
-                      onClick={() => setPreviewPhotoIndex(idx)}
-                    />
+                    <div className="relative aspect-[3/4] w-full overflow-hidden">
+                      <img
+                        src={photoUrl}
+                        alt={`User photo ${idx + 1}`}
+                        className="w-full h-full object-cover cursor-pointer"
+                        onClick={() => setPreviewPhotoIndex(idx)}
+                      />
 
-                    {/* Top-Left: Primary Avatar Star */}
-                    {isPrimary ? (
-                      <div 
-                        title="Primary Profile Picture" 
-                        className="absolute top-1.5 left-1.5 z-20 w-6 h-6 rounded-lg bg-amber-400 text-neutral-950 flex items-center justify-center shadow-md pointer-events-none"
-                      >
-                        <Star size={12} className="fill-current" />
+                      {/* Top-Left: Primary Profile Pic badge */}
+                      {isPrimary && (
+                        <div
+                          title="Current Profile Pic"
+                          className="absolute top-1.5 left-1.5 z-20 px-2 py-0.5 rounded-lg bg-amber-400 text-neutral-950 flex items-center gap-1 shadow-md pointer-events-none text-[10px] font-black"
+                        >
+                          <Star size={10} className="fill-current" />
+                          <span>Profile Pic</span>
+                        </div>
+                      )}
+
+                      {/* Top-Right: ALWAYS VISIBLE DELETE BUTTON FOR EDITABLE PROFILE */}
+                      {isEditable && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeletePhoto(idx);
+                          }}
+                          title="Delete this photo"
+                          aria-label="Delete this photo"
+                          className="absolute top-1.5 right-1.5 z-20 w-7 h-7 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center shadow-md transition transform active:scale-90 cursor-pointer backdrop-blur-xs"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
+
+                      {/* Bottom bar: View / Photo number */}
+                      <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent p-1.5 flex items-center justify-between pointer-events-none">
+                        <span className="text-[10px] text-white/90 font-mono font-medium px-1">
+                          #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPreviewPhotoIndex(idx);
+                          }}
+                          className="pointer-events-auto text-[10px] text-white/95 bg-black/55 hover:bg-black/80 px-2 py-0.5 rounded-md flex items-center gap-1 transition cursor-pointer"
+                        >
+                          <Maximize2 size={10} />
+                          <span>View</span>
+                        </button>
                       </div>
-                    ) : isEditable ? (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleSetAsPrimary(photoUrl);
-                        }}
-                        title="Set as Main Profile Picture"
-                        aria-label="Set as Main Profile Picture"
-                        className="absolute top-1.5 left-1.5 z-20 w-6 h-6 rounded-lg bg-black/60 hover:bg-amber-400 hover:text-neutral-950 text-white flex items-center justify-center transition shadow-md cursor-pointer"
-                      >
-                        <Star size={12} />
-                      </button>
-                    ) : null}
-
-                    {/* Top-Right: ALWAYS VISIBLE DELETE BUTTON FOR EDITABLE PROFILE */}
-                    {isEditable && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeletePhoto(idx);
-                        }}
-                        title="Delete this photo"
-                        aria-label="Delete this photo"
-                        className="absolute top-1.5 right-1.5 z-20 w-7 h-7 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center shadow-md transition transform active:scale-90 cursor-pointer backdrop-blur-xs"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    )}
-
-                    {/* Bottom bar: View / Photo number */}
-                    <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent p-1.5 flex items-center justify-between pointer-events-none">
-                      <span className="text-[9px] text-white/90 font-mono font-medium px-1">
-                        #{idx + 1}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setPreviewPhotoIndex(idx);
-                        }}
-                        className="pointer-events-auto text-[9px] text-white/90 bg-black/50 hover:bg-black/80 px-1.5 py-0.5 rounded-md flex items-center gap-1 transition cursor-pointer"
-                      >
-                        <Maximize2 size={9} />
-                        <span>View</span>
-                      </button>
                     </div>
+
+                    {isEditable && (
+                      <div className="p-1.5 bg-white border-t border-[#EFE3DB]">
+                        {isPrimary ? (
+                          <div className="w-full py-1.5 px-2 rounded-xl bg-emerald-50 text-emerald-700 text-[10px] font-extrabold flex items-center justify-center gap-1">
+                            <Check size={11} />
+                            <span>Current Profile Pic</span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleSetAsPrimary(photoUrl);
+                            }}
+                            className="w-full py-1.5 px-2 rounded-xl bg-[#FAF4F0] hover:bg-amber-400 text-[#2D151E] hover:text-neutral-950 border border-[#E5D7CE] text-[10px] font-extrabold flex items-center justify-center gap-1 transition cursor-pointer"
+                          >
+                            <Star size={11} />
+                            <span>Set as Profile Pic</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -570,7 +581,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
               <div>
                 <h4 className="text-xs font-bold text-[#2D151E]">No Profile Videos Added Yet</h4>
                 <p className="text-[11px] text-[#8A767E] max-w-xs mx-auto mt-0.5">
-                  Show your authentic vibe! Users with a short 30-60 second video get 3x more Spark replies and matches.
+                  Show your authentic vibe! Users with a short 30-60 second video get 3x more replies and matches.
                 </p>
               </div>
               {isEditable && (
@@ -903,14 +914,24 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
               </span>
               {isEditable && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => handleSetAsPrimary(photos[previewPhotoIndex])}
-                    className="py-1.5 px-3.5 rounded-full bg-amber-400 hover:bg-amber-300 text-neutral-950 text-xs font-bold flex items-center gap-1.5 shadow-md transition cursor-pointer"
-                  >
-                    <Star size={12} className="fill-current" />
-                    <span>Set as Avatar</span>
-                  </button>
+                  {photos[previewPhotoIndex] === user.profilePicture ? (
+                    <span className="py-1.5 px-3.5 rounded-full bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md">
+                      <Check size={12} />
+                      <span>Current Profile Pic</span>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleSetAsPrimary(photos[previewPhotoIndex]);
+                        setPreviewPhotoIndex(null);
+                      }}
+                      className="py-1.5 px-3.5 rounded-full bg-amber-400 hover:bg-amber-300 text-neutral-950 text-xs font-bold flex items-center gap-1.5 shadow-md transition cursor-pointer"
+                    >
+                      <Star size={12} className="fill-current" />
+                      <span>Set as Profile Pic</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleDeletePhoto(previewPhotoIndex)}

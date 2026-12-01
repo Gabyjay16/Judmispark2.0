@@ -6,9 +6,18 @@ import {
   ModerationReport 
 } from '../types';
 import { storage } from '../utils/storage';
+import { realtime, useUserPresence } from '../utils/realtime';
+import { processAndUploadMediaFile } from '../utils/mediaUpload';
+import { PresenceBadge } from './PresenceBadge';
 import { AudioPlayer } from './AudioPlayer';
 import { AudioRecorder } from './AudioRecorder';
 import { RecordedAudioData } from '../utils/audio';
+import { ChatReplyQuote } from '../types';
+import {
+  ReplyComposerBanner,
+  ReplyQuotePreview,
+  SwipeToReplyBubble
+} from './SwipeToReplyBubble';
 import { 
   Send, 
   Mic, 
@@ -25,7 +34,12 @@ import {
   CheckCheck,
   AlertTriangle,
   Gift,
-  Maximize2
+  Maximize2,
+  Ban,
+  Trash2,
+  Reply,
+  Phone,
+  Video
 } from 'lucide-react';
 
 interface ChatModalProps {
@@ -36,6 +50,7 @@ interface ChatModalProps {
   onOpenProfile?: (user: UserProfile) => void;
   onGiftSpark: (recipient: UserProfile) => void;
   onReportVoiceIdentity: (conversation: MatchConversation, otherUser: UserProfile) => void;
+  onStartCall?: (callType: 'audio' | 'video', otherUser: UserProfile, conv: MatchConversation) => void;
   onRefresh: () => void;
 }
 
@@ -47,6 +62,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   onOpenProfile,
   onGiftSpark,
   onReportVoiceIdentity,
+  onStartCall,
   onRefresh
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -56,13 +72,27 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   const [isRecordingModalOpen, setIsRecordingModalOpen] = useState(false);
   const [showPhotoPickerModal, setShowPhotoPickerModal] = useState(false);
   const [currentConv, setCurrentConv] = useState<MatchConversation>(conversation);
+  const [inlineError, setInlineError] = useState<string | null>(null);
+  const [showSafetyDrawer, setShowSafetyDrawer] = useState(false);
+  const [replyingTo, setReplyingTo] = useState<ChatReplyQuote | null>(null);
   
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
+  const roomId = `match_${currentConv.id}`;
+  const presence = useUserPresence(otherUser.id, roomId, otherUser.lastSeenAt, currentUser.id);
+  const isBlocked =
+    currentConv.status === 'blocked' || storage.getBlockedIds().includes(otherUser.id);
+
   useEffect(() => {
     loadMessages();
   }, [conversation.id]);
+
+  useEffect(() => {
+    return () => {
+      realtime.sendTyping(roomId, currentUser.id, currentUser.displayName, false);
+    };
+  }, [roomId, currentUser.id, currentUser.displayName]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -97,14 +127,11 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const dataUrl = event.target?.result as string;
-      if (dataUrl) {
-        setSelectedPhotoUrl(dataUrl);
+    void processAndUploadMediaFile(file).then((url) => {
+      if (url) {
+        setSelectedPhotoUrl(url);
       }
-    };
-    reader.readAsDataURL(file);
+    });
     if (e.target) {
       e.target.value = '';
     }
@@ -112,12 +139,18 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 
   const handleSendTextMessage = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isBlocked) {
+      setInlineError('Messaging is disabled because this user is blocked.');
+      return;
+    }
     if (!inputText.trim() && !selectedPhotoUrl) return;
 
     if (isLockedForMe) {
-      alert('Conversation Locked: Both users must send a voice note before continuing.');
+      setInlineError('Conversation locked: both users must send a voice note before continuing.');
       return;
     }
+    setInlineError(null);
+    realtime.sendTyping(roomId, currentUser.id, currentUser.displayName, false);
 
     const newMsg: ChatMessage = {
       id: `msg_${Date.now()}`,
@@ -127,6 +160,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       text: inputText.trim() || undefined,
       imageUrl: selectedPhotoUrl || undefined,
       isVoiceNote: false,
+      replyTo: replyingTo || undefined,
       createdAt: new Date().toISOString(),
       read: false
     };
@@ -153,6 +187,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     storage.setMatches(updatedMatches);
     setInputText('');
     setSelectedPhotoUrl(null);
+    setReplyingTo(null);
     loadMessages();
     onRefresh();
   };
@@ -166,6 +201,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       voiceUrl: voiceData.blobUrl,
       voiceDuration: voiceData.duration,
       isVoiceNote: true,
+      replyTo: replyingTo || undefined,
       createdAt: new Date().toISOString(),
       read: false
     };
@@ -196,6 +232,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     storage.setMessages([...storage.getMessages(), newMsg]);
     storage.setMatches(updatedMatches);
     setIsRecordingModalOpen(false);
+    setReplyingTo(null);
     loadMessages();
     onRefresh();
 
@@ -235,10 +272,10 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         />
 
         {/* CHAT HEADER */}
-        <div className="p-3.5 sm:p-4 border-b border-[#EFE3DB] bg-white flex items-center justify-between gap-3 shrink-0">
+        <div className="p-3.5 sm:p-4 border-b border-[#EFE3DB] bg-white flex items-center justify-between gap-2 shrink-0">
           <div 
             onClick={() => onOpenProfile && onOpenProfile(otherUser)}
-            className="flex items-center gap-3 min-w-0 cursor-pointer group"
+            className="flex items-center gap-2.5 min-w-0 cursor-pointer group"
           >
             <div className="relative shrink-0">
               <img 
@@ -246,6 +283,12 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 alt={otherUser.displayName} 
                 className="w-11 h-11 rounded-full object-cover border-2 border-[#FF4A70] group-hover:opacity-90 transition"
               />
+              {presence.isOnline && (
+                <span
+                  title="Online now"
+                  className="absolute top-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white shadow-xs"
+                />
+              )}
               {isBothVoiceCompleted && (
                 <span title="Voice Verified Match" className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px]">
                   ✓
@@ -258,52 +301,75 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 <h3 className="text-sm font-bold text-[#2D151E] truncate group-hover:text-[#FF4A70] transition">
                   {otherUser.displayName}
                 </h3>
-                <span className="text-[11px] text-[#8A767E]">
+                <span className="text-[11px] text-[#8A767E] shrink-0">
                   {otherUser.age ? `${otherUser.age} • ` : ''}{otherUser.town}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 text-[11px]">
+              <div className="flex items-center gap-2 text-[11px] flex-wrap">
+                <PresenceBadge
+                  userId={otherUser.id}
+                  roomId={roomId}
+                  fallbackLastSeen={otherUser.lastSeenAt}
+                  currentUserId={currentUser.id}
+                />
                 {isBothVoiceCompleted ? (
-                  <span className="text-emerald-700 flex items-center gap-1 font-medium">
-                    <ShieldCheck size={11} /> Voice Verified
+                  <span className="text-emerald-700 flex items-center gap-0.5 font-medium text-[10px]">
+                    <ShieldCheck size={10} /> Verified
                   </span>
                 ) : (
-                  <span className="text-[#FF4A70] flex items-center gap-1 font-medium">
-                    <Mic size={11} /> Voice exchange required
+                  <span className="text-[#FF4A70] flex items-center gap-0.5 font-medium text-[10px]">
+                    <Mic size={10} /> Voice req.
                   </span>
                 )}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            {onOpenProfile && (
-              <button
-                type="button"
-                onClick={() => onOpenProfile(otherUser)}
-                title="View Full Profile"
-                className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] border border-[#E5D7CE] text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
-              >
-                <Eye size={14} />
-                <span className="hidden sm:inline">Profile</span>
-              </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {onStartCall && !isBlocked && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onStartCall('audio', otherUser, currentConv)}
+                  title="Voice Call"
+                  className="p-2 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition cursor-pointer"
+                >
+                  <Phone size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onStartCall('video', otherUser, currentConv)}
+                  title="Video Call"
+                  className="p-2 rounded-full bg-rose-50 hover:bg-rose-100 text-[#FF4A70] border border-rose-200 transition cursor-pointer"
+                >
+                  <Video size={14} />
+                </button>
+              </>
             )}
 
             <button
               type="button"
               onClick={() => onGiftSpark(otherUser)}
-              title="Gift Spark"
+              title="Send Money Gift"
               className="p-2 rounded-full bg-[#FAF4F0] text-[#FF4A70] border border-[#E5D7CE] hover:bg-[#F2E7DF] text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
             >
               <Gift size={14} />
-              <span className="hidden sm:inline">Gift</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowSafetyDrawer(true)}
+              title="Block or Report User"
+              className="p-2 rounded-full text-[#8A767E] hover:text-rose-600 hover:bg-rose-50 border border-[#E5D7CE] text-xs flex items-center gap-1 transition cursor-pointer"
+            >
+              <Ban size={14} />
             </button>
 
             <button
               type="button"
               onClick={() => onReportVoiceIdentity(currentConv, otherUser)}
               title="Report Voice Identity"
-              className="p-2 rounded-full text-[#8A767E] hover:text-[#2D151E] hover:bg-[#FAF4F0] border border-[#E5D7CE] text-xs flex items-center gap-1 transition cursor-pointer"
+              className="p-2 rounded-full text-[#8A767E] hover:text-[#2D151E] hover:bg-[#FAF4F0] border border-[#E5D7CE] text-xs flex items-center gap-1 transition cursor-pointer hidden sm:flex"
             >
               <Flag size={14} />
             </button>
@@ -317,6 +383,15 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             </button>
           </div>
         </div>
+
+        {inlineError && (
+          <div className="px-4 py-2 bg-rose-50 border-b border-rose-200 text-rose-700 text-xs font-semibold flex items-center justify-between">
+            <span>{inlineError}</span>
+            <button type="button" onClick={() => setInlineError(null)} className="text-rose-600 cursor-pointer">
+              <X size={14} />
+            </button>
+          </div>
+        )}
 
         {/* 5-MESSAGE WARNING & VOICE REQUIREMENT BANNER */}
         {!isBothVoiceCompleted && (
@@ -421,27 +496,35 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           {/* Conversation Messages */}
           {messages.map((msg) => {
             const isMe = msg.senderId === currentUser.id;
+            const quote: ChatReplyQuote = {
+              messageId: msg.id,
+              senderName: isMe ? currentUser.displayName : otherUser.displayName,
+              textPreview: msg.text || (msg.isVoiceNote ? '🎙️ Voice note' : msg.imageUrl ? '📷 Photo' : 'Message')
+            };
             return (
-              <div 
-                key={msg.id} 
-                className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}
+              <SwipeToReplyBubble
+                key={msg.id}
+                alignRight={isMe}
+                onReply={() => setReplyingTo(quote)}
               >
-                <div 
+                <div
                   className={`max-w-[85%] sm:max-w-[78%] rounded-2xl p-2.5 text-xs leading-relaxed space-y-1.5 ${
-                    isMe 
-                      ? 'bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white rounded-tr-xs shadow-xs' 
+                    isMe
+                      ? 'bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white rounded-tr-xs shadow-xs'
                       : 'bg-white text-[#2D151E] rounded-tl-xs border border-[#EFE3DB] shadow-2xs'
                   }`}
                 >
+                  <ReplyQuotePreview replyTo={msg.replyTo} onDarkBubble={isMe} />
+
                   {/* Photo attachment in message */}
                   {msg.imageUrl && (
-                    <div 
+                    <div
                       className="relative overflow-hidden rounded-xl cursor-pointer group/img max-w-xs"
                       onClick={() => setPreviewLightboxUrl(msg.imageUrl || null)}
                     >
-                      <img 
-                        src={msg.imageUrl} 
-                        alt="Shared in chat" 
+                      <img
+                        src={msg.imageUrl}
+                        alt="Shared in chat"
                         className="w-full max-h-60 object-cover rounded-xl transition-transform duration-300 group-hover/img:scale-102"
                         loading="lazy"
                       />
@@ -478,17 +561,40 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-1 text-[10px] text-[#8A767E] mt-1 px-1">
+                <div className="flex items-center gap-1.5 text-[10px] text-[#8A767E] mt-1 px-1">
                   <span>
                     {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => setReplyingTo(quote)}
+                    title="Reply to message"
+                    className="text-[#8A767E] hover:text-[#FF4A70] inline-flex items-center gap-0.5 cursor-pointer"
+                  >
+                    <Reply size={11} />
+                  </button>
                   {isMe && (
-                    <span>
-                      {msg.read ? <CheckCheck size={11} className="text-[#FF4A70]" /> : <Check size={11} />}
-                    </span>
+                    <>
+                      <span>
+                        {msg.read ? <CheckCheck size={11} className="text-[#FF4A70]" /> : <Check size={11} />}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (storage.deleteChatMessage(msg.id, currentUser.id)) {
+                            loadMessages();
+                            onRefresh();
+                          }
+                        }}
+                        title="Delete message"
+                        className="text-[#8A767E] hover:text-rose-600 transition cursor-pointer ml-0.5"
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    </>
                   )}
                 </div>
-              </div>
+              </SwipeToReplyBubble>
             );
           })}
           <div ref={messagesEndRef} />
@@ -521,9 +627,15 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           </div>
         )}
 
+        <ReplyComposerBanner replyingTo={replyingTo} onCancel={() => setReplyingTo(null)} />
+
         {/* INPUT STRIP */}
         <div className="p-3 bg-white border-t border-[#EFE3DB] shrink-0">
-          {isLockedForMe ? (
+          {isBlocked ? (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-2xl text-center text-xs font-semibold text-rose-700">
+              This user is blocked from texting in Match.
+            </div>
+          ) : isLockedForMe ? (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-2xl text-center space-y-2">
               <p className="text-xs font-semibold text-rose-700">
                 Messaging locked. Exchange voice notes to continue!
@@ -581,7 +693,11 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               <input
                 type="text"
                 value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setInputText(val);
+                  realtime.sendTyping(roomId, currentUser.id, currentUser.displayName, val.trim().length > 0);
+                }}
                 placeholder={selectedPhotoUrl ? "Add a caption for your photo..." : "Type a message..."}
                 className="flex-1 bg-[#FAF4F0] border border-[#E5D7CE] rounded-full py-2.5 px-4 text-xs text-[#2D151E] placeholder-[#8A767E] focus:outline-none focus:border-[#FF4A70]"
               />
@@ -695,6 +811,68 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               title="Record Voice Note"
               description={`Send a voice note to ${otherUser.displayName} to unlock unlimited chatting.`}
             />
+          </div>
+        )}
+
+        {/* IN-CHAT SAFETY: BLOCK & REPORT CONFIRMATION MODAL */}
+        {showSafetyDrawer && (
+          <div
+            className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+            onClick={() => setShowSafetyDrawer(false)}
+          >
+            <div
+              className="bg-white border border-[#EFE3DB] rounded-3xl p-5 max-w-xs w-full space-y-4 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center shrink-0">
+                  <ShieldAlert size={20} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-[#2D151E]">Safety & Moderation</h3>
+                  <p className="text-[11px] text-[#8A767E]">Manage connection with {otherUser.displayName}</p>
+                </div>
+              </div>
+
+              <p className="text-xs text-[#5C454F] leading-relaxed">
+                Blocking immediately removes this chat connection and prevents {otherUser.displayName} from appearing in your feed or contacting you again.
+              </p>
+
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    storage.blockMatchUser(currentUser.id, otherUser.id, currentConv.id);
+                    setShowSafetyDrawer(false);
+                    onRefresh();
+                    onClose();
+                  }}
+                  className="w-full py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer transition"
+                >
+                  Block {otherUser.displayName}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    storage.blockMatchUser(currentUser.id, otherUser.id, currentConv.id);
+                    setShowSafetyDrawer(false);
+                    onRefresh();
+                    onClose();
+                    onReportVoiceIdentity(currentConv, otherUser);
+                  }}
+                  className="w-full py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[#2D151E] text-xs font-bold cursor-pointer transition"
+                >
+                  Block & Submit Report
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSafetyDrawer(false)}
+                  className="w-full py-2 text-xs font-semibold text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </div>

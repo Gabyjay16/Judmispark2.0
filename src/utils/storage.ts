@@ -7,7 +7,8 @@ import {
   TalkPost, 
   TalkReply, 
   EventItem, 
-  EventChatMessage, 
+  EventChatMessage,
+  EventTicket,
   WalletTransaction, 
   ReferralRecord, 
   ModerationReport, 
@@ -15,8 +16,46 @@ import {
   InAppNotification,
   TownLocation,
   LikeRecord,
-  PaymentInfoConfig
+  PaymentInfoConfig,
+  GatewayConfig,
+  KYCSubmission,
+  ProfileViewRecord,
+  PassedProfileRecord,
+  LifestylePost,
+  LifestylePostComment,
+  LifestyleCommentReply,
+  MomentStory,
+  SocialPage,
+  PageChatThread,
+  PageChatMessage,
+  JobListing,
+  WorkerServiceProfile,
+  JobInquiryThread,
+  JobInquiryMessage,
+  TravelRide,
+  RideBooking,
+  TripChatMessage,
+  EscrowContract,
+  EscrowPlan,
+  SavingsVault,
+  JointSavingsVault,
+  JointSavingsTransaction,
+  BroadcastAnnouncement,
+  ActivityHeartbeat,
+  PageTrafficStat,
+  ServiceReview,
+  TravelReview,
+  PassengerRating,
+  TravelRouteAlertSubscription,
+  JobNotificationSubscription,
+  ScheduledAllowanceGift,
+  AllowanceScheduleType,
+  AllowanceOverLimitRequest,
+  IntlPaymentConfig,
+  WelcomeMessageConfig,
+  AdminSupportMessage
 } from '../types';
+import { uploadDataUrlToServer } from './mediaUpload';
 
 const STORAGE_KEYS = {
   CURRENT_USER: 'judmispark_current_user',
@@ -29,28 +68,82 @@ const STORAGE_KEYS = {
   TALK_REPLIES: 'judmispark_talk_replies',
   EVENTS: 'judmispark_events',
   EVENT_MESSAGES: 'judmispark_event_messages',
+  EVENT_TICKETS: 'judmispark_event_tickets',
   TRANSACTIONS: 'judmispark_transactions',
   REFERRALS: 'judmispark_referrals',
   REPORTS: 'judmispark_reports',
   AUDIT_LOGS: 'judmispark_audit_logs',
   NOTIFICATIONS: 'judmispark_notifications',
   SWIPED_PROFILES: 'judmispark_swiped_profiles',
+  PASSED_HISTORY: 'judmispark_passed_history',
   BLOCKED_USERS: 'judmispark_blocked_users',
   LIKES: 'judmispark_likes',
   EVENT_REMINDERS: 'judmispark_event_reminders',
   SEEN_REFERRAL_POPUP: 'judmispark_seen_referral_promo',
   AUTH_LOGGED_IN: 'judmispark_auth_logged_in',
   PAYMENT_INFO: 'judmispark_payment_info',
+  GATEWAY_CONFIG: 'judmispark_gateway_config',
+  KYC_SUBMISSIONS: 'judmispark_kyc_submissions',
+  PROFILE_VIEWS: 'judmispark_profile_views',
+  LIFESTYLE_POSTS: 'judmispark_lifestyle_posts',
+  LIFESTYLE_VISIBILITY_PREFS: 'judmispark_lifestyle_visibility_prefs',
+  MOMENTS: 'judmispark_moments',
+  SOCIAL_PAGES: 'judmispark_social_pages',
+  PAGE_CHATS: 'judmispark_page_chats',
+  PAGE_CHAT_MESSAGES: 'judmispark_page_chat_messages',
+  USER_FOLLOWS: 'judmispark_user_follows',
+  JOBS: 'judmispark_jobs',
+  JOB_ALERT_SUBS: 'judmispark_job_alert_subs',
+  WORKER_SERVICES: 'judmispark_worker_services',
+  SERVICE_REVIEWS: 'judmispark_service_reviews',
+  JOB_INQUIRIES: 'judmispark_job_inquiries',
+  JOB_INQUIRY_MESSAGES: 'judmispark_job_inquiry_messages',
+  TRAVEL_RIDES: 'judmispark_travel_rides',
+  TRAVEL_REVIEWS: 'judmispark_travel_reviews',
+  PASSENGER_RATINGS: 'judmispark_passenger_ratings',
+  TRAVEL_ROUTE_ALERTS: 'judmispark_travel_route_alerts',
+  RIDE_BOOKINGS: 'judmispark_ride_bookings',
+  TRIP_CHAT_MESSAGES: 'judmispark_trip_chat_messages',
+  ESCROWS: 'judmispark_escrows',
+  SAVINGS: 'judmispark_savings',
+  JOINT_SAVINGS: 'judmispark_joint_savings',
+  SCHEDULED_ALLOWANCES: 'judmispark_scheduled_allowances',
+  INTL_PAYMENT_CONFIG: 'judmispark_intl_payment_config',
+  WELCOME_MESSAGE_CONFIG: 'judmispark_welcome_message_config',
+  ADMIN_SUPPORT_MESSAGES: 'judmispark_admin_support_messages',
+  BROADCASTS: 'judmispark_broadcasts',
+  HEARTBEATS: 'judmispark_heartbeats',
+  PAGE_TRAFFIC: 'judmispark_page_traffic',
 };
 
-// Default Official Payment Info configured by Admin for User Top-Ups
+// Default Official Payment Info configured by Admin
 export const DEFAULT_PAYMENT_INFO: PaymentInfoConfig = {
   mtnMomoNumber: '+237 671 234 567',
-  mtnMomoName: 'JudmiSpark Escrow / Gabsa Brandon',
+  mtnMomoName: 'Judmi Escrow / Gabsa Brandon',
   orangeMoneyNumber: '+237 691 234 567',
-  orangeMoneyName: 'JudmiSpark Escrow / Gabsa Brandon',
-  instructionsEn: 'Transfer the exact CFA amount via your MTN MoMo or Orange Money dial code. Use your Spark Wallet ID or Display Name as the transfer reason/note. After confirming, take a clear screenshot of the SMS or app receipt and upload it below for immediate admin approval.',
-  instructionsFr: 'Transférez le montant exact en CFA via votre code MTN MoMo ou Orange Money. Mettez votre ID Portefeuille Spark ou Pseudo en motif du transfert. Après confirmation, prenez une capture d\'écran claire du reçu et téléversez-la ci-dessous pour validation immédiate par l\'administrateur.',
+  orangeMoneyName: 'Judmi Escrow / Gabsa Brandon',
+  instructionsEn: 'Use Instant Topup via MTN Mobile Money or Orange Money in Cameroon. Funds credit your wallet immediately in CFA.',
+  instructionsFr: 'Utilisez la recharge instantanée via MTN Mobile Money ou Orange Money au Cameroun. Les fonds sont crédités immédiatement en CFA.',
+  updatedAt: new Date().toISOString(),
+  updatedBy: 'Admin (Gabsa Brandon)'
+};
+
+export const DEFAULT_INTL_PAYMENT_CONFIG: IntlPaymentConfig = {
+  bitcoinAddressOrLink: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh',
+  bitcoinLabel: 'Official Bitcoin (BTC) Deposit Address',
+  instructionsEn: 'Send your deposit via Bitcoin (BTC) to the address above or message Admin to arrange an international transfer. Upload your payment screenshot below — Admin reviews manual deposits and withdrawals within 2 hours.',
+  instructionsFr: 'Envoyez votre dépôt via Bitcoin (BTC) à l’adresse ci-dessus ou contactez l’Admin pour un transfert international. Téléversez votre capture d’écran ci-dessous — l’Admin traite les demandes sous 2 heures.',
+  processingEtaText: 'Processed manually by Admin within 2 hours',
+  updatedAt: new Date().toISOString(),
+  updatedBy: 'Admin (Gabsa Brandon)'
+};
+
+export const DEFAULT_WELCOME_CONFIG: WelcomeMessageConfig = {
+  enabled: true,
+  titleEn: 'Welcome to Judmi! 👋',
+  messageEn: 'Hi there! Thanks for joining our community. Complete Full Registration anytime to unlock all VIP features for free, or message Admin anytime from your Profile if you need help.',
+  titleFr: 'Bienvenue sur Judmi ! 👋',
+  messageFr: 'Bonjour ! Merci d’avoir rejoint notre communauté. Complétez l’inscription complète à tout moment pour débloquer le VIP gratuitement, ou contactez l’Admin depuis votre Profil.',
   updatedAt: new Date().toISOString(),
   updatedBy: 'Admin (Gabsa Brandon)'
 };
@@ -58,6 +151,7 @@ export const DEFAULT_PAYMENT_INFO: PaymentInfoConfig = {
 // Initial Registered Current User
 const DEFAULT_USER: UserProfile = {
   id: 'usr_me_brandon',
+  username: 'gabsabrandon',
   fullName: 'Gabsa Brandon',
   displayName: 'Gabsa Brandon',
   email: 'gabyjay16@gmail.com',
@@ -93,13 +187,17 @@ const DEFAULT_USER: UserProfile = {
   interests: ['Music', 'Technology', 'Travel', 'Art', 'Coffee', 'Basketball'],
   relationshipIntention: 'Relationship',
   isVerified: true,
+  kycStatus: 'approved',
+  kycBadgeTier: 'gold',
   status: 'active',
-  registrationVoiceUrl: '', // Will play synthetic voice intro
+  registrationVoiceUrl: '',
   registrationVoiceDuration: 4,
   registrationVoiceDate: '2026-09-10T14:30:00Z',
-  isPremium: false, // Locks until 1 referral activates
+  isPremium: false,
   referralCode: 'BRANDON92',
   walletId: 'SPK-827491',
+  canSendBroadcasts: true,
+  discreteTalkNotifications: true,
   createdAt: '2026-09-10T14:30:00Z'
 };
 
@@ -721,7 +819,7 @@ const INITIAL_TRANSACTIONS: WalletTransaction[] = [
     reference: 'TX-GIFT-44102',
     provider: 'INTERNAL',
     status: 'COMPLETED',
-    note: 'Spark Gift from Sarah',
+    note: 'Gift from Sarah (1,000 CFA)',
     createdAt: '2026-09-19T18:30:00Z'
   }
 ];
@@ -730,7 +828,7 @@ const INITIAL_NOTIFICATIONS: InAppNotification[] = [
   {
     id: 'notif_1',
     userId: 'usr_me_brandon',
-    title: 'New Match on JudmiSpark!',
+    title: 'New Match!',
     message: 'You and Sarah Nfor liked each other. Say hello with a voice note!',
     type: 'match',
     relatedId: 'match_sarah_brandon',
@@ -750,8 +848,8 @@ const INITIAL_NOTIFICATIONS: InAppNotification[] = [
   {
     id: 'notif_3',
     userId: 'usr_me_brandon',
-    title: 'Spark Gift Received ⚡',
-    message: 'You received 2 Sparks (1,000 CFA value) from Sarah Nfor!',
+    title: 'Wallet Gift Received 🎁',
+    message: 'You received 1,000 CFA from Sarah Nfor!',
     type: 'spark_received',
     relatedId: 'tx_init_2',
     read: false,
@@ -846,8 +944,293 @@ const INITIAL_AUDIT_LOGS: AdminAuditLog[] = [
   }
 ];
 
+const IDB_NAME = 'judmispark_idb_kv';
+const IDB_STORE = 'kv';
+
 class StorageManager {
   private notifListeners: ((notif: InAppNotification) => void)[] = [];
+  private memoryStore: Map<string, string> = new Map();
+  private dirtyKeys: Set<string> = new Set();
+  private offloadingKeys: Set<string> = new Set();
+  private idbPromise: Promise<IDBDatabase | null> | null = null;
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      void this.hydrateFromIndexedDb();
+      setTimeout(() => this.sweepExistingLargeMediaKeys(), 300);
+    }
+  }
+
+  private openIdb(): Promise<IDBDatabase | null> {
+    if (this.idbPromise) return this.idbPromise;
+    if (typeof indexedDB === 'undefined') {
+      this.idbPromise = Promise.resolve(null);
+      return this.idbPromise;
+    }
+    this.idbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+    return this.idbPromise;
+  }
+
+  private async writeToIdb(key: string, serialized: string): Promise<void> {
+    const db = await this.openIdb();
+    if (!db) return;
+    try {
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(serialized, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.onabort = () => resolve();
+      });
+    } catch {
+      // Ignore IDB write failure
+    }
+  }
+
+  private async hydrateFromIndexedDb(): Promise<void> {
+    const db = await this.openIdb();
+    if (!db) return;
+    try {
+      const entries = await new Promise<[string, string][]>((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const store = tx.objectStore(IDB_STORE);
+        const keysReq = store.getAllKeys();
+        const valsReq = store.getAll();
+        tx.oncomplete = () => {
+          const keys = (keysReq.result || []) as string[];
+          const vals = (valsReq.result || []) as string[];
+          const paired: [string, string][] = [];
+          for (let i = 0; i < keys.length; i++) {
+            if (typeof keys[i] === 'string' && typeof vals[i] === 'string') {
+              paired.push([keys[i], vals[i]]);
+            }
+          }
+          resolve(paired);
+        };
+        tx.onerror = () => resolve([]);
+      });
+
+      let hydratedAny = false;
+      for (const [key, val] of entries) {
+        if (this.dirtyKeys.has(key)) continue;
+        const currentLs = this.safeLocalStorageGet(key);
+        // Prefer IDB if localStorage was empty or compacted smaller than full IDB record
+        if (currentLs === null || val.length > currentLs.length) {
+          this.memoryStore.set(key, val);
+          hydratedAny = true;
+        }
+      }
+      if (hydratedAny && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('judmispark_storage_hydrated'));
+      }
+    } catch {
+      // Ignore IDB hydration failure
+    }
+  }
+
+  private safeLocalStorageGet(key: string): string | null {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  private compactValueForLocalStorage(
+    value: unknown,
+    maxDataLen: number,
+    stripVideoAudio: boolean
+  ): unknown {
+    if (typeof value === 'string') {
+      if (value.startsWith('data:')) {
+        if (
+          stripVideoAudio &&
+          (value.startsWith('data:video/') || value.startsWith('data:audio/')) &&
+          value.length > 8192
+        ) {
+          return '';
+        }
+        if (value.length > maxDataLen) {
+          return '';
+        }
+      }
+      return value;
+    }
+    if (Array.isArray(value)) {
+      return value.map((item) =>
+        this.compactValueForLocalStorage(item, maxDataLen, stripVideoAudio)
+      );
+    }
+    if (value && typeof value === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        out[k] = this.compactValueForLocalStorage(v, maxDataLen, stripVideoAudio);
+      }
+      return out;
+    }
+    return value;
+  }
+
+  private pruneLocalStorage(excludeKey: string): void {
+    try {
+      const trimArrayKey = (k: string, maxItems: number) => {
+        if (k === excludeKey) return;
+        const raw = this.safeLocalStorageGet(k);
+        if (!raw) return;
+        try {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > maxItems) {
+            localStorage.setItem(k, JSON.stringify(parsed.slice(0, maxItems)));
+          }
+        } catch {
+          // Ignore malformed entry
+        }
+      };
+
+      trimArrayKey(STORAGE_KEYS.AUDIT_LOGS, 20);
+      trimArrayKey(STORAGE_KEYS.NOTIFICATIONS, 25);
+      trimArrayKey(STORAGE_KEYS.HEARTBEATS, 10);
+      trimArrayKey(STORAGE_KEYS.PAGE_TRAFFIC, 15);
+
+      // Compact any large inline base64 data URLs on other keys in localStorage
+      // (Full unclipped copies stay intact in memoryStore and IndexedDB.)
+      const allKeys = Object.values(STORAGE_KEYS);
+      for (const k of allKeys) {
+        if (k === excludeKey || k === STORAGE_KEYS.AUTH_LOGGED_IN) continue;
+        const raw = this.safeLocalStorageGet(k);
+        if (!raw || raw.length < 40_000 || !raw.includes('"data:')) continue;
+        try {
+          const parsed = JSON.parse(raw);
+          const compacted = this.compactValueForLocalStorage(parsed, 32_000, true);
+          const compactRaw = JSON.stringify(compacted);
+          if (compactRaw.length < raw.length) {
+            localStorage.setItem(k, compactRaw);
+          }
+        } catch {
+          // Ignore individual key failure
+        }
+      }
+    } catch {
+      // Ignore pruning errors
+    }
+  }
+
+  private persistToLocalStorageSafe<T>(key: string, value: T, serialized: string): void {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(key, serialized);
+      return;
+    } catch {
+      // QuotaExceededError or security restriction — recover silently
+    }
+
+    this.pruneLocalStorage(key);
+    try {
+      localStorage.setItem(key, serialized);
+      return;
+    } catch {
+      // Key itself is oversized for 5MB localStorage — store a compacted mirror in localStorage
+      // while full unclipped state lives safely in memoryStore + IndexedDB.
+    }
+
+    const passes: [number, boolean][] = [
+      [64_000, true],
+      [16_000, true],
+      [2_048, true]
+    ];
+    for (const [maxLen, stripAv] of passes) {
+      try {
+        const compacted = this.compactValueForLocalStorage(value, maxLen, stripAv);
+        localStorage.setItem(key, JSON.stringify(compacted));
+        return;
+      } catch {
+        // Try tighter compaction
+      }
+    }
+  }
+
+  private async offloadOversizedDataUrls(value: unknown): Promise<{ changed: boolean; next: unknown }> {
+    if (typeof value === 'string') {
+      if (value.startsWith('data:') && value.length > 48_000) {
+        const uploadedUrl = await uploadDataUrlToServer(value);
+        if (uploadedUrl && uploadedUrl !== value) {
+          return { changed: true, next: uploadedUrl };
+        }
+      }
+      return { changed: false, next: value };
+    }
+    if (Array.isArray(value)) {
+      let anyChanged = false;
+      const nextArr: unknown[] = [];
+      for (const item of value) {
+        const res = await this.offloadOversizedDataUrls(item);
+        if (res.changed) anyChanged = true;
+        nextArr.push(res.next);
+      }
+      return { changed: anyChanged, next: anyChanged ? nextArr : value };
+    }
+    if (value && typeof value === 'object') {
+      let anyChanged = false;
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        const res = await this.offloadOversizedDataUrls(v);
+        if (res.changed) anyChanged = true;
+        out[k] = res.next;
+      }
+      return { changed: anyChanged, next: anyChanged ? out : value };
+    }
+    return { changed: false, next: value };
+  }
+
+  private scheduleKeyMediaOffload(key: string): void {
+    if (typeof window === 'undefined' || this.offloadingKeys.has(key)) return;
+    this.offloadingKeys.add(key);
+    setTimeout(async () => {
+      try {
+        const raw = this.memoryStore.get(key) ?? this.safeLocalStorageGet(key);
+        if (!raw || raw.length < 48_000 || !raw.includes('"data:')) return;
+        const parsed = JSON.parse(raw);
+        const { changed, next } = await this.offloadOversizedDataUrls(parsed);
+        if (changed) {
+          const nextSerialized = JSON.stringify(next);
+          this.memoryStore.set(key, nextSerialized);
+          void this.writeToIdb(key, nextSerialized);
+          this.persistToLocalStorageSafe(key, next, nextSerialized);
+        }
+      } catch {
+        // Ignore background offload failures
+      } finally {
+        this.offloadingKeys.delete(key);
+      }
+    }, 60);
+  }
+
+  private sweepExistingLargeMediaKeys(): void {
+    try {
+      for (const key of Object.values(STORAGE_KEYS)) {
+        const raw = this.safeLocalStorageGet(key);
+        if (raw && raw.length > 48_000 && raw.includes('"data:')) {
+          this.scheduleKeyMediaOffload(key);
+        }
+      }
+    } catch {
+      // Ignore sweep failure
+    }
+  }
 
   public onNotificationAdded(callback: (notif: InAppNotification) => void): () => void {
     this.notifListeners.push(callback);
@@ -858,7 +1241,8 @@ class StorageManager {
 
   private getItem<T>(key: string, defaultValue: T): T {
     try {
-      const data = localStorage.getItem(key);
+      const memData = this.memoryStore.get(key);
+      const data = memData !== undefined ? memData : this.safeLocalStorageGet(key);
       return data ? JSON.parse(data) : defaultValue;
     } catch {
       return defaultValue;
@@ -866,21 +1250,34 @@ class StorageManager {
   }
 
   private setItem<T>(key: string, value: T): void {
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-    } catch (e) {
-      console.error('Failed to persist to storage', e);
+    const serialized = JSON.stringify(value);
+    this.dirtyKeys.add(key);
+    this.memoryStore.set(key, serialized);
+    if (typeof window !== 'undefined') {
+      void this.writeToIdb(key, serialized);
+    }
+    this.persistToLocalStorageSafe(key, value, serialized);
+    if (serialized.length > 60_000 && serialized.includes('"data:')) {
+      this.scheduleKeyMediaOffload(key);
     }
   }
 
   isUserLoggedIn(): boolean {
-    const raw = localStorage.getItem(STORAGE_KEYS.AUTH_LOGGED_IN);
+    const mem = this.memoryStore.get(STORAGE_KEYS.AUTH_LOGGED_IN);
+    const raw = mem !== undefined ? mem : this.safeLocalStorageGet(STORAGE_KEYS.AUTH_LOGGED_IN);
     if (raw === null) return true; // Default to true for existing active session
     return raw === 'true';
   }
 
   setUserLoggedIn(loggedIn: boolean): void {
-    localStorage.setItem(STORAGE_KEYS.AUTH_LOGGED_IN, loggedIn ? 'true' : 'false');
+    const val = loggedIn ? 'true' : 'false';
+    this.dirtyKeys.add(STORAGE_KEYS.AUTH_LOGGED_IN);
+    this.memoryStore.set(STORAGE_KEYS.AUTH_LOGGED_IN, val);
+    try {
+      localStorage.setItem(STORAGE_KEYS.AUTH_LOGGED_IN, val);
+    } catch {
+      // Ignore quota error for tiny auth flag
+    }
   }
 
   logoutUser(): void {
@@ -939,16 +1336,22 @@ class StorageManager {
 
   getCurrentUser(): UserProfile {
     const user = this.getItem<UserProfile>(STORAGE_KEYS.CURRENT_USER, DEFAULT_USER);
-    // Ensure gabyjay16@gmail.com is designated as Admin and has correct name Gabsa Brandon
     if (user.id === DEFAULT_USER.id || user.email === 'gabyjay16@gmail.com' || !user.email) {
       user.email = 'gabyjay16@gmail.com';
       user.role = 'admin';
+      user.canSendBroadcasts = true;
+      if (!user.kycStatus) user.kycStatus = 'approved';
+      if (!user.kycBadgeTier) user.kycBadgeTier = 'gold';
+      if (!user.username) user.username = 'gabsabrandon';
       if (user.fullName === 'Brandon Tabi' || !user.fullName) {
         user.fullName = 'Gabsa Brandon';
       }
       if (user.displayName === 'Brandon' || user.displayName === 'Brandon Tabi') {
         user.displayName = 'Gabsa Brandon';
       }
+    }
+    if (!user.username) {
+      user.username = (user.displayName || user.fullName || user.id).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16);
     }
     if (!Array.isArray(user.photos) || user.photos.length === 0) {
       user.photos = user.profilePicture ? [user.profilePicture] : DEFAULT_USER.photos;
@@ -961,7 +1364,6 @@ class StorageManager {
 
   setCurrentUser(user: UserProfile): void {
     this.setItem(STORAGE_KEYS.CURRENT_USER, user);
-    // Also update in users array
     const users = this.getUsers();
     const idx = users.findIndex(u => u.id === user.id);
     if (idx >= 0) {
@@ -978,13 +1380,19 @@ class StorageManager {
       if (u.email === 'gabyjay16@gmail.com' || u.id === DEFAULT_USER.id) {
         if (u.fullName === 'Brandon Tabi' || !u.fullName) u.fullName = 'Gabsa Brandon';
         if (u.displayName === 'Brandon' || u.displayName === 'Brandon Tabi') u.displayName = 'Gabsa Brandon';
+        if (!u.kycStatus) u.kycStatus = 'approved';
+        if (!u.kycBadgeTier) u.kycBadgeTier = 'gold';
       }
+      const fallbackUsername = (u.displayName || u.fullName || u.id).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16);
       const photos = Array.isArray(u.photos) && u.photos.length > 0 
         ? u.photos 
         : (u.profilePicture ? [u.profilePicture] : []);
       const videos = Array.isArray(u.videos) ? u.videos : [];
       return {
         ...u,
+        username: u.username || fallbackUsername,
+        kycStatus: u.kycStatus || 'unverified',
+        registrationTier: u.registrationTier || 'full',
         photos,
         videos
       };
@@ -1033,6 +1441,44 @@ class StorageManager {
     this.setItem(STORAGE_KEYS.MESSAGES, messages);
   }
 
+  deleteChatMessage(messageId: string, senderId: string): boolean {
+    const all = this.getMessages();
+    const target = all.find(m => m.id === messageId);
+    if (!target || target.senderId !== senderId) return false;
+    const remaining = all.filter(m => m.id !== messageId);
+    this.setMessages(remaining);
+
+    const convMsgs = remaining.filter(m => m.conversationId === target.conversationId);
+    const latest = convMsgs[convMsgs.length - 1];
+    const matches = this.getMatches().map(m => {
+      if (m.id !== target.conversationId) return m;
+      const counts = { ...m.userMessageCounts };
+      counts[senderId] = Math.max(0, (counts[senderId] || 0) - 1);
+      const hasVoice = convMsgs.some(cm => cm.senderId === senderId && cm.isVoiceNote);
+      const voiceNotes = { ...m.userHasSentVoiceNote, [senderId]: hasVoice };
+      const otherId = m.participants.find(id => id !== senderId) || '';
+      return {
+        ...m,
+        userMessageCounts: counts,
+        userHasSentVoiceNote: voiceNotes,
+        isVoiceVerified: Boolean(voiceNotes[senderId] && voiceNotes[otherId]),
+        lastMessageAt: latest ? latest.createdAt : m.matchedAt,
+        lastMessageSenderId: latest ? latest.senderId : m.lastMessageSenderId,
+        lastMessageText: latest
+          ? latest.isVoiceNote
+            ? '🎙️ Voice note'
+            : latest.imageUrl
+            ? latest.text
+              ? `📷 ${latest.text}`
+              : '📷 Photo'
+            : latest.text || ''
+          : 'Message deleted'
+      };
+    });
+    this.setMatches(matches);
+    return true;
+  }
+
   getLinkUps(): LinkUpPost[] {
     // Filter out posts that expired (> 24 hours)
     const all = this.getItem<LinkUpPost[]>(STORAGE_KEYS.LINKUPS, INITIAL_LINKUPS);
@@ -1072,6 +1518,18 @@ class StorageManager {
     this.setItem(STORAGE_KEYS.TALK_REPLIES, replies);
   }
 
+  deleteTalkReply(replyId: string, userId: string): boolean {
+    const all = this.getTalkReplies();
+    const target = all.find(r => r.id === replyId);
+    if (!target || target.userId !== userId) return false;
+    this.setTalkReplies(all.filter(r => r.id !== replyId));
+    const posts = this.getTalkPosts().map(p =>
+      p.id === target.talkPostId ? { ...p, repliesCount: Math.max(0, p.repliesCount - 1) } : p
+    );
+    this.setTalkPosts(posts);
+    return true;
+  }
+
   getEvents(): EventItem[] {
     const all = this.getItem<EventItem[]>(STORAGE_KEYS.EVENTS, INITIAL_EVENTS);
     const now = Date.now();
@@ -1097,6 +1555,14 @@ class StorageManager {
     const all = this.getItem<EventChatMessage[]>(STORAGE_KEYS.EVENT_MESSAGES, []);
     all.push(msg);
     this.setItem(STORAGE_KEYS.EVENT_MESSAGES, all);
+  }
+
+  deleteEventMessage(messageId: string, senderId: string): boolean {
+    const all = this.getItem<EventChatMessage[]>(STORAGE_KEYS.EVENT_MESSAGES, []);
+    const target = all.find(m => m.id === messageId);
+    if (!target || target.senderId !== senderId) return false;
+    this.setItem(STORAGE_KEYS.EVENT_MESSAGES, all.filter(m => m.id !== messageId));
+    return true;
   }
 
   getTransactions(): WalletTransaction[] {
@@ -1186,31 +1652,62 @@ class StorageManager {
     this.setItem(STORAGE_KEYS.BLOCKED_USERS, Array.from(set));
   }
 
-  // Calculate current Spark balance strictly from the immutable ledger!
-  calculateSparkBalance(userId: string): number {
+  blockMatchUser(currentUserId: string, targetUserId: string, conversationId?: string): void {
+    this.addBlockedId(targetUserId);
+    const updatedMatches = this.getMatches().map((m) => {
+      const isMatchConv = conversationId
+        ? m.id === conversationId
+        : m.participants.includes(currentUserId) && m.participants.includes(targetUserId);
+      if (!isMatchConv) return m;
+      return {
+        ...m,
+        status: 'blocked' as const,
+        blockedBy: currentUserId
+      };
+    });
+    this.setMatches(updatedMatches);
+  }
+
+  private resolveTxCfa(tx: WalletTransaction): number {
+    const rawCfa = tx.cfaAmount && tx.cfaAmount !== 0 ? Math.abs(tx.cfaAmount) : Math.abs(tx.sparks || 0) * 500;
+    if (tx.transactionType === 'ADMIN_ADJUSTMENT') {
+      return tx.cfaAmount < 0 || tx.sparks < 0 ? -rawCfa : rawCfa;
+    }
+    if (tx.transactionType === 'WITHDRAWAL' && tx.feeCfa !== undefined && tx.sparks) {
+      // Withdrawal deducts gross amount from user ledger (cfaAmount stores net payout in some legacy txs)
+      return Math.max(rawCfa + (tx.feeCfa || 0), Math.abs(tx.sparks || 0) * 500);
+    }
+    return rawCfa;
+  }
+
+  // Calculate current wallet balance in canonical CFA strictly from the ledger
+  calculateCfaBalance(userId: string): number {
     const txs = this.getTransactions();
-    let sparks = 0;
+    let cfa = 0;
     for (const tx of txs) {
       if (tx.status !== 'COMPLETED') continue;
-      if (tx.transactionType === 'DEPOSIT' && tx.userId === userId) {
-        sparks += tx.sparks;
-      } else if (tx.transactionType === 'WITHDRAWAL' && tx.userId === userId) {
-        sparks -= tx.sparks;
-      } else if (tx.transactionType === 'TRANSFER') {
-        if (tx.receiverId === userId) sparks += tx.sparks;
-        if (tx.senderId === userId) sparks -= tx.sparks;
-      } else if (tx.transactionType === 'GIFT') {
-        if (tx.receiverId === userId) sparks += tx.sparks;
-        if (tx.senderId === userId) sparks -= tx.sparks;
+      const amt = this.resolveTxCfa(tx);
+      if ((tx.transactionType === 'DEPOSIT' || tx.transactionType === 'REFUND' || tx.transactionType === 'ESCROW_RELEASE' || tx.transactionType === 'SAVINGS_WITHDRAWAL') && tx.userId === userId) {
+        cfa += amt;
+      } else if ((tx.transactionType === 'WITHDRAWAL' || tx.transactionType === 'PAYMENT' || tx.transactionType === 'ESCROW_HOLD' || tx.transactionType === 'SAVINGS_DEPOSIT' || tx.transactionType === 'RIDE_ESCROW' || tx.transactionType === 'TICKET_PURCHASE') && tx.userId === userId) {
+        cfa -= amt;
+      } else if (tx.transactionType === 'TRANSFER' || tx.transactionType === 'GIFT') {
+        if (tx.receiverId === userId) cfa += amt;
+        if (tx.senderId === userId) cfa -= amt;
       } else if (tx.transactionType === 'ADMIN_ADJUSTMENT' && tx.userId === userId) {
-        sparks += tx.sparks; // Can be positive or negative
+        cfa += amt;
       }
     }
-    return Math.max(0, sparks);
+    return Math.max(0, cfa);
+  }
+
+  // Legacy wrapper for any callers still expecting Spark units (1 SPK = 500 CFA)
+  calculateSparkBalance(userId: string): number {
+    return Math.floor(this.calculateCfaBalance(userId) / 500);
   }
 
   calculateUserBalance(userId: string): number {
-    return this.calculateSparkBalance(userId);
+    return this.calculateCfaBalance(userId);
   }
 
   updateUser(user: UserProfile): void {
@@ -1304,10 +1801,109 @@ class StorageManager {
     return { referrerFound: true, referrerName: referrer.displayName };
   }
 
-  addReport(report: ModerationReport): void {
+  addReport(report: ModerationReport): { autoSuspended?: boolean; targetType?: 'user' | 'social_page' } {
     const all = this.getReports();
     all.unshift(report);
     this.setReports(all);
+
+    const now = new Date().toISOString();
+
+    if (report.targetType === 'social_page' && report.targetId) {
+      const matching = all.filter(
+        (r) => r.targetType === 'social_page' && r.targetId === report.targetId && r.status !== 'resolved'
+      );
+      const uniqueReporters = new Set(matching.map((r) => r.reporterId).filter(Boolean));
+      if (uniqueReporters.size > 8) {
+        const pages = this.getSocialPages();
+        const targetPage = pages.find((p) => p.id === report.targetId);
+        if (targetPage && targetPage.status !== 'suspended' && targetPage.status !== 'banned') {
+          const reason = `Auto-suspended after ${uniqueReporters.size} distinct user reports — awaiting admin action`;
+          this.setSocialPages(
+            pages.map((p) =>
+              p.id === targetPage.id
+                ? { ...p, status: 'suspended' as const, suspensionReason: reason, suspendedAt: now }
+                : p
+            )
+          );
+          this.addAuditLog({
+            id: `log_autosusp_pg_${Date.now()}`,
+            adminId: 'system',
+            adminName: 'Auto-Moderation',
+            action: 'AUTO_SUSPEND_PAGE',
+            targetType: 'social_page',
+            targetId: targetPage.id,
+            reason,
+            createdAt: now
+          });
+          this.addNotification({
+            id: `notif_autosusp_pg_${Date.now()}`,
+            userId: targetPage.ownerId,
+            title: '⚠️ Social Page Auto-Suspended',
+            message: `Your page "${targetPage.name}" was automatically suspended after receiving reports from ${uniqueReporters.size} users and is awaiting admin review.`,
+            type: 'admin_alert',
+            relatedId: targetPage.id,
+            read: false,
+            createdAt: now
+          });
+          this.notifyAdminsAndApprovers(
+            '🚨 Social Page Auto-Suspended',
+            `Page "${targetPage.name}" reached ${uniqueReporters.size} unique reports and is suspended awaiting admin action.`,
+            targetPage.id
+          );
+          return { autoSuspended: true, targetType: 'social_page' };
+        }
+      }
+    } else if (report.targetUserId) {
+      const matching = all.filter(
+        (r) => r.targetType !== 'social_page' && r.targetUserId === report.targetUserId && r.status !== 'resolved'
+      );
+      const uniqueReporters = new Set(matching.map((r) => r.reporterId).filter(Boolean));
+      if (uniqueReporters.size > 8) {
+        const users = this.getUsers();
+        const targetUser = users.find((u) => u.id === report.targetUserId);
+        if (targetUser && targetUser.status !== 'suspended' && targetUser.status !== 'banned') {
+          const reason = `Auto-suspended after ${uniqueReporters.size} distinct user reports — awaiting admin action`;
+          this.setItem(
+            STORAGE_KEYS.USERS,
+            users.map((u) =>
+              u.id === targetUser.id ? { ...u, status: 'suspended' as const, suspensionReason: reason } : u
+            )
+          );
+          const curr = this.getCurrentUser();
+          if (curr.id === targetUser.id) {
+            this.setItem(STORAGE_KEYS.CURRENT_USER, { ...curr, status: 'suspended', suspensionReason: reason });
+          }
+          this.addAuditLog({
+            id: `log_autosusp_usr_${Date.now()}`,
+            adminId: 'system',
+            adminName: 'Auto-Moderation',
+            action: 'AUTO_SUSPEND_USER',
+            targetType: 'user',
+            targetId: targetUser.id,
+            reason,
+            createdAt: now
+          });
+          this.addNotification({
+            id: `notif_autosusp_usr_${Date.now()}`,
+            userId: targetUser.id,
+            title: '⚠️ Account Auto-Suspended',
+            message: `Your account was automatically suspended after receiving ${uniqueReporters.size} user reports and is awaiting admin action.`,
+            type: 'admin_alert',
+            relatedId: targetUser.id,
+            read: false,
+            createdAt: now
+          });
+          this.notifyAdminsAndApprovers(
+            '🚨 User Auto-Suspended',
+            `${targetUser.displayName} reached ${uniqueReporters.size} unique reports and is suspended awaiting admin action.`,
+            targetUser.id
+          );
+          return { autoSuspended: true, targetType: 'user' };
+        }
+      }
+    }
+
+    return { autoSuspended: false };
   }
 
   // LIKES MANAGEMENT
@@ -1335,7 +1931,7 @@ class StorageManager {
     this.setItem(STORAGE_KEYS.LIKES, likes);
   }
 
-  addLike(fromUserId: string, toUserId: string, type: 'single_tap_like' | 'greeting' = 'single_tap_like'): LikeRecord {
+  addLike(fromUserId: string, toUserId: string, type: 'single_tap_like' | 'greeting' | 'super_like' = 'single_tap_like'): LikeRecord {
     const likes = this.getLikes();
     const existing = likes.find(l => l.fromUserId === fromUserId && l.toUserId === toUserId);
     if (existing) {
@@ -1423,17 +2019,47 @@ class StorageManager {
     this.setItem(STORAGE_KEYS.PAYMENT_INFO, info);
   }
 
-  // Calculate available Sparks (balance minus pending withdrawal requests on hold)
-  calculateAvailableBalance(userId: string): number {
-    const totalBalance = this.calculateSparkBalance(userId);
+  calculateLockedEscrowCfa(userId: string): number {
+    const escrows = this.getEscrows();
+    return escrows
+      .filter(e => e.workerId === userId && e.plan === 'upfront_locked' && (e.status === 'active' || e.status === 'disputed'))
+      .reduce((acc, e) => acc + Math.max(0, e.lockedCfa ?? (e.lockedSparks || 0) * 500), 0);
+  }
+
+  calculateLockedEscrowBalance(userId: string): number {
+    return Math.floor(this.calculateLockedEscrowCfa(userId) / 500);
+  }
+
+  calculateAvailableBalanceCfa(userId: string): number {
+    const totalCfa = this.calculateCfaBalance(userId);
     const txs = this.getTransactions();
-    let pendingWithdrawalSparks = 0;
+    let pendingWithdrawalCfa = 0;
     for (const tx of txs) {
-      if (tx.userId === userId && tx.transactionType === 'WITHDRAWAL' && tx.status === 'PENDING') {
-        pendingWithdrawalSparks += tx.sparks;
+      if (tx.userId === userId && tx.transactionType === 'WITHDRAWAL' && (tx.status === 'PENDING' || tx.status === 'QUEUED_LOW_FLOAT')) {
+        pendingWithdrawalCfa += this.resolveTxCfa(tx);
       }
     }
-    return Math.max(0, totalBalance - pendingWithdrawalSparks);
+    const lockedEscrowCfa = this.calculateLockedEscrowCfa(userId);
+    return Math.max(0, totalCfa - pendingWithdrawalCfa - lockedEscrowCfa);
+  }
+
+  calculateAvailableBalance(userId: string): number {
+    return Math.floor(this.calculateAvailableBalanceCfa(userId) / 500);
+  }
+
+  getDailyWithdrawnCfa(userId: string): number {
+    const startOfDay = new Date();
+    startOfDay.setHours(0, 0, 0, 0);
+    const cutoff = startOfDay.getTime();
+    return this.getTransactions()
+      .filter(
+        t =>
+          t.userId === userId &&
+          t.transactionType === 'WITHDRAWAL' &&
+          (t.status === 'COMPLETED' || t.status === 'PENDING' || t.status === 'QUEUED_LOW_FLOAT') &&
+          new Date(t.createdAt).getTime() >= cutoff
+      )
+      .reduce((sum, t) => sum + this.resolveTxCfa(t), 0);
   }
 
   // Check if user has admin or wallet approver access
@@ -1541,15 +2167,51 @@ class StorageManager {
     const userName = user?.displayName || user?.fullName || 'User';
 
     this.notifyAdminsAndApprovers(
-      '📥 New Wallet Top-Up Pending Review',
-      `${userName} uploaded a MoMo payment screenshot for ${data.sparks} Sparks (${data.cfaAmount.toLocaleString()} CFA). Ref: ${data.reference}`,
+      '📥 New Manual Deposit Pending Review',
+      `${userName} submitted a deposit proof for ${data.cfaAmount.toLocaleString()} CFA. Ref: ${data.reference}`,
       newTx.id
     );
 
     return newTx;
   }
 
-  // Approve a top-up request and credit sparks
+  // Create an international manual deposit request (BTC / transfer screenshot, ~2h Admin review)
+  createIntlDepositRequest(data: {
+    userId: string;
+    walletId: string;
+    cfaAmount: number;
+    displayAmountText: string;
+    senderRef: string;
+    screenshotUrl?: string;
+    note?: string;
+  }): WalletTransaction {
+    const ref = `INTL-DEP-${Date.now().toString().slice(-6)}`;
+    const newTx: WalletTransaction = {
+      id: `tx_intl_dep_${Date.now()}`,
+      walletId: data.walletId,
+      userId: data.userId,
+      transactionType: 'DEPOSIT',
+      sparks: Math.round(data.cfaAmount / 500),
+      cfaAmount: data.cfaAmount,
+      reference: ref,
+      provider: 'INTL_MANUAL',
+      providerReference: data.senderRef,
+      screenshotUrl: data.screenshotUrl,
+      status: 'PENDING',
+      createdAt: new Date().toISOString(),
+      note: data.note || `International Manual Deposit (${data.displayAmountText} / ${data.cfaAmount.toLocaleString()} CFA)`
+    };
+    this.addTransaction(newTx);
+    const user = this.getUsers().find(u => u.id === data.userId);
+    this.notifyAdminsAndApprovers(
+      '🌍 International Deposit Pending (2h SLA)',
+      `${user?.displayName || 'Member'} submitted proof for ${data.displayAmountText}. Ref: ${ref}`,
+      newTx.id
+    );
+    return newTx;
+  }
+
+  // Approve a top-up / deposit request
   approveTopUp(txId: string, reviewerName: string): { success: boolean; message: string } {
     const txs = this.getTransactions();
     const tx = txs.find(t => t.id === txId);
@@ -1557,6 +2219,7 @@ class StorageManager {
       return { success: false, message: 'Transaction not found or already processed.' };
     }
 
+    const cfa = this.resolveTxCfa(tx);
     tx.status = 'COMPLETED';
     tx.reviewedBy = reviewerName;
     tx.reviewedAt = new Date().toISOString();
@@ -1569,22 +2232,22 @@ class StorageManager {
       adminName: reviewerName,
       targetType: 'transaction',
       targetId: txId,
-      reason: `Approved top-up of ${tx.sparks} Sparks (${tx.cfaAmount.toLocaleString()} CFA) for user ${tx.userId}`,
+      reason: `Approved deposit of ${cfa.toLocaleString()} CFA for user ${tx.userId}`,
       createdAt: new Date().toISOString()
     });
 
     this.addNotification({
       id: `notif_topup_succ_${Date.now()}`,
       userId: tx.userId,
-      title: '⚡ Sparks Top-Up Approved!',
-      message: `Your payment of ${tx.cfaAmount.toLocaleString()} CFA has been verified. ${tx.sparks} Sparks have been credited to your wallet!`,
-      type: 'spark_received',
+      title: '✅ Wallet Deposit Approved!',
+      message: `Your deposit of ${cfa.toLocaleString()} CFA has been verified and credited to your wallet!`,
+      type: 'wallet_topup',
       relatedId: tx.id,
       read: false,
       createdAt: new Date().toISOString()
     });
 
-    return { success: true, message: `Successfully approved and credited ${tx.sparks} Sparks!` };
+    return { success: true, message: `Approved and credited ${cfa.toLocaleString()} CFA!` };
   }
 
   // Reject a top-up request
@@ -1595,10 +2258,11 @@ class StorageManager {
       return { success: false, message: 'Transaction not found or already processed.' };
     }
 
+    const cfa = this.resolveTxCfa(tx);
     tx.status = 'REJECTED';
     tx.reviewedBy = reviewerName;
     tx.reviewedAt = new Date().toISOString();
-    tx.adminRejectionReason = reason || 'Payment could not be verified with MoMo records.';
+    tx.adminRejectionReason = reason || 'Payment could not be verified.';
     this.setTransactions(txs);
 
     this.addAuditLog({
@@ -1608,84 +2272,124 @@ class StorageManager {
       adminName: reviewerName,
       targetType: 'transaction',
       targetId: txId,
-      reason: `Rejected top-up ${txId}: ${tx.adminRejectionReason}`,
+      reason: `Rejected deposit ${txId}: ${tx.adminRejectionReason}`,
       createdAt: new Date().toISOString()
     });
 
     this.addNotification({
       id: `notif_topup_rej_${Date.now()}`,
       userId: tx.userId,
-      title: '❌ Top-Up Not Approved',
-      message: `Your top-up of ${tx.sparks} Sparks was not approved. Reason: ${tx.adminRejectionReason}. Please contact support if you need assistance.`,
+      title: '❌ Deposit Not Approved',
+      message: `Your deposit of ${cfa.toLocaleString()} CFA was not approved. Reason: ${tx.adminRejectionReason}`,
       type: 'system',
       relatedId: tx.id,
       read: false,
       createdAt: new Date().toISOString()
     });
 
-    return { success: true, message: 'Top-up request rejected.' };
+    return { success: true, message: 'Deposit request rejected.' };
   }
 
-  // Create a pending withdrawal request
+  // Create a withdrawal request (KYC only required when daily withdrawals exceed 15,000 CFA)
   createWithdrawalRequest(data: {
     userId: string;
     walletId: string;
-    sparks: number;
+    sparks?: number;
     cfaAmount: number;
-    provider: 'MTN_MOMO' | 'ORANGE_MONEY';
+    feeCfa?: number;
+    netCfaAmount?: number;
+    provider: 'MTN_MOMO' | 'ORANGE_MONEY' | 'FAPSHI' | 'INTL_MANUAL' | 'BITCOIN';
     momoNumber: string;
     momoAccountName: string;
-  }): { success: boolean; message?: string; transaction?: WalletTransaction } {
-    const available = this.calculateAvailableBalance(data.userId);
-    if (available < data.sparks) {
-      return { success: false, message: `Insufficient available Sparks. You have ${available} Sparks available.` };
+  }): { success: boolean; message?: string; requiresKyc?: boolean; transaction?: WalletTransaction; queuedLowFloat?: boolean } {
+    const user = this.getUsers().find(u => u.id === data.userId);
+    if (!user) return { success: false, message: 'User account not found.' };
+
+    const grossCfa = data.cfaAmount > 0 ? Math.round(data.cfaAmount) : Math.round((data.sparks || 0) * 500);
+    if (grossCfa < 500) {
+      return { success: false, message: 'Minimum withdrawal is 500 CFA (or local equivalent).' };
     }
+
+    const todayTotal = this.getDailyWithdrawnCfa(data.userId) + grossCfa;
+    if (todayTotal > 15000 && user.kycStatus !== 'approved') {
+      return {
+        success: false,
+        requiresKyc: true,
+        message: 'ID Verification (KYC) is required to withdraw more than 15,000 CFA in a single day.'
+      };
+    }
+
+    const availableCfa = this.calculateAvailableBalanceCfa(data.userId);
+    if (availableCfa < grossCfa) {
+      return { success: false, message: `Insufficient available balance (${availableCfa.toLocaleString()} CFA available).` };
+    }
+
+    const feeCfa = data.feeCfa ?? Math.round(grossCfa * 0.08);
+    const netCfa = data.netCfaAmount ?? Math.max(0, grossCfa - feeCfa);
+
+    const gateway = this.getGatewayConfig();
+    const isIntl = data.provider === 'INTL_MANUAL' || data.provider === 'BITCOIN';
+    const isLowFloat = !isIntl && gateway.fapshiFloatCfa < netCfa;
+    const status: WalletTransaction['status'] = isLowFloat ? 'QUEUED_LOW_FLOAT' : 'PENDING';
 
     const tx: WalletTransaction = {
       id: `tx_wth_${Date.now()}`,
       walletId: data.walletId,
       userId: data.userId,
       transactionType: 'WITHDRAWAL',
-      sparks: data.sparks,
-      cfaAmount: data.cfaAmount,
-      reference: `WTH-${Date.now()}`,
+      sparks: Math.round(grossCfa / 500),
+      cfaAmount: grossCfa,
+      feeCfa,
+      netCfaAmount: netCfa,
+      reference: `WTH-${Date.now().toString().slice(-6)}`,
       provider: data.provider,
       providerReference: data.momoNumber,
       momoNumber: data.momoNumber,
       momoAccountName: data.momoAccountName,
-      status: 'PENDING',
+      status,
       createdAt: new Date().toISOString(),
-      note: `Withdrawal request of ${data.sparks} Sparks (${data.cfaAmount.toLocaleString()} CFA) to ${data.provider === 'ORANGE_MONEY' ? 'Orange Money' : 'MTN MoMo'} (${data.momoNumber} - ${data.momoAccountName})`
+      note: isIntl
+        ? `International Manual Withdrawal: ${netCfa.toLocaleString()} CFA net (8% fee: ${feeCfa.toLocaleString()} CFA) to ${data.momoNumber} (${data.momoAccountName}) • Admin processes within 2 hours`
+        : isLowFloat
+        ? `Queued Payout: ${netCfa.toLocaleString()} CFA net (8% fee: ${feeCfa.toLocaleString()} CFA) to ${data.momoNumber}`
+        : `Withdrawal: ${netCfa.toLocaleString()} CFA net (8% fee: ${feeCfa.toLocaleString()} CFA) to ${data.provider === 'ORANGE_MONEY' ? 'Orange Money' : 'MTN MoMo'} (${data.momoNumber})`
     };
 
     this.addTransaction(tx);
 
-    const user = this.getUsers().find(u => u.id === data.userId);
-    const userName = user?.displayName || user?.fullName || 'User';
-
+    const userName = user.displayName || user.fullName || 'User';
     this.notifyAdminsAndApprovers(
-      '💸 New MoMo Withdrawal Request',
-      `${userName} requested cashout of ${data.cfaAmount.toLocaleString()} CFA (${data.sparks} SPK) to ${data.momoNumber} (${data.momoAccountName}).`,
+      isIntl ? '🌍 International Withdrawal Request (2h SLA)' : isLowFloat ? '⚠️ Low-Float Withdrawal Queued' : '💸 New Cashout Request',
+      `${userName} requested withdrawal of ${netCfa.toLocaleString()} CFA net to ${data.momoNumber}.`,
       tx.id
     );
 
-    return { success: true, transaction: tx };
+    return { success: true, transaction: tx, queuedLowFloat: isLowFloat };
   }
 
-  // Approve withdrawal and mark sent
+  // Approve / Retry withdrawal and mark sent
   approveWithdrawal(txId: string, reviewerName: string, providerRef?: string): { success: boolean; message: string } {
     const txs = this.getTransactions();
     const tx = txs.find(t => t.id === txId);
-    if (!tx || tx.transactionType !== 'WITHDRAWAL' || tx.status !== 'PENDING') {
+    if (!tx || tx.transactionType !== 'WITHDRAWAL' || (tx.status !== 'PENDING' && tx.status !== 'QUEUED_LOW_FLOAT')) {
       return { success: false, message: 'Transaction not found or already processed.' };
+    }
+
+    const payoutNet = tx.netCfaAmount ?? tx.cfaAmount;
+    const isIntl = tx.provider === 'INTL_MANUAL' || tx.provider === 'BITCOIN';
+    const gateway = this.getGatewayConfig();
+    if (!isIntl && tx.status === 'QUEUED_LOW_FLOAT' && gateway.fapshiFloatCfa < payoutNet) {
+      return { success: false, message: `Gateway float (${gateway.fapshiFloatCfa.toLocaleString()} CFA) is still below ${payoutNet.toLocaleString()} CFA. Top up float first.` };
+    }
+
+    if (!isIntl && gateway.fapshiFloatCfa >= payoutNet) {
+      this.setGatewayConfig({ ...gateway, fapshiFloatCfa: gateway.fapshiFloatCfa - payoutNet, updatedAt: new Date().toISOString() });
     }
 
     tx.status = 'COMPLETED';
     tx.reviewedBy = reviewerName;
     tx.reviewedAt = new Date().toISOString();
-    if (providerRef) {
-      tx.providerReference = providerRef;
-    }
+    if (providerRef) tx.providerReference = providerRef;
     this.setTransactions(txs);
 
     this.addAuditLog({
@@ -1695,36 +2399,37 @@ class StorageManager {
       adminName: reviewerName,
       targetType: 'transaction',
       targetId: txId,
-      reason: `Approved & sent payout of ${tx.cfaAmount.toLocaleString()} CFA to ${tx.momoNumber || tx.providerReference} (${tx.momoAccountName || 'Account'})`,
+      reason: `Sent payout of ${payoutNet.toLocaleString()} CFA to ${tx.momoNumber || tx.providerReference}`,
       createdAt: new Date().toISOString()
     });
 
     this.addNotification({
       id: `notif_wth_succ_${Date.now()}`,
       userId: tx.userId,
-      title: '✅ MoMo Withdrawal Sent & Approved!',
-      message: `Your withdrawal of ${tx.cfaAmount.toLocaleString()} CFA has been processed and sent to your ${tx.provider === 'ORANGE_MONEY' ? 'Orange Money' : 'MTN MoMo'} account (${tx.momoNumber} - ${tx.momoAccountName}).`,
+      title: '✅ Withdrawal Sent!',
+      message: `Your withdrawal of ${payoutNet.toLocaleString()} CFA has been sent to ${tx.momoNumber}.`,
       type: 'withdrawal_status',
       relatedId: tx.id,
       read: false,
       createdAt: new Date().toISOString()
     });
 
-    return { success: true, message: `Successfully approved withdrawal of ${tx.cfaAmount.toLocaleString()} CFA!` };
+    return { success: true, message: `Withdrawal of ${payoutNet.toLocaleString()} CFA processed!` };
   }
 
-  // Reject withdrawal and release sparks back
+  // Reject or refund queued withdrawal back to user balance
   rejectWithdrawal(txId: string, reviewerName: string, reason?: string): { success: boolean; message: string } {
     const txs = this.getTransactions();
     const tx = txs.find(t => t.id === txId);
-    if (!tx || tx.transactionType !== 'WITHDRAWAL' || tx.status !== 'PENDING') {
+    if (!tx || tx.transactionType !== 'WITHDRAWAL' || (tx.status !== 'PENDING' && tx.status !== 'QUEUED_LOW_FLOAT')) {
       return { success: false, message: 'Transaction not found or already processed.' };
     }
 
+    const grossCfa = this.resolveTxCfa(tx);
     tx.status = 'REJECTED';
     tx.reviewedBy = reviewerName;
     tx.reviewedAt = new Date().toISOString();
-    tx.adminRejectionReason = reason || 'Name does not match MoMo account or incorrect number.';
+    tx.adminRejectionReason = reason || 'Could not complete payout; returned to wallet.';
     this.setTransactions(txs);
 
     this.addAuditLog({
@@ -1734,22 +2439,2877 @@ class StorageManager {
       adminName: reviewerName,
       targetType: 'transaction',
       targetId: txId,
-      reason: `Rejected withdrawal ${txId}: ${tx.adminRejectionReason}. Sparks released back to available balance.`,
+      reason: `Rejected/refunded withdrawal ${txId}: ${tx.adminRejectionReason}`,
       createdAt: new Date().toISOString()
     });
 
     this.addNotification({
       id: `notif_wth_rej_${Date.now()}`,
       userId: tx.userId,
-      title: '❌ Withdrawal Request Rejected',
-      message: `Your withdrawal of ${tx.sparks} Sparks was rejected. Reason: ${tx.adminRejectionReason}. Your ${tx.sparks} Sparks remain intact in your wallet.`,
+      title: '↩️ Withdrawal Refunded to Wallet',
+      message: `Your withdrawal of ${grossCfa.toLocaleString()} CFA was returned to your available balance. Note: ${tx.adminRejectionReason}`,
       type: 'withdrawal_status',
       relatedId: tx.id,
       read: false,
       createdAt: new Date().toISOString()
     });
 
-    return { success: true, message: 'Withdrawal rejected and Sparks returned to available balance.' };
+    return { success: true, message: 'Withdrawal cancelled and balance unlocked in user wallet.' };
+  }
+
+  // Admin manually add or deduct money from any user wallet (International & Support desk)
+  adminManualWalletAdjust(params: {
+    targetUserId: string;
+    direction: 'add' | 'deduct';
+    cfaAmount: number;
+    reason: string;
+    adminUser: UserProfile;
+  }): { success: boolean; message: string } {
+    const user = this.getUsers().find(u => u.id === params.targetUserId);
+    if (!user) return { success: false, message: 'User not found.' };
+    const amt = Math.round(params.cfaAmount);
+    if (amt <= 0) return { success: false, message: 'Enter an amount greater than 0.' };
+
+    if (params.direction === 'deduct') {
+      const available = this.calculateAvailableBalanceCfa(user.id);
+      if (available < amt) {
+        return { success: false, message: `User only has ${available.toLocaleString()} CFA available.` };
+      }
+    }
+
+    const signedCfa = params.direction === 'add' ? amt : -amt;
+    const now = new Date().toISOString();
+    this.addTransaction({
+      id: `tx_adm_adj_${Date.now()}`,
+      walletId: user.walletId,
+      userId: user.id,
+      transactionType: 'ADMIN_ADJUSTMENT',
+      sparks: Math.round(signedCfa / 500),
+      cfaAmount: signedCfa,
+      reference: `ADM-${Date.now().toString().slice(-6)}`,
+      provider: 'INTL_MANUAL',
+      reviewedBy: params.adminUser.displayName,
+      reviewedAt: now,
+      status: 'COMPLETED',
+      note: `Admin ${params.direction === 'add' ? 'credit' : 'debit'}: ${params.reason || 'Manual adjustment'}`,
+      createdAt: now
+    });
+
+    this.addAuditLog({
+      id: `log_adm_adj_${Date.now()}`,
+      adminId: params.adminUser.id,
+      adminName: params.adminUser.displayName,
+      action: params.direction === 'add' ? 'ADMIN_CREDIT_WALLET' : 'ADMIN_DEBIT_WALLET',
+      targetType: 'user',
+      targetId: user.id,
+      reason: `${params.direction === 'add' ? 'Added' : 'Deducted'} ${amt.toLocaleString()} CFA: ${params.reason}`,
+      createdAt: now
+    });
+
+    this.addNotification({
+      id: `notif_adm_adj_${Date.now()}`,
+      userId: user.id,
+      title: params.direction === 'add' ? '💰 Wallet Credited by Admin' : '💳 Wallet Adjusted by Admin',
+      message: `${params.direction === 'add' ? '+' : '-'}${amt.toLocaleString()} CFA processed on your wallet (${params.reason || 'Admin desk'}).`,
+      type: 'wallet_topup',
+      read: false,
+      createdAt: now
+    });
+
+    return {
+      success: true,
+      message: `${params.direction === 'add' ? 'Added' : 'Deducted'} ${amt.toLocaleString()} CFA for ${user.displayName}.`
+    };
+  }
+
+  // ======================== 1. AUTH, USERNAMES & PASSWORD RECOVERY ========================
+  isUsernameAvailable(username: string, excludeUserId?: string): boolean {
+    const clean = username.trim().toLowerCase().replace(/^@/, '');
+    if (!clean || clean.length < 3) return false;
+    return !this.getUsers().some(u => u.id !== excludeUserId && (u.username || '').toLowerCase() === clean);
+  }
+
+  findUserByUsernameOrWallet(query: string): UserProfile | undefined {
+    const clean = query.trim().toLowerCase().replace(/^@/, '');
+    return this.getUsers().find(
+      u => (u.username || '').toLowerCase() === clean || u.walletId.toLowerCase() === clean
+    );
+  }
+
+  resetUserPasswordByEmail(email: string, newPassword: string): { success: boolean; message: string } {
+    const cleanEmail = email.trim().toLowerCase();
+    const users = this.getUsers();
+    const idx = users.findIndex(u => (u.email || '').trim().toLowerCase() === cleanEmail);
+    if (idx < 0) {
+      return { success: false, message: 'No account found with that email address.' };
+    }
+    users[idx] = { ...users[idx], password: newPassword.trim(), pin: newPassword.trim() };
+    this.setItem(STORAGE_KEYS.USERS, users);
+    const curr = this.getCurrentUser();
+    if (curr.id === users[idx].id) {
+      this.setCurrentUser(users[idx]);
+    }
+    return { success: true, message: 'Password updated! You can now sign in with your new password.' };
+  }
+
+  // ======================== 2. PROFILE VIEWS (7D) & 24H REWIND PASS ========================
+  recordProfileView(viewerId: string, viewedUserId: string): void {
+    if (!viewerId || !viewedUserId || viewerId === viewedUserId) return;
+    const views = this.getItem<ProfileViewRecord[]>(STORAGE_KEYS.PROFILE_VIEWS, [
+      { id: 'pv_seed_1', viewerId: 'usr_sarah_bamenda', viewedUserId: 'usr_me_brandon', viewedAt: new Date(Date.now() - 8 * 3600 * 1000).toISOString() },
+      { id: 'pv_seed_2', viewerId: 'usr_chloe_yaounde', viewedUserId: 'usr_me_brandon', viewedAt: new Date(Date.now() - 26 * 3600 * 1000).toISOString() },
+      { id: 'pv_seed_3', viewerId: 'usr_brenda_limbe', viewedUserId: 'usr_me_brandon', viewedAt: new Date(Date.now() - 72 * 3600 * 1000).toISOString() },
+    ]);
+    const existingIdx = views.findIndex(v => v.viewerId === viewerId && v.viewedUserId === viewedUserId);
+    const record: ProfileViewRecord = {
+      id: existingIdx >= 0 ? views[existingIdx].id : `pv_${Date.now()}`,
+      viewerId,
+      viewedUserId,
+      viewedAt: new Date().toISOString()
+    };
+    if (existingIdx >= 0) views[existingIdx] = record;
+    else views.unshift(record);
+    this.setItem(STORAGE_KEYS.PROFILE_VIEWS, views);
+  }
+
+  getWeeklyProfileViews(userId: string): ProfileViewRecord[] {
+    const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
+    const views = this.getItem<ProfileViewRecord[]>(STORAGE_KEYS.PROFILE_VIEWS, [
+      { id: 'pv_seed_1', viewerId: 'usr_sarah_bamenda', viewedUserId: 'usr_me_brandon', viewedAt: new Date(Date.now() - 8 * 3600 * 1000).toISOString() },
+      { id: 'pv_seed_2', viewerId: 'usr_chloe_yaounde', viewedUserId: 'usr_me_brandon', viewedAt: new Date(Date.now() - 26 * 3600 * 1000).toISOString() },
+      { id: 'pv_seed_3', viewerId: 'usr_brenda_limbe', viewedUserId: 'usr_me_brandon', viewedAt: new Date(Date.now() - 72 * 3600 * 1000).toISOString() },
+    ]);
+    const uniqueByViewer = new Map<string, ProfileViewRecord>();
+    for (const v of views) {
+      if (v.viewedUserId === userId && new Date(v.viewedAt).getTime() >= cutoff) {
+        if (!uniqueByViewer.has(v.viewerId)) uniqueByViewer.set(v.viewerId, v);
+      }
+    }
+    return Array.from(uniqueByViewer.values());
+  }
+
+  recordPass(userId: string): void {
+    this.addSwipedId(userId);
+    const history = this.getItem<PassedProfileRecord[]>(STORAGE_KEYS.PASSED_HISTORY, []);
+    history.unshift({ userId, passedAt: new Date().toISOString() });
+    this.setItem(STORAGE_KEYS.PASSED_HISTORY, history.slice(0, 50));
+  }
+
+  getLastRewindablePass(): PassedProfileRecord | null {
+    const cutoff = Date.now() - 24 * 3600 * 1000;
+    const history = this.getItem<PassedProfileRecord[]>(STORAGE_KEYS.PASSED_HISTORY, []);
+    return history.find(h => new Date(h.passedAt).getTime() >= cutoff) || null;
+  }
+
+  rewindLastPass(): UserProfile | null {
+    const last = this.getLastRewindablePass();
+    if (!last) return null;
+    const history = this.getItem<PassedProfileRecord[]>(STORAGE_KEYS.PASSED_HISTORY, []);
+    this.setItem(STORAGE_KEYS.PASSED_HISTORY, history.filter(h => h.userId !== last.userId));
+    const swiped = this.getSwipedIds().filter(id => id !== last.userId);
+    this.setItem(STORAGE_KEYS.SWIPED_PROFILES, swiped);
+    return this.getUsers().find(u => u.id === last.userId) || null;
+  }
+
+  // ======================== 3. INSTANT TOP-UP & GATEWAY CONFIG ========================
+  getGatewayConfig(): GatewayConfig {
+    return this.getItem<GatewayConfig>(STORAGE_KEYS.GATEWAY_CONFIG, {
+      fapshiFloatCfa: 150000,
+      fapshiEnabled: true,
+      updatedAt: new Date().toISOString()
+    });
+  }
+
+  setGatewayConfig(config: GatewayConfig): void {
+    this.setItem(STORAGE_KEYS.GATEWAY_CONFIG, config);
+  }
+
+  processInstantTopUp(userId: string, walletId: string, cfaAmount: number, channel: 'MTN_MOMO' | 'ORANGE_MONEY'): WalletTransaction {
+    const cleanCfa = Math.max(100, Math.round(cfaAmount));
+    const tx: WalletTransaction = {
+      id: `tx_topup_${Date.now()}`,
+      walletId,
+      userId,
+      transactionType: 'DEPOSIT',
+      sparks: Math.round(cleanCfa / 500),
+      cfaAmount: cleanCfa,
+      reference: `TOP-${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
+      provider: 'FAPSHI',
+      providerReference: `${channel}-INSTANT`,
+      status: 'COMPLETED',
+      note: `Instant Topup (${channel === 'ORANGE_MONEY' ? 'Orange Money' : 'MTN MoMo'})`,
+      createdAt: new Date().toISOString()
+    };
+    this.addTransaction(tx);
+    this.addNotification({
+      id: `notif_topup_${Date.now()}`,
+      userId,
+      title: '⚡ Instant Topup Successful!',
+      message: `${cleanCfa.toLocaleString()} CFA credited to your wallet immediately.`,
+      type: 'wallet_topup',
+      relatedId: tx.id,
+      read: false,
+      createdAt: new Date().toISOString()
+    });
+    return tx;
+  }
+
+  // Legacy wrapper for any caller
+  processFapshiTopUp(userId: string, walletId: string, sparks: number, channel: 'MTN_MOMO' | 'ORANGE_MONEY'): WalletTransaction {
+    return this.processInstantTopUp(userId, walletId, sparks * 500, channel);
+  }
+
+  // ======================== 4. ESCROW CONTRACTS ========================
+  getEscrows(): EscrowContract[] {
+    return this.getItem<EscrowContract[]>(STORAGE_KEYS.ESCROWS, []);
+  }
+
+  setEscrows(escrows: EscrowContract[]): void {
+    this.setItem(STORAGE_KEYS.ESCROWS, escrows);
+  }
+
+  createEscrowContract(params: {
+    client: UserProfile;
+    worker: UserProfile;
+    title: string;
+    totalSparks?: number;
+    totalCfa?: number;
+    plan: EscrowPlan;
+  }): { success: boolean; message: string; contract?: EscrowContract } {
+    if (params.client.id === params.worker.id) {
+      return { success: false, message: 'You cannot create an escrow contract with yourself.' };
+    }
+    const totalCfa = params.totalCfa ? Math.round(params.totalCfa) : Math.round((params.totalSparks || 0) * 500);
+    if (totalCfa < 500) {
+      return { success: false, message: 'Escrow amount must be at least 500 CFA.' };
+    }
+    const availableCfa = this.calculateAvailableBalanceCfa(params.client.id);
+    if (availableCfa < totalCfa) {
+      return { success: false, message: `Insufficient available balance (${availableCfa.toLocaleString()} CFA available).` };
+    }
+
+    const now = new Date().toISOString();
+    let releasedCfa = 0;
+    let lockedCfa = totalCfa;
+
+    if (params.plan === 'split_30_70') {
+      releasedCfa = Math.max(100, Math.round(totalCfa * 0.3));
+      lockedCfa = totalCfa - releasedCfa;
+    }
+
+    const contract: EscrowContract = {
+      id: `esc_${Date.now()}`,
+      clientId: params.client.id,
+      clientName: params.client.displayName,
+      workerId: params.worker.id,
+      workerName: params.worker.displayName,
+      workerWalletId: params.worker.walletId,
+      title: params.title,
+      totalSparks: Math.round(totalCfa / 500),
+      releasedSparks: Math.round(releasedCfa / 500),
+      lockedSparks: Math.round(lockedCfa / 500),
+      totalCfa,
+      releasedCfa,
+      lockedCfa,
+      plan: params.plan,
+      status: params.plan === 'split_30_70' ? 'partially_released' : 'active',
+      createdAt: now,
+      updatedAt: now
+    };
+
+    const escrows = this.getEscrows();
+    escrows.unshift(contract);
+    this.setEscrows(escrows);
+
+    this.addTransaction({
+      id: `tx_esc_hold_${Date.now()}`,
+      walletId: params.client.walletId,
+      userId: params.client.id,
+      transactionType: 'ESCROW_HOLD',
+      sparks: Math.round(totalCfa / 500),
+      cfaAmount: totalCfa,
+      receiverId: params.worker.id,
+      receiverWalletId: params.worker.walletId,
+      reference: `ESC-${Date.now().toString().slice(-6)}`,
+      provider: 'INTERNAL',
+      status: 'COMPLETED',
+      note: `Escrow funded (${params.plan}): ${params.title}`,
+      createdAt: now
+    });
+
+    if (params.plan === 'split_30_70' && releasedCfa > 0) {
+      this.addTransaction({
+        id: `tx_esc_adv_${Date.now()}`,
+        walletId: params.worker.walletId,
+        userId: params.worker.id,
+        transactionType: 'ESCROW_RELEASE',
+        sparks: Math.round(releasedCfa / 500),
+        cfaAmount: releasedCfa,
+        senderId: params.client.id,
+        reference: `ESC-ADV-${Date.now().toString().slice(-6)}`,
+        provider: 'INTERNAL',
+        status: 'COMPLETED',
+        note: `30% Escrow Advance from ${params.client.displayName}: ${params.title}`,
+        createdAt: now
+      });
+    } else if (params.plan === 'upfront_locked') {
+      this.addTransaction({
+        id: `tx_esc_upfront_${Date.now()}`,
+        walletId: params.worker.walletId,
+        userId: params.worker.id,
+        transactionType: 'ESCROW_RELEASE',
+        sparks: Math.round(totalCfa / 500),
+        cfaAmount: totalCfa,
+        senderId: params.client.id,
+        reference: `ESC-LCK-${Date.now().toString().slice(-6)}`,
+        provider: 'INTERNAL',
+        status: 'COMPLETED',
+        note: `Upfront Locked Escrow Credit (${params.title}) - unlocks on completion`,
+        createdAt: now
+      });
+    }
+
+    this.addNotification({
+      id: `notif_esc_new_${Date.now()}`,
+      userId: params.worker.id,
+      title: '🛡️ New Escrow Contract Created',
+      message: `${params.client.displayName} funded ${totalCfa.toLocaleString()} CFA for "${params.title}" (${params.plan}).`,
+      type: 'escrow_update',
+      relatedId: contract.id,
+      read: false,
+      createdAt: now
+    });
+
+    return { success: true, message: 'Escrow contract created!', contract };
+  }
+
+  releaseEscrowCfa(contractId: string, releaseCfaAmount: number, completeAll = false): { success: boolean; message: string } {
+    const escrows = this.getEscrows();
+    const idx = escrows.findIndex(e => e.id === contractId);
+    if (idx < 0) return { success: false, message: 'Escrow not found.' };
+    const esc = escrows[idx];
+    const now = new Date().toISOString();
+
+    const currentLocked = esc.lockedCfa ?? (esc.lockedSparks || 0) * 500;
+    const currentReleased = esc.releasedCfa ?? (esc.releasedSparks || 0) * 500;
+    const toRelease = completeAll ? currentLocked : Math.min(currentLocked, Math.round(releaseCfaAmount));
+    if (toRelease <= 0) return { success: false, message: 'No remaining held funds to release.' };
+
+    esc.lockedCfa = Math.max(0, currentLocked - toRelease);
+    esc.releasedCfa = currentReleased + toRelease;
+    esc.lockedSparks = Math.round(esc.lockedCfa / 500);
+    esc.releasedSparks = Math.round(esc.releasedCfa / 500);
+    esc.status = esc.lockedCfa === 0 ? 'completed' : 'partially_released';
+    esc.updatedAt = now;
+
+    if (esc.plan !== 'upfront_locked') {
+      this.addTransaction({
+        id: `tx_esc_rel_${Date.now()}`,
+        walletId: esc.workerWalletId,
+        userId: esc.workerId,
+        transactionType: 'ESCROW_RELEASE',
+        sparks: Math.round(toRelease / 500),
+        cfaAmount: toRelease,
+        senderId: esc.clientId,
+        reference: `REL-${Date.now().toString().slice(-6)}`,
+        provider: 'INTERNAL',
+        status: 'COMPLETED',
+        note: `Escrow release for "${esc.title}"`,
+        createdAt: now
+      });
+    }
+
+    escrows[idx] = esc;
+    this.setEscrows(escrows);
+
+    this.addNotification({
+      id: `notif_esc_rel_${Date.now()}`,
+      userId: esc.workerId,
+      title: esc.status === 'completed' ? '✅ Escrow Completed & Unlocked!' : '💰 Partial Escrow Released',
+      message: `${esc.clientName} released ${toRelease.toLocaleString()} CFA for "${esc.title}".`,
+      type: 'escrow_update',
+      relatedId: esc.id,
+      read: false,
+      createdAt: now
+    });
+
+    return { success: true, message: esc.status === 'completed' ? 'Escrow completed!' : 'Partial release processed!' };
+  }
+
+  releaseEscrowSparks(contractId: string, releaseSparks: number, completeAll = false): { success: boolean; message: string } {
+    return this.releaseEscrowCfa(contractId, releaseSparks * 500, completeAll);
+  }
+
+  disputeEscrow(contractId: string, reason: string): void {
+    const escrows = this.getEscrows();
+    const updated = escrows.map(e => e.id === contractId ? { ...e, status: 'disputed' as const, disputeReason: reason, updatedAt: new Date().toISOString() } : e);
+    this.setEscrows(updated);
+    this.notifyAdminsAndApprovers('⚖️ New Escrow Dispute', `Escrow ${contractId} flagged for admin arbitration: ${reason}`, contractId);
+  }
+
+  resolveEscrowDispute(contractId: string, workerPercent: number, adminName: string, notes: string): { success: boolean; message: string } {
+    const escrows = this.getEscrows();
+    const idx = escrows.findIndex(e => e.id === contractId);
+    if (idx < 0) return { success: false, message: 'Escrow not found.' };
+    const esc = escrows[idx];
+    const now = new Date().toISOString();
+    const users = this.getUsers();
+    const client = users.find(u => u.id === esc.clientId);
+
+    const remainingCfa = esc.lockedCfa ?? (esc.lockedSparks || 0) * 500;
+    const workerShareCfa = Math.round((remainingCfa * workerPercent) / 100);
+    const clientRefundCfa = remainingCfa - workerShareCfa;
+
+    if (esc.plan === 'upfront_locked') {
+      if (clientRefundCfa > 0) {
+        this.addTransaction({
+          id: `tx_disp_w_${Date.now()}`,
+          walletId: esc.workerWalletId,
+          userId: esc.workerId,
+          transactionType: 'ADMIN_ADJUSTMENT',
+          sparks: -Math.round(clientRefundCfa / 500),
+          cfaAmount: -clientRefundCfa,
+          reference: `DISP-REV-${Date.now().toString().slice(-5)}`,
+          provider: 'INTERNAL',
+          status: 'COMPLETED',
+          note: `Admin dispute split clawback for "${esc.title}"`,
+          createdAt: now
+        });
+        this.addTransaction({
+          id: `tx_disp_c_${Date.now()}`,
+          walletId: client?.walletId || 'WLT-CLIENT',
+          userId: esc.clientId,
+          transactionType: 'REFUND',
+          sparks: Math.round(clientRefundCfa / 500),
+          cfaAmount: clientRefundCfa,
+          reference: `DISP-REF-${Date.now().toString().slice(-5)}`,
+          provider: 'INTERNAL',
+          status: 'COMPLETED',
+          note: `Admin dispute refund (${100 - workerPercent}%) for "${esc.title}"`,
+          createdAt: now
+        });
+      }
+    } else {
+      if (workerShareCfa > 0) {
+        this.addTransaction({
+          id: `tx_disp_w_${Date.now()}`,
+          walletId: esc.workerWalletId,
+          userId: esc.workerId,
+          transactionType: 'ESCROW_RELEASE',
+          sparks: Math.round(workerShareCfa / 500),
+          cfaAmount: workerShareCfa,
+          reference: `DISP-PAY-${Date.now().toString().slice(-5)}`,
+          provider: 'INTERNAL',
+          status: 'COMPLETED',
+          note: `Admin dispute settlement (${workerPercent}%) for "${esc.title}"`,
+          createdAt: now
+        });
+      }
+      if (clientRefundCfa > 0) {
+        this.addTransaction({
+          id: `tx_disp_c_${Date.now()}`,
+          walletId: client?.walletId || 'WLT-CLIENT',
+          userId: esc.clientId,
+          transactionType: 'REFUND',
+          sparks: Math.round(clientRefundCfa / 500),
+          cfaAmount: clientRefundCfa,
+          reference: `DISP-REF-${Date.now().toString().slice(-5)}`,
+          provider: 'INTERNAL',
+          status: 'COMPLETED',
+          note: `Admin dispute refund (${100 - workerPercent}%) for "${esc.title}"`,
+          createdAt: now
+        });
+      }
+    }
+
+    esc.lockedCfa = 0;
+    esc.lockedSparks = 0;
+    esc.releasedCfa = (esc.releasedCfa ?? (esc.releasedSparks || 0) * 500) + workerShareCfa;
+    esc.releasedSparks = Math.round(esc.releasedCfa / 500);
+    esc.status = 'completed';
+    esc.resolutionNotes = notes || `Admin split: ${workerPercent}% to worker, ${100 - workerPercent}% to client.`;
+    esc.updatedAt = now;
+    escrows[idx] = esc;
+    this.setEscrows(escrows);
+
+    this.addAuditLog({
+      id: `log_esc_disp_${Date.now()}`,
+      adminId: 'admin',
+      adminName,
+      action: 'RESOLVE_ESCROW_DISPUTE',
+      targetType: 'escrow',
+      targetId: contractId,
+      reason: esc.resolutionNotes,
+      createdAt: now
+    });
+
+    [esc.clientId, esc.workerId].forEach(uid => {
+      this.addNotification({
+        id: `notif_disp_${Date.now()}_${uid}`,
+        userId: uid,
+        title: '⚖️ Escrow Dispute Resolved',
+        message: `Admin settled "${esc.title}": ${workerShareCfa.toLocaleString()} CFA to worker, ${clientRefundCfa.toLocaleString()} CFA refunded to client.`,
+        type: 'escrow_update',
+        relatedId: esc.id,
+        read: false,
+        createdAt: now
+      });
+    });
+
+    return { success: true, message: 'Escrow dispute resolved and funds settled!' };
+  }
+
+  // ======================== 5. SAVINGS & JOINT SAVINGS ========================
+  getSavingsVaults(): SavingsVault[] {
+    return this.getItem<SavingsVault[]>(STORAGE_KEYS.SAVINGS, []);
+  }
+
+  setSavingsVaults(vaults: SavingsVault[]): void {
+    this.setItem(STORAGE_KEYS.SAVINGS, vaults);
+  }
+
+  getJointSavingsVaults(): JointSavingsVault[] {
+    return this.getItem<JointSavingsVault[]>(STORAGE_KEYS.JOINT_SAVINGS, []);
+  }
+
+  setJointSavingsVaults(vaults: JointSavingsVault[]): void {
+    this.setItem(STORAGE_KEYS.JOINT_SAVINGS, vaults);
+  }
+
+  depositToSavingsCfa(user: UserProfile, vaultId: string, cfaAmount: number, isJoint = false): { success: boolean; message: string } {
+    const amt = Math.round(cfaAmount);
+    if (amt < 100) return { success: false, message: 'Minimum deposit is 100 CFA.' };
+    if (this.calculateAvailableBalanceCfa(user.id) < amt) return { success: false, message: 'Insufficient available balance.' };
+    const now = new Date().toISOString();
+
+    if (!isJoint) {
+      const list = this.getSavingsVaults();
+      const idx = list.findIndex(v => v.id === vaultId);
+      if (idx < 0) return { success: false, message: 'Vault not found.' };
+      const currCfa = list[idx].currentCfa ?? (list[idx].currentSparks || 0) * 500;
+      list[idx].currentCfa = currCfa + amt;
+      list[idx].currentSparks = Math.round(list[idx].currentCfa / 500);
+      this.setSavingsVaults(list);
+    } else {
+      const list = this.getJointSavingsVaults();
+      const idx = list.findIndex(v => v.id === vaultId);
+      if (idx < 0) return { success: false, message: 'Joint vault not found.' };
+      const v = list[idx];
+      const map = { ...(v.contributionsByUserCfa || {
+        [v.creatorId]: (v.creatorContributedSparks || 0) * 500,
+        [v.partnerId]: (v.partnerContributedSparks || 0) * 500
+      }) };
+      map[user.id] = (map[user.id] || 0) + amt;
+      v.contributionsByUserCfa = map;
+      v.creatorContributedSparks = Math.round((map[v.creatorId] || 0) / 500);
+      v.partnerContributedSparks = Math.round((map[v.partnerId] || 0) / 500);
+      const jTx: JointSavingsTransaction = {
+        id: `js_tx_${Date.now()}`,
+        vaultId: v.id,
+        userId: user.id,
+        userName: user.displayName,
+        type: 'deposit',
+        cfaAmount: amt,
+        createdAt: now
+      };
+      v.transactions = [jTx, ...(v.transactions || [])];
+      // Reset withdrawal approvals when new deposit happens so everyone re-approves
+      v.withdrawalApprovals = {};
+      list[idx] = v;
+      this.setJointSavingsVaults(list);
+    }
+
+    this.addTransaction({
+      id: `tx_sav_dep_${Date.now()}`,
+      walletId: user.walletId,
+      userId: user.id,
+      transactionType: 'SAVINGS_DEPOSIT',
+      sparks: Math.round(amt / 500),
+      cfaAmount: amt,
+      reference: `SAV-${Date.now().toString().slice(-6)}`,
+      provider: 'INTERNAL',
+      status: 'COMPLETED',
+      note: `${isJoint ? 'Joint ' : ''}Savings Vault Deposit (${amt.toLocaleString()} CFA)`,
+      createdAt: now
+    });
+
+    return { success: true, message: `Saved ${amt.toLocaleString()} CFA into vault!` };
+  }
+
+  depositToSavings(user: UserProfile, vaultId: string, sparks: number, isJoint = false): { success: boolean; message: string } {
+    return this.depositToSavingsCfa(user, vaultId, sparks * 500, isJoint);
+  }
+
+  withdrawPersonalSavings(user: UserProfile, vaultId: string): { success: boolean; message: string } {
+    const list = this.getSavingsVaults();
+    const idx = list.findIndex(v => v.id === vaultId && v.userId === user.id);
+    if (idx < 0) return { success: false, message: 'Vault not found.' };
+    const amtCfa = list[idx].currentCfa ?? (list[idx].currentSparks || 0) * 500;
+    if (amtCfa <= 0) return { success: false, message: 'Nothing to withdraw.' };
+
+    list[idx].currentCfa = 0;
+    list[idx].currentSparks = 0;
+    list[idx].status = 'withdrawn';
+    this.setSavingsVaults(list);
+
+    this.addTransaction({
+      id: `tx_sav_wth_${Date.now()}`,
+      walletId: user.walletId,
+      userId: user.id,
+      transactionType: 'SAVINGS_WITHDRAWAL',
+      sparks: Math.round(amtCfa / 500),
+      cfaAmount: amtCfa,
+      reference: `SAV-OUT-${Date.now().toString().slice(-5)}`,
+      provider: 'INTERNAL',
+      status: 'COMPLETED',
+      note: `Withdrew ${amtCfa.toLocaleString()} CFA from "${list[idx].title}"`,
+      createdAt: new Date().toISOString()
+    });
+    return { success: true, message: `${amtCfa.toLocaleString()} CFA returned to your wallet!` };
+  }
+
+  approveJointSavingsWithdrawal(user: UserProfile, vaultId: string): { success: boolean; message: string } {
+    const list = this.getJointSavingsVaults();
+    const idx = list.findIndex(v => v.id === vaultId);
+    if (idx < 0) return { success: false, message: 'Joint savings vault not found.' };
+    const v = list[idx];
+    const members = v.memberIds && v.memberIds.length >= 2 ? v.memberIds : [v.creatorId, v.partnerId];
+    v.withdrawalApprovals = { ...v.withdrawalApprovals, [user.id]: true };
+
+    const allApproved = members.every(mid => Boolean(v.withdrawalApprovals[mid]));
+    if (allApproved) {
+      const map = v.contributionsByUserCfa || {
+        [v.creatorId]: (v.creatorContributedSparks || 0) * 500,
+        [v.partnerId]: (v.partnerContributedSparks || 0) * 500
+      };
+      const totalCfa = members.reduce((sum, mid) => sum + (map[mid] || 0), 0);
+      const perPerson = Math.floor(totalCfa / members.length);
+      let rem = totalCfa - perPerson * members.length;
+
+      const users = this.getUsers();
+      const now = new Date().toISOString();
+      const newJTx: JointSavingsTransaction[] = [];
+
+      members.forEach(mid => {
+        const u = users.find(usr => usr.id === mid);
+        const share = perPerson + (rem > 0 ? 1 : 0);
+        if (rem > 0) rem -= 1;
+        if (u && share > 0) {
+          this.addTransaction({
+            id: `tx_jsav_${Date.now()}_${mid.slice(-4)}`,
+            walletId: u.walletId,
+            userId: u.id,
+            transactionType: 'SAVINGS_WITHDRAWAL',
+            sparks: Math.round(share / 500),
+            cfaAmount: share,
+            reference: `JSAV-${Date.now().toString().slice(-5)}`,
+            provider: 'INTERNAL',
+            status: 'COMPLETED',
+            note: `Joint Savings Equal Payout ("${v.title}")`,
+            createdAt: now
+          });
+          newJTx.push({
+            id: `js_wth_${Date.now()}_${mid.slice(-4)}`,
+            vaultId: v.id,
+            userId: u.id,
+            userName: u.displayName,
+            type: 'withdrawal',
+            cfaAmount: share,
+            createdAt: now
+          });
+        }
+        map[mid] = 0;
+      });
+
+      v.contributionsByUserCfa = map;
+      v.creatorContributedSparks = 0;
+      v.partnerContributedSparks = 0;
+      v.transactions = [...newJTx, ...(v.transactions || [])];
+      v.status = 'withdrawn';
+      list[idx] = v;
+      this.setJointSavingsVaults(list);
+      return { success: true, message: 'All members approved! Equal split paid out to all wallets.' };
+    }
+
+    list[idx] = v;
+    this.setJointSavingsVaults(list);
+    return { success: true, message: 'Approval recorded. Waiting for partner agreement before withdrawal.' };
+  }
+
+  // ======================== 5B. SCHEDULED ALLOWANCE GIFTS ========================
+  getAllowanceGifts(): ScheduledAllowanceGift[] {
+    return this.getItem<ScheduledAllowanceGift[]>(STORAGE_KEYS.SCHEDULED_ALLOWANCES, []);
+  }
+
+  setAllowanceGifts(list: ScheduledAllowanceGift[]): void {
+    this.setItem(STORAGE_KEYS.SCHEDULED_ALLOWANCES, list);
+  }
+
+  computeAllowanceStatus(gift: ScheduledAllowanceGift): {
+    remainingPoolCfa: number;
+    periodsElapsed: number;
+    entitledTotalCfa: number;
+    withdrawableNowCfa: number;
+    nextDueAt: string | null;
+  } {
+    const remainingPoolCfa = Math.max(0, gift.totalCfa - gift.withdrawnCfa - gift.reclaimedCfa);
+    if (gift.status !== 'active' || remainingPoolCfa <= 0) {
+      return {
+        remainingPoolCfa,
+        periodsElapsed: 0,
+        entitledTotalCfa: gift.withdrawnCfa,
+        withdrawableNowCfa: 0,
+        nextDueAt: null
+      };
+    }
+
+    const createdMs = new Date(gift.createdAt).getTime();
+    const nowMs = Date.now();
+
+    if (gift.scheduleType === 'target_date') {
+      const targetMs = gift.releaseDate ? new Date(`${gift.releaseDate}T00:00:00`).getTime() : createdMs;
+      const isDue = nowMs >= targetMs;
+      return {
+        remainingPoolCfa,
+        periodsElapsed: isDue ? 1 : 0,
+        entitledTotalCfa: isDue ? gift.totalCfa - gift.reclaimedCfa : gift.withdrawnCfa,
+        withdrawableNowCfa: isDue ? remainingPoolCfa : 0,
+        nextDueAt: isDue ? null : (gift.releaseDate || null)
+      };
+    }
+
+    const periodMs = gift.scheduleType === 'hourly' ? 3600 * 1000 : 24 * 3600 * 1000;
+    const periodsElapsed = Math.max(1, Math.floor((nowMs - createdMs) / periodMs) + 1);
+    const capCfa = gift.totalCfa - gift.reclaimedCfa;
+    const entitledTotalCfa = Math.min(capCfa, periodsElapsed * Math.max(1, gift.allowancePerPeriodCfa));
+    const withdrawableNowCfa = Math.min(remainingPoolCfa, Math.max(0, entitledTotalCfa - gift.withdrawnCfa));
+    const nextPeriodMs = createdMs + periodsElapsed * periodMs;
+
+    return {
+      remainingPoolCfa,
+      periodsElapsed,
+      entitledTotalCfa,
+      withdrawableNowCfa,
+      nextDueAt: entitledTotalCfa < capCfa ? new Date(nextPeriodMs).toISOString() : null
+    };
+  }
+
+  checkAndNotifyDueAllowances(userId: string): void {
+    const list = this.getAllowanceGifts();
+    let changed = false;
+    const now = new Date().toISOString();
+
+    const updated = list.map(g => {
+      if (g.recipientId !== userId || g.status !== 'active' || g.notificationsMutedByRecipient) return g;
+      const info = this.computeAllowanceStatus(g);
+      if (info.withdrawableNowCfa > 0 && info.periodsElapsed > (g.lastDueNotifiedPeriod || 0)) {
+        changed = true;
+        this.addNotification({
+          id: `notif_alw_due_${Date.now()}_${g.id}`,
+          userId: g.recipientId,
+          title: '🎁 Allowance Ready to Withdraw!',
+          message: `${g.gifterName}'s allowance has ${info.withdrawableNowCfa.toLocaleString()} CFA ready for you to withdraw.`,
+          type: 'allowance_due',
+          relatedId: g.id,
+          read: false,
+          createdAt: now
+        });
+        return { ...g, lastDueNotifiedPeriod: info.periodsElapsed };
+      }
+      return g;
+    });
+
+    if (changed) this.setAllowanceGifts(updated);
+  }
+
+  createAllowanceGift(params: {
+    gifter: UserProfile;
+    recipient: UserProfile;
+    totalCfa: number;
+    scheduleType: AllowanceScheduleType;
+    allowancePerPeriodCfa: number;
+    releaseDate?: string;
+    note?: string;
+  }): { success: boolean; message: string; gift?: ScheduledAllowanceGift } {
+    if (params.gifter.id === params.recipient.id) {
+      return { success: false, message: 'You cannot send an allowance to yourself.' };
+    }
+    const total = Math.round(params.totalCfa);
+    if (total < 500) {
+      return { success: false, message: 'Minimum total gift amount is 500 CFA.' };
+    }
+    if (this.calculateAvailableBalanceCfa(params.gifter.id) < total) {
+      return { success: false, message: 'Insufficient available balance in your wallet.' };
+    }
+    if (params.scheduleType !== 'target_date' && params.allowancePerPeriodCfa <= 0) {
+      return { success: false, message: 'Set a valid withdrawal limit per period.' };
+    }
+    if (params.scheduleType === 'target_date' && !params.releaseDate) {
+      return { success: false, message: 'Please pick a release date.' };
+    }
+
+    const now = new Date().toISOString();
+    const gift: ScheduledAllowanceGift = {
+      id: `alw_${Date.now()}`,
+      gifterId: params.gifter.id,
+      gifterName: params.gifter.displayName,
+      recipientId: params.recipient.id,
+      recipientName: params.recipient.displayName,
+      recipientWalletId: params.recipient.walletId,
+      totalCfa: total,
+      withdrawnCfa: 0,
+      reclaimedCfa: 0,
+      scheduleType: params.scheduleType,
+      allowancePerPeriodCfa: params.scheduleType === 'target_date' ? total : Math.round(params.allowancePerPeriodCfa),
+      releaseDate: params.releaseDate,
+      status: 'active',
+      notificationsMutedByRecipient: false,
+      lastDueNotifiedPeriod: 1,
+      overLimitRequests: [],
+      note: params.note?.trim() || undefined,
+      createdAt: now,
+      updatedAt: now
+    };
+
+    const all = this.getAllowanceGifts();
+    this.setAllowanceGifts([gift, ...all]);
+
+    // Hold funds from gifter wallet
+    this.addTransaction({
+      id: `tx_alw_hold_${Date.now()}`,
+      walletId: params.gifter.walletId,
+      userId: params.gifter.id,
+      transactionType: 'ESCROW_HOLD',
+      sparks: Math.round(total / 500),
+      cfaAmount: total,
+      receiverId: params.recipient.id,
+      receiverWalletId: params.recipient.walletId,
+      reference: `ALW-${Date.now().toString().slice(-6)}`,
+      provider: 'INTERNAL',
+      status: 'COMPLETED',
+      note: `Scheduled Allowance to ${params.recipient.displayName} (${params.scheduleType})`,
+      createdAt: now
+    });
+
+    this.addNotification({
+      id: `notif_alw_new_${Date.now()}`,
+      userId: params.recipient.id,
+      title: '🎁 Scheduled Allowance Gift Received!',
+      message: `${params.gifter.displayName} set up a ${total.toLocaleString()} CFA allowance for you (${
+        params.scheduleType === 'hourly'
+          ? `${gift.allowancePerPeriodCfa.toLocaleString()} CFA/hr`
+          : params.scheduleType === 'daily'
+          ? `${gift.allowancePerPeriodCfa.toLocaleString()} CFA/day`
+          : `Full on ${params.releaseDate}`
+      }).`,
+      type: 'allowance_due',
+      relatedId: gift.id,
+      read: false,
+      createdAt: now
+    });
+
+    return { success: true, message: `Scheduled ${total.toLocaleString()} CFA allowance sent to ${params.recipient.displayName}!`, gift };
+  }
+
+  withdrawAllowance(giftId: string, recipient: UserProfile, amountCfa?: number): { success: boolean; message: string } {
+    const list = this.getAllowanceGifts();
+    const idx = list.findIndex(g => g.id === giftId && g.recipientId === recipient.id);
+    if (idx < 0) return { success: false, message: 'Allowance not found.' };
+    const gift = list[idx];
+    if (gift.status !== 'active') return { success: false, message: `Allowance is currently ${gift.status}.` };
+
+    const info = this.computeAllowanceStatus(gift);
+    if (info.withdrawableNowCfa <= 0) {
+      return { success: false, message: 'No due allowance available to withdraw right now.' };
+    }
+
+    const take = amountCfa && amountCfa > 0 ? Math.min(info.withdrawableNowCfa, Math.round(amountCfa)) : info.withdrawableNowCfa;
+    const now = new Date().toISOString();
+    gift.withdrawnCfa += take;
+    const left = Math.max(0, gift.totalCfa - gift.withdrawnCfa - gift.reclaimedCfa);
+    if (left === 0) gift.status = 'completed';
+    gift.updatedAt = now;
+    list[idx] = gift;
+    this.setAllowanceGifts(list);
+
+    this.addTransaction({
+      id: `tx_alw_rel_${Date.now()}`,
+      walletId: recipient.walletId,
+      userId: recipient.id,
+      transactionType: 'ESCROW_RELEASE',
+      sparks: Math.round(take / 500),
+      cfaAmount: take,
+      senderId: gift.gifterId,
+      reference: `ALW-WTH-${Date.now().toString().slice(-5)}`,
+      provider: 'INTERNAL',
+      status: 'COMPLETED',
+      note: `Allowance withdrawal from ${gift.gifterName}`,
+      createdAt: now
+    });
+
+    return { success: true, message: `Withdrew ${take.toLocaleString()} CFA to your main wallet!` };
+  }
+
+  requestOverLimitAllowance(giftId: string, recipient: UserProfile, requestedCfa: number, reason?: string): { success: boolean; message: string } {
+    const list = this.getAllowanceGifts();
+    const idx = list.findIndex(g => g.id === giftId && g.recipientId === recipient.id);
+    if (idx < 0) return { success: false, message: 'Allowance not found.' };
+    const gift = list[idx];
+    const remainingPool = Math.max(0, gift.totalCfa - gift.withdrawnCfa - gift.reclaimedCfa);
+    const reqAmt = Math.min(remainingPool, Math.round(requestedCfa));
+    if (reqAmt <= 0) return { success: false, message: 'Enter a valid amount.' };
+
+    const now = new Date().toISOString();
+    const req: AllowanceOverLimitRequest = {
+      id: `alw_req_${Date.now()}`,
+      requestedCfa: reqAmt,
+      reason: reason?.trim() || undefined,
+      status: 'pending',
+      createdAt: now
+    };
+    gift.overLimitRequests = [req, ...(gift.overLimitRequests || [])];
+    gift.updatedAt = now;
+    list[idx] = gift;
+    this.setAllowanceGifts(list);
+
+    this.addNotification({
+      id: `notif_alw_req_${Date.now()}`,
+      userId: gift.gifterId,
+      title: '🔔 Extra Withdrawal Approval Needed',
+      message: `${recipient.displayName} requested ${reqAmt.toLocaleString()} CFA from their allowance (${reason || 'Extra funds needed'}).`,
+      type: 'allowance_request',
+      relatedId: gift.id,
+      read: false,
+      createdAt: now
+    });
+
+    return { success: true, message: `Sent request for ${reqAmt.toLocaleString()} CFA to ${gift.gifterName}.` };
+  }
+
+  resolveOverLimitRequest(
+    giftId: string,
+    requestId: string,
+    gifter: UserProfile,
+    decision: 'full' | 'partial' | 'reject',
+    partialCfa?: number
+  ): { success: boolean; message: string } {
+    const list = this.getAllowanceGifts();
+    const idx = list.findIndex(g => g.id === giftId && g.gifterId === gifter.id);
+    if (idx < 0) return { success: false, message: 'Allowance not found.' };
+    const gift = list[idx];
+    const reqIdx = gift.overLimitRequests.findIndex(r => r.id === requestId && r.status === 'pending');
+    if (reqIdx < 0) return { success: false, message: 'Pending request not found.' };
+
+    const req = gift.overLimitRequests[reqIdx];
+    const now = new Date().toISOString();
+    const remainingPool = Math.max(0, gift.totalCfa - gift.withdrawnCfa - gift.reclaimedCfa);
+
+    if (decision === 'reject') {
+      req.status = 'rejected';
+      req.approvedCfa = 0;
+      req.resolvedAt = now;
+      gift.overLimitRequests[reqIdx] = req;
+      gift.updatedAt = now;
+      list[idx] = gift;
+      this.setAllowanceGifts(list);
+      this.addNotification({
+        id: `notif_alw_rej_${Date.now()}`,
+        userId: gift.recipientId,
+        title: 'Extra Allowance Request Declined',
+        message: `${gifter.displayName} declined your request for ${req.requestedCfa.toLocaleString()} CFA.`,
+        type: 'allowance_due',
+        relatedId: gift.id,
+        read: false,
+        createdAt: now
+      });
+      return { success: true, message: 'Request declined.' };
+    }
+
+    const desired = decision === 'full' ? req.requestedCfa : Math.round(partialCfa || 0);
+    const payout = Math.min(remainingPool, Math.max(0, desired));
+    if (payout <= 0) return { success: false, message: 'Enter a valid partial approval amount.' };
+
+    req.status = decision === 'full' ? 'approved_full' : 'approved_partial';
+    req.approvedCfa = payout;
+    req.resolvedAt = now;
+    gift.overLimitRequests[reqIdx] = req;
+    gift.withdrawnCfa += payout;
+    if (gift.totalCfa - gift.withdrawnCfa - gift.reclaimedCfa <= 0) {
+      gift.status = 'completed';
+    }
+    gift.updatedAt = now;
+    list[idx] = gift;
+    this.setAllowanceGifts(list);
+
+    this.addTransaction({
+      id: `tx_alw_ovl_${Date.now()}`,
+      walletId: gift.recipientWalletId,
+      userId: gift.recipientId,
+      transactionType: 'ESCROW_RELEASE',
+      sparks: Math.round(payout / 500),
+      cfaAmount: payout,
+      senderId: gifter.id,
+      reference: `ALW-OVR-${Date.now().toString().slice(-5)}`,
+      provider: 'INTERNAL',
+      status: 'COMPLETED',
+      note: `Approved extra allowance from ${gifter.displayName}`,
+      createdAt: now
+    });
+
+    this.addNotification({
+      id: `notif_alw_ok_${Date.now()}`,
+      userId: gift.recipientId,
+      title: '✅ Extra Allowance Approved!',
+      message: `${gifter.displayName} approved ${payout.toLocaleString()} CFA and sent it to your wallet.`,
+      type: 'allowance_due',
+      relatedId: gift.id,
+      read: false,
+      createdAt: now
+    });
+
+    return { success: true, message: `Approved and released ${payout.toLocaleString()} CFA to ${gift.recipientName}!` };
+  }
+
+  toggleAllowancePause(giftId: string, gifterId: string): { success: boolean; status?: string } {
+    const list = this.getAllowanceGifts();
+    const idx = list.findIndex(g => g.id === giftId && g.gifterId === gifterId);
+    if (idx < 0) return { success: false };
+    const gift = list[idx];
+    if (gift.status === 'completed' || gift.status === 'reclaimed') return { success: false };
+    gift.status = gift.status === 'paused' ? 'active' : 'paused';
+    gift.updatedAt = new Date().toISOString();
+    list[idx] = gift;
+    this.setAllowanceGifts(list);
+    return { success: true, status: gift.status };
+  }
+
+  reclaimAllowanceRemaining(giftId: string, gifter: UserProfile): { success: boolean; message: string } {
+    const list = this.getAllowanceGifts();
+    const idx = list.findIndex(g => g.id === giftId && g.gifterId === gifter.id);
+    if (idx < 0) return { success: false, message: 'Allowance not found.' };
+    const gift = list[idx];
+    const remaining = Math.max(0, gift.totalCfa - gift.withdrawnCfa - gift.reclaimedCfa);
+    if (remaining <= 0) return { success: false, message: 'No remaining funds left to reclaim.' };
+
+    const now = new Date().toISOString();
+    gift.reclaimedCfa += remaining;
+    gift.status = 'reclaimed';
+    gift.updatedAt = now;
+    list[idx] = gift;
+    this.setAllowanceGifts(list);
+
+    this.addTransaction({
+      id: `tx_alw_rec_${Date.now()}`,
+      walletId: gifter.walletId,
+      userId: gifter.id,
+      transactionType: 'REFUND',
+      sparks: Math.round(remaining / 500),
+      cfaAmount: remaining,
+      reference: `ALW-REC-${Date.now().toString().slice(-5)}`,
+      provider: 'INTERNAL',
+      status: 'COMPLETED',
+      note: `Reclaimed remaining ${remaining.toLocaleString()} CFA from ${gift.recipientName}'s allowance`,
+      createdAt: now
+    });
+
+    this.addNotification({
+      id: `notif_alw_rec_${Date.now()}`,
+      userId: gift.recipientId,
+      title: 'Allowance Reclaimed',
+      message: `${gifter.displayName} reclaimed the remaining ${remaining.toLocaleString()} CFA from your scheduled allowance.`,
+      type: 'allowance_due',
+      relatedId: gift.id,
+      read: false,
+      createdAt: now
+    });
+
+    return { success: true, message: `Returned ${remaining.toLocaleString()} CFA back to your main wallet!` };
+  }
+
+  toggleAllowanceNotificationMute(giftId: string, recipientId: string): boolean {
+    const list = this.getAllowanceGifts();
+    const idx = list.findIndex(g => g.id === giftId && g.recipientId === recipientId);
+    if (idx < 0) return false;
+    const next = !list[idx].notificationsMutedByRecipient;
+    list[idx].notificationsMutedByRecipient = next;
+    list[idx].updatedAt = new Date().toISOString();
+    this.setAllowanceGifts(list);
+    return next;
+  }
+
+  // ======================== 6. KYC VERIFICATION ========================
+  getKYCSubmissions(): KYCSubmission[] {
+    return this.getItem<KYCSubmission[]>(STORAGE_KEYS.KYC_SUBMISSIONS, [
+      {
+        id: 'kyc_seed_pending',
+        userId: 'usr_kevin_buea',
+        userName: 'Kevin Moki',
+        documentType: 'national_id',
+        frontPhotoUrl: 'https://images.unsplash.com/photo-1554224155-6726b3ff858f?w=500&auto=format&fit=crop&q=80',
+        backPhotoUrl: 'https://images.unsplash.com/photo-1554224154-26032ffc0d07?w=500&auto=format&fit=crop&q=80',
+        selfieWithDocUrl: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=500&auto=format&fit=crop&q=80',
+        status: 'pending',
+        submittedAt: new Date(Date.now() - 4 * 3600 * 1000).toISOString()
+      }
+    ]);
+  }
+
+  submitKYC(sub: KYCSubmission): void {
+    const all = this.getKYCSubmissions().filter(k => k.userId !== sub.userId || k.status !== 'pending');
+    all.unshift(sub);
+    this.setItem(STORAGE_KEYS.KYC_SUBMISSIONS, all);
+
+    const users = this.getUsers().map(u => u.id === sub.userId ? { ...u, kycStatus: 'pending' as const } : u);
+    this.setItem(STORAGE_KEYS.USERS, users);
+    const curr = this.getCurrentUser();
+    if (curr.id === sub.userId) this.setCurrentUser({ ...curr, kycStatus: 'pending' });
+
+    this.notifyAdminsAndApprovers('🪪 New KYC ID Submission', `${sub.userName} uploaded 3 ID verification photos for review.`, sub.id);
+  }
+
+  reviewKYC(subId: string, approved: boolean, reviewerName: string, reason?: string): void {
+    const list = this.getKYCSubmissions();
+    const idx = list.findIndex(k => k.id === subId);
+    if (idx < 0) return;
+    const sub = list[idx];
+    const now = new Date().toISOString();
+    sub.status = approved ? 'approved' : 'rejected';
+    sub.reviewedAt = now;
+    sub.reviewedBy = reviewerName;
+    if (!approved && reason) sub.rejectionReason = reason;
+    list[idx] = sub;
+    this.setItem(STORAGE_KEYS.KYC_SUBMISSIONS, list);
+
+    const users = this.getUsers().map(u => {
+      if (u.id !== sub.userId) return u;
+      return {
+        ...u,
+        isVerified: approved ? true : u.isVerified,
+        kycStatus: approved ? ('approved' as const) : ('rejected' as const),
+        kycBadgeTier: approved ? (u.isPremium ? ('gold' as const) : ('blue' as const)) : u.kycBadgeTier
+      };
+    });
+    this.setItem(STORAGE_KEYS.USERS, users);
+
+    const curr = this.getCurrentUser();
+    if (curr.id === sub.userId) {
+      this.setCurrentUser({
+        ...curr,
+        isVerified: approved ? true : curr.isVerified,
+        kycStatus: approved ? 'approved' : 'rejected',
+        kycBadgeTier: approved ? (curr.isPremium ? 'gold' : 'blue') : curr.kycBadgeTier
+      });
+    }
+
+    this.addAuditLog({
+      id: `log_kyc_${Date.now()}`,
+      adminId: 'admin',
+      adminName: reviewerName,
+      action: approved ? 'APPROVE_KYC' : 'REJECT_KYC',
+      targetType: 'kyc',
+      targetId: subId,
+      reason: approved ? `Approved KYC for ${sub.userName}` : `Rejected KYC: ${reason || 'Blurry document'}`,
+      createdAt: now
+    });
+
+    this.addNotification({
+      id: `notif_kyc_${Date.now()}`,
+      userId: sub.userId,
+      title: approved ? '✅ ID Verification Approved!' : '❌ ID Verification Rejected',
+      message: approved
+        ? 'Your Verified Badge is active! You can now create Social Pages and withdraw over 15,000 CFA/day.'
+        : `Your KYC photos were rejected (${reason || 'Unclear photo'}). Please re-upload.`,
+      type: 'kyc_status',
+      relatedId: sub.id,
+      read: false,
+      createdAt: now
+    });
+  }
+
+  // ======================== 7. LIFESTYLE, MOMENTS & SOCIAL PAGES ========================
+  getFollowedUserIds(userId: string): string[] {
+    const map = this.getItem<Record<string, string[]>>(STORAGE_KEYS.USER_FOLLOWS, {
+      usr_me_brandon: ['usr_sarah_bamenda', 'usr_chloe_yaounde']
+    });
+    return map[userId] || [];
+  }
+
+  toggleFollowUser(followerId: string, targetUserId: string): boolean {
+    const map = this.getItem<Record<string, string[]>>(STORAGE_KEYS.USER_FOLLOWS, {
+      usr_me_brandon: ['usr_sarah_bamenda', 'usr_chloe_yaounde']
+    });
+    const list = map[followerId] || [];
+    const exists = list.includes(targetUserId);
+    map[followerId] = exists ? list.filter(id => id !== targetUserId) : [...list, targetUserId];
+    this.setItem(STORAGE_KEYS.USER_FOLLOWS, map);
+    return !exists;
+  }
+
+  getLifestylePosts(): LifestylePost[] {
+    return this.getItem<LifestylePost[]>(STORAGE_KEYS.LIFESTYLE_POSTS, [
+      {
+        id: 'life_1',
+        authorId: 'usr_sarah_bamenda',
+        authorName: 'Sarah',
+        authorUsername: 'sarah',
+        authorPhoto: 'https://images.unsplash.com/photo-1531746020798-e6953c6e8e04?w=400&auto=format&fit=crop&q=80',
+        caption: 'Evening rehearsal in Up Station before Friday acoustic night.',
+        mediaUrl: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=800&auto=format&fit=crop&q=80',
+        signedToken: 'sig_99182_exp_24h',
+        town: 'Bamenda',
+        likedBy: ['usr_me_brandon'],
+        comments: [
+          {
+            id: 'lcmt_seed_1',
+            postId: 'life_1',
+            authorId: 'usr_chloe_yaounde',
+            authorName: 'Chloe',
+            authorUsername: 'chloe',
+            authorPhoto: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&auto=format&fit=crop&q=80',
+            text: 'Cannot wait for Friday night! Your acoustic set is always magic.',
+            createdAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString()
+          }
+        ],
+        shareCount: 1,
+        createdAt: new Date(Date.now() - 5 * 3600 * 1000).toISOString()
+      }
+    ]);
+  }
+
+  setLifestylePosts(posts: LifestylePost[]): void {
+    this.setItem(STORAGE_KEYS.LIFESTYLE_POSTS, posts);
+  }
+
+  addLifestyleComment(postId: string, comment: LifestylePostComment): LifestylePost[] {
+    const posts = this.getLifestylePosts().map((p) =>
+      p.id === postId
+        ? { ...p, comments: [...(p.comments || []), comment] }
+        : p
+    );
+    this.setLifestylePosts(posts);
+    return posts;
+  }
+
+  deleteLifestyleComment(postId: string, commentId: string, requesterId: string): LifestylePost[] {
+    const posts = this.getLifestylePosts().map((p) => {
+      if (p.id !== postId) return p;
+      return {
+        ...p,
+        comments: (p.comments || []).filter(
+          (c) => !(c.id === commentId && c.authorId === requesterId)
+        )
+      };
+    });
+    this.setLifestylePosts(posts);
+    return posts;
+  }
+
+  addLifestyleCommentReply(
+    postId: string,
+    commentId: string,
+    reply: LifestyleCommentReply
+  ): LifestylePost[] {
+    const posts = this.getLifestylePosts().map((p) => {
+      if (p.id !== postId) return p;
+      return {
+        ...p,
+        comments: (p.comments || []).map((c) =>
+          c.id === commentId
+            ? { ...c, replies: [...(c.replies || []), reply] }
+            : c
+        )
+      };
+    });
+    this.setLifestylePosts(posts);
+    return posts;
+  }
+
+  deleteLifestyleCommentReply(
+    postId: string,
+    commentId: string,
+    replyId: string,
+    requesterId: string
+  ): LifestylePost[] {
+    const posts = this.getLifestylePosts().map((p) => {
+      if (p.id !== postId) return p;
+      return {
+        ...p,
+        comments: (p.comments || []).map((c) => {
+          if (c.id !== commentId) return c;
+          return {
+            ...c,
+            replies: (c.replies || []).filter(
+              (r) => !(r.id === replyId && r.authorId === requesterId)
+            )
+          };
+        })
+      };
+    });
+    this.setLifestylePosts(posts);
+    return posts;
+  }
+
+  incrementLifestyleShareCount(postId: string): LifestylePost[] {
+    const posts = this.getLifestylePosts().map((p) =>
+      p.id === postId ? { ...p, shareCount: (p.shareCount || 0) + 1 } : p
+    );
+    this.setLifestylePosts(posts);
+    return posts;
+  }
+
+  getLifestylePublicVisibilityPref(userId: string): boolean {
+    const prefs = this.getItem<Record<string, boolean>>(STORAGE_KEYS.LIFESTYLE_VISIBILITY_PREFS, {});
+    return Boolean(prefs[userId]);
+  }
+
+  setLifestylePublicVisibilityPref(userId: string, isPublic: boolean): void {
+    const prefs = this.getItem<Record<string, boolean>>(STORAGE_KEYS.LIFESTYLE_VISIBILITY_PREFS, {});
+    prefs[userId] = isPublic;
+    this.setItem(STORAGE_KEYS.LIFESTYLE_VISIBILITY_PREFS, prefs);
+  }
+
+  getMoments(): MomentStory[] {
+    const now = Date.now();
+    const list = this.getItem<MomentStory[]>(STORAGE_KEYS.MOMENTS, [
+      {
+        id: 'mom_1',
+        userId: 'usr_chloe_yaounde',
+        userName: 'Chloe',
+        userPhoto: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&auto=format&fit=crop&q=80',
+        mediaUrl: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=700&auto=format&fit=crop&q=80',
+        caption: 'Morning espresso in Bastos ☕',
+        viewedBy: [],
+        createdAt: new Date(now - 2 * 3600 * 1000).toISOString(),
+        expiresAt: new Date(now + 22 * 3600 * 1000).toISOString()
+      }
+    ]);
+    return list.filter(m => new Date(m.expiresAt).getTime() > now);
+  }
+
+  setMoments(moments: MomentStory[]): void {
+    this.setItem(STORAGE_KEYS.MOMENTS, moments);
+  }
+
+  getSocialPages(): SocialPage[] {
+    return this.getItem<SocialPage[]>(STORAGE_KEYS.SOCIAL_PAGES, [
+      {
+        id: 'page_spice',
+        ownerId: 'usr_junior_douala',
+        ownerName: 'Junior',
+        hideOwnerIdentity: true,
+        name: 'Spice Lounge Bonapriso',
+        handle: 'spicelounge_dla',
+        category: 'Restaurant & Nightlife',
+        bio: 'Curated Afro-fusion dining, weekend live music & private social tables in Douala.',
+        town: 'Douala',
+        avatarUrl: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=400&auto=format&fit=crop&q=80',
+        coverUrl: 'https://images.unsplash.com/photo-1514933651103-005eec06c04b?w=900&auto=format&fit=crop&q=80',
+        isVerified: true,
+        followerIds: ['usr_me_brandon', 'usr_sarah_bamenda'],
+        createdAt: new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString()
+      }
+    ]);
+  }
+
+  setSocialPages(pages: SocialPage[]): void {
+    this.setItem(STORAGE_KEYS.SOCIAL_PAGES, pages);
+  }
+
+  setSocialPageStatus(
+    pageId: string,
+    status: 'active' | 'suspended' | 'banned',
+    adminUser: UserProfile,
+    reason?: string
+  ): void {
+    const pages = this.getSocialPages();
+    const target = pages.find((p) => p.id === pageId);
+    const now = new Date().toISOString();
+    const updated = pages.map((p) =>
+      p.id === pageId
+        ? {
+            ...p,
+            status,
+            suspensionReason: status === 'active' ? undefined : reason || p.suspensionReason,
+            suspendedAt: status === 'active' ? undefined : p.suspendedAt || now
+          }
+        : p
+    );
+    this.setSocialPages(updated);
+    this.addAuditLog({
+      id: `log_pg_stat_${Date.now()}`,
+      adminId: adminUser.id,
+      adminName: adminUser.displayName,
+      action: `SET_PAGE_${status.toUpperCase()}`,
+      targetType: 'social_page',
+      targetId: pageId,
+      reason: reason || `Social page status set to ${status}`,
+      createdAt: now
+    });
+    if (target) {
+      this.addNotification({
+        id: `notif_pg_stat_${Date.now()}`,
+        userId: target.ownerId,
+        title: status === 'active' ? '✅ Social Page Reinstated' : `⚠️ Social Page ${status.toUpperCase()}`,
+        message:
+          status === 'active'
+            ? `Your Social Page "${target.name}" has been reinstated by Admin.`
+            : `Your Social Page "${target.name}" status was updated to ${status}: ${reason || 'Admin action'}.`,
+        type: 'admin_alert',
+        relatedId: pageId,
+        read: false,
+        createdAt: now
+      });
+    }
+  }
+
+  getPageChatThreads(): PageChatThread[] {
+    return this.getItem<PageChatThread[]>(STORAGE_KEYS.PAGE_CHATS, []);
+  }
+
+  setPageChatThreads(threads: PageChatThread[]): void {
+    this.setItem(STORAGE_KEYS.PAGE_CHATS, threads);
+  }
+
+  getPageChatMessages(threadId: string): PageChatMessage[] {
+    return this.getItem<PageChatMessage[]>(STORAGE_KEYS.PAGE_CHAT_MESSAGES, []).filter(m => m.threadId === threadId);
+  }
+
+  addPageChatMessage(msg: PageChatMessage): void {
+    const all = this.getItem<PageChatMessage[]>(STORAGE_KEYS.PAGE_CHAT_MESSAGES, []);
+    all.push(msg);
+    this.setItem(STORAGE_KEYS.PAGE_CHAT_MESSAGES, all);
+  }
+
+  deletePageChatMessage(messageId: string, senderId: string): boolean {
+    const all = this.getItem<PageChatMessage[]>(STORAGE_KEYS.PAGE_CHAT_MESSAGES, []);
+    const target = all.find(m => m.id === messageId);
+    if (!target || target.senderId !== senderId) return false;
+    const remaining = all.filter(m => m.id !== messageId);
+    this.setItem(STORAGE_KEYS.PAGE_CHAT_MESSAGES, remaining);
+    const threadMsgs = remaining.filter(m => m.threadId === target.threadId);
+    const latest = threadMsgs[threadMsgs.length - 1];
+    const threads = this.getPageChatThreads().map(t =>
+      t.id === target.threadId
+        ? {
+            ...t,
+            lastMessageText: latest ? latest.text : 'Message deleted',
+            lastMessageAt: latest ? latest.createdAt : t.lastMessageAt
+          }
+        : t
+    );
+    this.setPageChatThreads(threads);
+    return true;
+  }
+
+  // ======================== 8. JOBS & WORKER SERVICES ========================
+  getJobs(): JobListing[] {
+    return this.getItem<JobListing[]>(STORAGE_KEYS.JOBS, [
+      {
+        id: 'job_1',
+        ownerId: 'usr_junior_douala',
+        ownerName: 'Junior',
+        ownerPhoto: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=400&auto=format&fit=crop&q=80',
+        title: 'UI/UX Mobile Designer (Contract)',
+        description: 'Looking for an experienced Figma designer in Douala or remote to redesign our merchant portal.',
+        salaryBudgetText: '150,000 - 250,000 CFA',
+        town: 'Douala',
+        category: 'Tech & Design',
+        status: 'active',
+        favoritedBy: [],
+        applicantIds: [],
+        createdAt: new Date(Date.now() - 20 * 3600 * 1000).toISOString()
+      }
+    ]);
+  }
+
+  setJobs(jobs: JobListing[]): void {
+    this.setItem(STORAGE_KEYS.JOBS, jobs);
+  }
+
+  getWorkerServices(): WorkerServiceProfile[] {
+    return this.getItem<WorkerServiceProfile[]>(STORAGE_KEYS.WORKER_SERVICES, [
+      {
+        id: 'svc_1',
+        workerId: 'usr_chloe_yaounde',
+        workerName: 'Chloe',
+        workerPhoto: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&auto=format&fit=crop&q=80',
+        jobTitle: 'Event & Portrait Photographer',
+        description: 'High-resolution portraits, weddings, and lifestyle shoots across Yaoundé with same-week editing.',
+        skills: ['Portrait Photography', 'Lightroom', 'Event Coverage'],
+        pricingMode: 'fixed',
+        priceSparks: 40,
+        town: 'Yaoundé',
+        portfolioPhotos: [
+          'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=600&auto=format&fit=crop&q=80',
+          'https://images.unsplash.com/photo-1520854221256-17451cc331bf?w=600&auto=format&fit=crop&q=80'
+        ],
+        portfolioVideos: [],
+        status: 'active',
+        favoritedBy: [],
+        createdAt: new Date(Date.now() - 12 * 3600 * 1000).toISOString()
+      }
+    ]);
+  }
+
+  setWorkerServices(services: WorkerServiceProfile[]): void {
+    this.setItem(STORAGE_KEYS.WORKER_SERVICES, services);
+  }
+
+  updateListingStatusWithAlerts(type: 'job' | 'service', listingId: string, status: 'active' | 'inactive' | 'taken'): void {
+    if (type === 'job') {
+      const jobs = this.getJobs();
+      const target = jobs.find(j => j.id === listingId);
+      if (!target) return;
+      target.status = status;
+      this.setJobs(jobs);
+      if (status !== 'active') {
+        target.favoritedBy.forEach(uid => {
+          this.addNotification({
+            id: `notif_fav_job_${Date.now()}_${uid}`,
+            userId: uid,
+            title: '📌 Saved Job Updated',
+            message: `"${target.title}" was marked ${status} by the owner.`,
+            type: 'saved_listing_alert',
+            relatedId: target.id,
+            read: false,
+            createdAt: new Date().toISOString()
+          });
+        });
+      }
+    } else {
+      const services = this.getWorkerServices();
+      const target = services.find(s => s.id === listingId);
+      if (!target) return;
+      target.status = status;
+      this.setWorkerServices(services);
+      if (status !== 'active') {
+        target.favoritedBy.forEach(uid => {
+          this.addNotification({
+            id: `notif_fav_svc_${Date.now()}_${uid}`,
+            userId: uid,
+            title: '📌 Saved Service Updated',
+            message: `"${target.jobTitle}" was marked ${status}.`,
+            type: 'saved_listing_alert',
+            relatedId: target.id,
+            read: false,
+            createdAt: new Date().toISOString()
+          });
+        });
+      }
+    }
+  }
+
+  getJobInquiryThreads(): JobInquiryThread[] {
+    return this.getItem<JobInquiryThread[]>(STORAGE_KEYS.JOB_INQUIRIES, []);
+  }
+
+  setJobInquiryThreads(threads: JobInquiryThread[]): void {
+    this.setItem(STORAGE_KEYS.JOB_INQUIRIES, threads);
+  }
+
+  getJobInquiryMessages(threadId: string): JobInquiryMessage[] {
+    return this.getItem<JobInquiryMessage[]>(STORAGE_KEYS.JOB_INQUIRY_MESSAGES, []).filter(m => m.threadId === threadId);
+  }
+
+  addJobInquiryMessage(msg: JobInquiryMessage): void {
+    const all = this.getItem<JobInquiryMessage[]>(STORAGE_KEYS.JOB_INQUIRY_MESSAGES, []);
+    all.push(msg);
+    this.setItem(STORAGE_KEYS.JOB_INQUIRY_MESSAGES, all);
+  }
+
+  deleteJobInquiryMessage(messageId: string, senderId: string): boolean {
+    const all = this.getItem<JobInquiryMessage[]>(STORAGE_KEYS.JOB_INQUIRY_MESSAGES, []);
+    const target = all.find(m => m.id === messageId);
+    if (!target || target.senderId !== senderId) return false;
+    const remaining = all.filter(m => m.id !== messageId);
+    this.setItem(STORAGE_KEYS.JOB_INQUIRY_MESSAGES, remaining);
+    const threadMsgs = remaining.filter(m => m.threadId === target.threadId);
+    const latest = threadMsgs[threadMsgs.length - 1];
+    const threads = this.getJobInquiryThreads().map(t =>
+      t.id === target.threadId
+        ? {
+            ...t,
+            lastMessageText: latest
+              ? latest.text ||
+                (latest.isVoiceNote
+                  ? '🎙️ Voice note'
+                  : latest.imageUrl
+                  ? '📷 Photo'
+                  : '📎 Private Attachment')
+              : 'Message deleted',
+            lastMessageAt: latest ? latest.createdAt : t.lastMessageAt
+          }
+        : t
+    );
+    this.setJobInquiryThreads(threads);
+    return true;
+  }
+
+  // ======================== 8B. SERVICE REVIEWS & PAGE JOB ALERTS ========================
+  getServiceReviews(serviceId?: string): ServiceReview[] {
+    const all = this.getItem<ServiceReview[]>(STORAGE_KEYS.SERVICE_REVIEWS, [
+      {
+        id: 'srev_seed_1',
+        serviceId: 'svc_1',
+        reviewerId: 'usr_sarah_bamenda',
+        reviewerName: 'Sarah',
+        reviewerPhoto: 'https://images.unsplash.com/photo-1531746020798-e6953c6e8e04?w=400&auto=format&fit=crop&q=80',
+        rating: 5,
+        comment: 'Super fast delivery and crisp studio portrait edits! Highly recommended in Yaoundé.',
+        createdAt: new Date(Date.now() - 48 * 3600 * 1000).toISOString()
+      }
+    ]);
+    return serviceId ? all.filter(r => r.serviceId === serviceId) : all;
+  }
+
+  addServiceReview(review: ServiceReview): void {
+    const all = this.getServiceReviews();
+    const filtered = all.filter(r => !(r.serviceId === review.serviceId && r.reviewerId === review.reviewerId));
+    filtered.unshift(review);
+    this.setItem(STORAGE_KEYS.SERVICE_REVIEWS, filtered);
+  }
+
+  getServiceRatingSummary(serviceId: string): { average: number; count: number } {
+    const list = this.getServiceReviews(serviceId);
+    if (list.length === 0) return { average: 0, count: 0 };
+    const total = list.reduce((sum, r) => sum + r.rating, 0);
+    return { average: Number((total / list.length).toFixed(1)), count: list.length };
+  }
+
+  getJobNotificationSubscriptions(userId?: string): JobNotificationSubscription[] {
+    const all = this.getItem<JobNotificationSubscription[]>(STORAGE_KEYS.JOB_ALERT_SUBS, []);
+    return userId ? all.filter(s => s.userId === userId) : all;
+  }
+
+  subscribeToPageJobAlerts(
+    user: UserProfile,
+    page: SocialPage,
+    expertise: string,
+    feeCfa: number
+  ): { success: boolean; message: string; subscription?: JobNotificationSubscription } {
+    const cleanFee = Math.max(0, Math.round(feeCfa));
+    const existing = this.getJobNotificationSubscriptions(user.id).find(s => s.pageId === page.id && s.active);
+    if (existing) {
+      return { success: false, message: `You are already subscribed to job alerts from ${page.name}.` };
+    }
+    if (cleanFee > 0 && this.calculateAvailableBalanceCfa(user.id) < cleanFee) {
+      return { success: false, message: `Insufficient balance (${cleanFee.toLocaleString()} CFA required).` };
+    }
+
+    const now = new Date().toISOString();
+    const sub: JobNotificationSubscription = {
+      id: `job_sub_${Date.now()}`,
+      pageId: page.id,
+      pageName: page.name,
+      userId: user.id,
+      expertise: expertise.trim() || 'All Expertise',
+      feePaidCfa: cleanFee,
+      active: true,
+      createdAt: now
+    };
+
+    const all = this.getJobNotificationSubscriptions();
+    all.unshift(sub);
+    this.setItem(STORAGE_KEYS.JOB_ALERT_SUBS, all);
+
+    if (cleanFee > 0) {
+      this.addTransaction({
+        id: `tx_jsub_out_${Date.now()}`,
+        walletId: user.walletId,
+        userId: user.id,
+        transactionType: 'PAYMENT',
+        sparks: Math.round(cleanFee / 500),
+        cfaAmount: cleanFee,
+        receiverId: page.ownerId,
+        reference: `JALERT-${Date.now().toString().slice(-5)}`,
+        provider: 'INTERNAL',
+        status: 'COMPLETED',
+        note: `Job alert subscription: ${page.name} (${sub.expertise})`,
+        createdAt: now
+      });
+      const owner = this.getUsers().find(u => u.id === page.ownerId);
+      if (owner) {
+        this.addTransaction({
+          id: `tx_jsub_in_${Date.now()}`,
+          walletId: owner.walletId,
+          userId: owner.id,
+          transactionType: 'DEPOSIT',
+          sparks: Math.round(cleanFee / 500),
+          cfaAmount: cleanFee,
+          senderId: user.id,
+          reference: `JALERT-IN-${Date.now().toString().slice(-5)}`,
+          provider: 'INTERNAL',
+          status: 'COMPLETED',
+          note: `Paid job alert subscriber: ${user.displayName} (${sub.expertise})`,
+          createdAt: now
+        });
+      }
+    }
+
+    return { success: true, message: `Subscribed to job alerts from ${page.name} for "${sub.expertise}"!`, subscription: sub };
+  }
+
+  triggerPageJobAlerts(job: JobListing): void {
+    if (!job.pageId) return;
+    const subs = this.getJobNotificationSubscriptions().filter(s => s.pageId === job.pageId && s.active);
+    const jobText = `${job.title} ${job.category} ${job.description}`.toLowerCase();
+    subs.forEach(s => {
+      if (s.userId === job.ownerId) return;
+      const exp = (s.expertise || '').toLowerCase().trim();
+      const matches = !exp || exp === 'all' || exp === 'all expertise' || jobText.includes(exp);
+      if (matches) {
+        this.addNotification({
+          id: `notif_pjob_${Date.now()}_${s.userId}`,
+          userId: s.userId,
+          title: `💼 New Job Alert from ${job.pageName || 'Page'}`,
+          message: `"${job.title}" (${job.town}) matches your "${s.expertise}" alert.`,
+          type: 'job_alert',
+          relatedId: job.id,
+          read: false,
+          createdAt: new Date().toISOString()
+        });
+      }
+    });
+  }
+
+  // ======================== 9. TRAVEL RIDE-SHARING ========================
+  getTravelReviews(driverId?: string, rideId?: string): TravelReview[] {
+    const all = this.getItem<TravelReview[]>(STORAGE_KEYS.TRAVEL_REVIEWS, [
+      {
+        id: 'trev_seed_1',
+        rideId: 'ride_seed_junior_done_1',
+        driverId: 'usr_junior_douala',
+        reviewerId: 'usr_chloe_yaounde',
+        reviewerName: 'Chloe Bella',
+        reviewerPhoto: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&auto=format&fit=crop&q=80',
+        rating: 5,
+        comment: 'Smooth safe ride from Douala to Yaoundé, AC worked the whole way and arrived on time.',
+        createdAt: '2026-11-22T12:00:00Z'
+      }
+    ]);
+    return all.filter(r => {
+      if (driverId && r.driverId !== driverId) return false;
+      if (rideId && r.rideId !== rideId) return false;
+      return true;
+    });
+  }
+
+  addTravelReview(review: TravelReview): void {
+    const all = this.getTravelReviews();
+    const filtered = all.filter(r => !(r.rideId === review.rideId && r.reviewerId === review.reviewerId));
+    filtered.unshift(review);
+    this.setItem(STORAGE_KEYS.TRAVEL_REVIEWS, filtered);
+  }
+
+  getDriverRatingSummary(driverId: string): { average: number; count: number } {
+    const list = this.getTravelReviews(driverId);
+    if (list.length === 0) return { average: 0, count: 0 };
+    const total = list.reduce((sum, r) => sum + r.rating, 0);
+    return { average: Number((total / list.length).toFixed(1)), count: list.length };
+  }
+
+  getPassengerRatings(passengerId?: string, rideId?: string): PassengerRating[] {
+    const all = this.getItem<PassengerRating[]>(STORAGE_KEYS.PASSENGER_RATINGS, [
+      {
+        id: 'prat_seed_1',
+        rideId: 'ride_seed_junior_done_1',
+        driverId: 'usr_junior_douala',
+        driverName: 'Junior Ebongue',
+        driverPhoto: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=800&auto=format&fit=crop&q=80',
+        passengerId: 'usr_chloe_yaounde',
+        passengerName: 'Chloe Bella',
+        rating: 5,
+        comment: 'Punctual at pickup and respectful throughout the journey!',
+        createdAt: '2026-11-22T12:15:00Z'
+      }
+    ]);
+    return all.filter((r) => {
+      if (passengerId && r.passengerId !== passengerId) return false;
+      if (rideId && r.rideId !== rideId) return false;
+      return true;
+    });
+  }
+
+  addPassengerRating(rating: PassengerRating): void {
+    const all = this.getPassengerRatings();
+    const filtered = all.filter(
+      (r) => !(r.rideId === rating.rideId && r.driverId === rating.driverId && r.passengerId === rating.passengerId)
+    );
+    filtered.unshift(rating);
+    this.setItem(STORAGE_KEYS.PASSENGER_RATINGS, filtered);
+
+    this.addNotification({
+      id: `notif_prat_${Date.now()}`,
+      userId: rating.passengerId,
+      title: `⭐ Driver Rated You ${rating.rating}/5`,
+      message: `${rating.driverName} rated your recent trip: "${rating.comment}"`,
+      type: 'travel_update',
+      relatedId: rating.rideId,
+      read: false,
+      createdAt: rating.createdAt
+    });
+  }
+
+  getPassengerRatingSummary(passengerId: string): { average: number; count: number } {
+    const list = this.getPassengerRatings(passengerId);
+    if (list.length === 0) return { average: 0, count: 0 };
+    const total = list.reduce((sum, r) => sum + r.rating, 0);
+    return { average: Number((total / list.length).toFixed(1)), count: list.length };
+  }
+
+  getPassengerCompletedRideCount(passengerId: string): number {
+    return this.getRideBookings().filter((b) => {
+      if (b.passengerId !== passengerId || b.status === 'refunded' || b.status === 'cancelled' as any) return false;
+      if (b.status === 'completed') return true;
+      const escrowCfa = b.escrowCfa ?? b.escrowSparks * 500;
+      const paidCfa = b.paidCfa ?? (b.paidSparks !== undefined ? b.paidSparks * 500 : 0);
+      return escrowCfa > 0 && paidCfa >= escrowCfa;
+    }).length;
+  }
+
+  getTravelRouteAlerts(userId?: string): TravelRouteAlertSubscription[] {
+    const all = this.getItem<TravelRouteAlertSubscription[]>(STORAGE_KEYS.TRAVEL_ROUTE_ALERTS, []);
+    return userId ? all.filter(a => a.userId === userId) : all;
+  }
+
+  subscribeTravelRouteAlert(
+    user: UserProfile,
+    fromTown: string,
+    toTown: string,
+    dates: string[]
+  ): { success: boolean; message: string; alert?: TravelRouteAlertSubscription } {
+    const feeCfa = 500;
+    if (this.calculateAvailableBalanceCfa(user.id) < feeCfa) {
+      return { success: false, message: 'You need 500 CFA available in your wallet to activate route notifications.' };
+    }
+    const cleanDates = Array.from(new Set(dates.map(d => d.trim()).filter(Boolean)));
+    const now = new Date().toISOString();
+    const alertObj: TravelRouteAlertSubscription = {
+      id: `talert_${Date.now()}`,
+      userId: user.id,
+      fromTown,
+      toTown,
+      dates: cleanDates,
+      feePaidCfa: feeCfa,
+      active: true,
+      createdAt: now
+    };
+    const all = this.getTravelRouteAlerts();
+    all.unshift(alertObj);
+    this.setItem(STORAGE_KEYS.TRAVEL_ROUTE_ALERTS, all);
+
+    this.addTransaction({
+      id: `tx_talert_${Date.now()}`,
+      walletId: user.walletId,
+      userId: user.id,
+      transactionType: 'PAYMENT',
+      sparks: 1,
+      cfaAmount: feeCfa,
+      reference: `RALERT-${Date.now().toString().slice(-5)}`,
+      provider: 'INTERNAL',
+      status: 'COMPLETED',
+      note: `Paid route alert: ${fromTown} → ${toTown}`,
+      createdAt: now
+    });
+
+    this.addNotification({
+      id: `notif_talert_set_${Date.now()}`,
+      userId: user.id,
+      title: '🚗 Route Alert Activated',
+      message: `We will notify you immediately when a ride is posted for ${fromTown} → ${toTown}${cleanDates.length > 0 ? ` on ${cleanDates.join(', ')}` : ''}.`,
+      type: 'travel_route_alert',
+      relatedId: alertObj.id,
+      read: false,
+      createdAt: now
+    });
+
+    return { success: true, message: 'Route availability alert activated for 500 CFA!', alert: alertObj };
+  }
+
+  triggerMatchingTravelAlerts(ride: TravelRide): void {
+    const alerts = this.getTravelRouteAlerts().filter(a => a.active);
+    alerts.forEach(a => {
+      if (a.userId === ride.driverId) return;
+      const routeMatch = a.fromTown === ride.fromTown && a.toTown === ride.toTown;
+      const dateMatch = a.dates.length === 0 || a.dates.includes(ride.departureDate);
+      if (routeMatch && dateMatch) {
+        this.addNotification({
+          id: `notif_rmatch_${Date.now()}_${a.userId}`,
+          userId: a.userId,
+          title: `🚗 Ride Match: ${ride.fromTown} → ${ride.toTown}`,
+          message: `${ride.driverName} just posted ${ride.availableSeats} seat(s) on ${ride.departureDate} at ${ride.departureTime}.`,
+          type: 'travel_route_alert',
+          relatedId: ride.id,
+          read: false,
+          createdAt: new Date().toISOString()
+        });
+      }
+    });
+  }
+
+  getTravelRides(): TravelRide[] {
+    return this.getItem<TravelRide[]>(STORAGE_KEYS.TRAVEL_RIDES, [
+      {
+        id: 'ride_seed_1',
+        driverId: 'usr_me_brandon',
+        driverName: 'Gabsa Brandon',
+        driverPhoto: DEFAULT_USER.profilePicture,
+        driverVerified: true,
+        fromTown: 'Bamenda',
+        toTown: 'Douala',
+        departureDate: '2026-12-05',
+        departureTime: '07:30',
+        totalSeats: 4,
+        availableSeats: 3,
+        priceSparksPerSeat: 14,
+        luggageAllowance: 'Medium Suitcase',
+        plateNumber: 'NW 482 AA',
+        vehiclePhotos: ['https://images.unsplash.com/photo-1549317661-bd82d8be0c2a?w=600&auto=format&fit=crop&q=80'],
+        passengerInstructions: 'Meet at Commercial Avenue Total Station 15 minutes before departure.',
+        status: 'scheduled',
+        createdAt: new Date(Date.now() - 6 * 3600 * 1000).toISOString()
+      },
+      {
+        id: 'ride_seed_junior_open',
+        driverId: 'usr_junior_douala',
+        driverName: 'Junior Ebongue',
+        driverPhoto: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=800&auto=format&fit=crop&q=80',
+        driverVerified: true,
+        fromTown: 'Douala',
+        toTown: 'Yaoundé',
+        departureDate: '2026-12-03',
+        departureTime: '08:00',
+        totalSeats: 4,
+        availableSeats: 3,
+        priceSparksPerSeat: 10,
+        luggageAllowance: 'Medium Suitcase',
+        plateNumber: 'LT 914 CK',
+        vehiclePhotos: ['https://images.unsplash.com/photo-1503376780353-7e6692767b70?w=600&auto=format&fit=crop&q=80'],
+        passengerInstructions: 'AC SUV departing from Bonapriso Total Station.',
+        status: 'scheduled',
+        createdAt: new Date(Date.now() - 4 * 3600 * 1000).toISOString()
+      },
+      {
+        id: 'ride_seed_junior_done_1',
+        driverId: 'usr_junior_douala',
+        driverName: 'Junior Ebongue',
+        driverPhoto: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=800&auto=format&fit=crop&q=80',
+        driverVerified: true,
+        fromTown: 'Douala',
+        toTown: 'Yaoundé',
+        departureDate: '2026-11-22',
+        departureTime: '07:00',
+        totalSeats: 4,
+        availableSeats: 1,
+        priceSparksPerSeat: 10,
+        luggageAllowance: 'Medium Suitcase',
+        plateNumber: 'LT 914 CK',
+        vehiclePhotos: [],
+        status: 'completed',
+        startedAt: '2026-11-22T07:10:00Z',
+        completedAt: '2026-11-22T10:55:00Z',
+        createdAt: '2026-11-21T16:00:00Z'
+      },
+      {
+        id: 'ride_seed_junior_done_2',
+        driverId: 'usr_junior_douala',
+        driverName: 'Junior Ebongue',
+        driverPhoto: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=800&auto=format&fit=crop&q=80',
+        driverVerified: true,
+        fromTown: 'Yaoundé',
+        toTown: 'Buea',
+        departureDate: '2026-11-26',
+        departureTime: '09:00',
+        totalSeats: 3,
+        availableSeats: 0,
+        priceSparksPerSeat: 12,
+        luggageAllowance: 'Large Luggage',
+        plateNumber: 'LT 914 CK',
+        vehiclePhotos: [],
+        status: 'completed',
+        startedAt: '2026-11-26T09:05:00Z',
+        completedAt: '2026-11-26T13:30:00Z',
+        createdAt: '2026-11-25T14:20:00Z'
+      }
+    ]);
+  }
+
+  setTravelRides(rides: TravelRide[]): void {
+    this.setItem(STORAGE_KEYS.TRAVEL_RIDES, rides);
+  }
+
+  getRideBookings(): RideBooking[] {
+    return this.getItem<RideBooking[]>(STORAGE_KEYS.RIDE_BOOKINGS, [
+      {
+        id: 'bk_seed_done_1',
+        rideId: 'ride_seed_junior_done_1',
+        passengerId: 'usr_chloe_yaounde',
+        passengerName: 'Chloe Bella',
+        driverId: 'usr_junior_douala',
+        seatsBooked: 1,
+        escrowSparks: 10,
+        paidSparks: 10,
+        boardingCode: 'JNR8821A',
+        boardingVerified: true,
+        status: 'completed',
+        boardedAt: '2026-11-22T07:10:00Z',
+        completedAt: '2026-11-22T10:55:00Z',
+        createdAt: '2026-11-21T18:00:00Z'
+      },
+      {
+        id: 'bk_seed_done_2',
+        rideId: 'ride_seed_junior_done_2',
+        passengerId: 'usr_brenda_limbe',
+        passengerName: 'Brenda Eyong',
+        driverId: 'usr_junior_douala',
+        seatsBooked: 2,
+        escrowSparks: 24,
+        paidSparks: 24,
+        boardingCode: 'JNR4490B',
+        boardingVerified: true,
+        status: 'completed',
+        boardedAt: '2026-11-26T09:05:00Z',
+        completedAt: '2026-11-26T13:30:00Z',
+        createdAt: '2026-11-25T15:10:00Z'
+      }
+    ]);
+  }
+
+  setRideBookings(bookings: RideBooking[]): void {
+    this.setItem(STORAGE_KEYS.RIDE_BOOKINGS, bookings);
+  }
+
+  isRideCompleted(ride: TravelRide, allBookings?: RideBooking[]): boolean {
+    if (ride.status === 'cancelled') return false;
+    if (ride.status === 'completed') return true;
+    const bookings = (allBookings || this.getRideBookings()).filter(
+      b => b.rideId === ride.id && b.status !== 'refunded'
+    );
+    if (bookings.length === 0) return false;
+    return bookings.every(b => (b.paidSparks ?? (b.status === 'completed' ? b.escrowSparks : 0)) >= b.escrowSparks);
+  }
+
+  getDriverCompletedRideCount(driverId: string): number {
+    const rides = this.getTravelRides();
+    const bookings = this.getRideBookings();
+    return rides.filter(r => r.driverId === driverId && this.isRideCompleted(r, bookings)).length;
+  }
+
+  bookTravelRide(rideId: string, passenger: UserProfile, seats: number): { success: boolean; message: string; booking?: RideBooking } {
+    const rides = this.getTravelRides();
+    const rIdx = rides.findIndex(r => r.id === rideId);
+    if (rIdx < 0) return { success: false, message: 'Ride not found.' };
+    const ride = rides[rIdx];
+    if (ride.driverId === passenger.id) return { success: false, message: 'You cannot book your own ride.' };
+    if (ride.status === 'completed' || ride.status === 'cancelled') {
+      return { success: false, message: 'This ride is no longer open for booking.' };
+    }
+    if (ride.availableSeats < seats) return { success: false, message: `Only ${ride.availableSeats} seat(s) left.` };
+
+    const priceCfaPerSeat = ride.priceCfaPerSeat ?? ride.priceSparksPerSeat * 500;
+    const totalCfa = seats * priceCfaPerSeat;
+    const totalSparks = Math.round(totalCfa / 500);
+    if (this.calculateAvailableBalanceCfa(passenger.id) < totalCfa) {
+      return { success: false, message: `Insufficient available balance (${totalCfa.toLocaleString()} CFA needed).` };
+    }
+
+    const code = Math.random().toString(36).substring(2, 10).toUpperCase();
+    const now = new Date().toISOString();
+    const booking: RideBooking = {
+      id: `bk_${Date.now()}`,
+      rideId: ride.id,
+      passengerId: passenger.id,
+      passengerName: passenger.displayName,
+      driverId: ride.driverId,
+      seatsBooked: seats,
+      escrowSparks: totalSparks,
+      escrowCfa: totalCfa,
+      paidSparks: 0,
+      paidCfa: 0,
+      boardingCode: code,
+      boardingVerified: false,
+      status: 'escrow_held',
+      createdAt: now
+    };
+
+    ride.availableSeats -= seats;
+    rides[rIdx] = ride;
+    this.setTravelRides(rides);
+
+    const bookings = this.getRideBookings();
+    bookings.unshift(booking);
+    this.setRideBookings(bookings);
+
+    this.addTransaction({
+      id: `tx_ride_esc_${Date.now()}`,
+      walletId: passenger.walletId,
+      userId: passenger.id,
+      transactionType: 'RIDE_ESCROW',
+      sparks: totalSparks,
+      cfaAmount: totalCfa,
+      receiverId: ride.driverId,
+      reference: `RIDE-${code}`,
+      provider: 'INTERNAL',
+      status: 'COMPLETED',
+      note: `Ride seat escrow (${ride.fromTown} → ${ride.toTown})`,
+      createdAt: now
+    });
+
+    this.addNotification({
+      id: `notif_ride_bk_${Date.now()}`,
+      userId: ride.driverId,
+      title: '🚗 New Seat Reserved!',
+      message: `${passenger.displayName} booked ${seats} seat(s) for ${ride.fromTown} → ${ride.toTown}.`,
+      type: 'travel_update',
+      relatedId: ride.id,
+      read: false,
+      createdAt: now
+    });
+
+    return { success: true, message: `Seat booked! Boarding Code: ${code}`, booking };
+  }
+
+  verifyBoardingCode(rideId: string, code: string): { success: boolean; message: string } {
+    const clean = code.trim().toUpperCase();
+    const bookings = this.getRideBookings();
+    const idx = bookings.findIndex(
+      b => b.rideId === rideId && b.boardingCode === clean && !b.boardingVerified && (b.status === 'escrow_held' || b.status === 'completed')
+    );
+    if (idx < 0) return { success: false, message: 'Invalid or already verified 8-character boarding code.' };
+
+    const now = new Date().toISOString();
+    const bk = bookings[idx];
+    const escrowTotalCfa = bk.escrowCfa ?? bk.escrowSparks * 500;
+    let paidSoFarCfa = bk.paidCfa ?? (bk.paidSparks !== undefined ? bk.paidSparks * 500 : (bk.status === 'completed' ? escrowTotalCfa : 0));
+
+    const rides = this.getTravelRides();
+    const rIdx = rides.findIndex(r => r.id === rideId);
+    const ride = rIdx >= 0 ? rides[rIdx] : undefined;
+
+    // Auto-release 30% upfront upon boarding when driver chose 30/70 split escrow
+    let splitReleasedCfa = 0;
+    if (ride?.escrowPlan === 'split_30_70' && paidSoFarCfa === 0 && escrowTotalCfa > 0) {
+      splitReleasedCfa = Math.round(escrowTotalCfa * 0.3);
+      paidSoFarCfa = splitReleasedCfa;
+      bk.escrowCfa = escrowTotalCfa;
+      bk.paidCfa = paidSoFarCfa;
+      bk.paidSparks = Math.round(paidSoFarCfa / 500);
+      const driver = this.getUsers().find(u => u.id === bk.driverId);
+      if (driver) {
+        this.addTransaction({
+          id: `tx_ride_split30_${Date.now()}`,
+          walletId: driver.walletId,
+          userId: driver.id,
+          transactionType: 'ESCROW_RELEASE',
+          sparks: Math.round(splitReleasedCfa / 500),
+          cfaAmount: splitReleasedCfa,
+          senderId: bk.passengerId,
+          reference: `BOARD30-${clean}`,
+          provider: 'INTERNAL',
+          status: 'COMPLETED',
+          note: `30% boarding release (${ride.fromTown} → ${ride.toTown})`,
+          createdAt: now
+        });
+      }
+    }
+
+    bk.boardingVerified = true;
+    bk.boardedAt = bk.boardedAt || now;
+    if (paidSoFarCfa < escrowTotalCfa) {
+      bk.status = 'boarded';
+    }
+    bookings[idx] = bk;
+    this.setRideBookings(bookings);
+
+    // Mark ride as in_progress and record trip start time
+    if (rIdx >= 0) {
+      rides[rIdx].startedAt = rides[rIdx].startedAt || now;
+      if (rides[rIdx].status === 'scheduled') {
+        rides[rIdx].status = 'in_progress';
+      }
+      this.setTravelRides(rides);
+    }
+
+    this.addNotification({
+      id: `notif_brd_${Date.now()}`,
+      userId: bk.passengerId,
+      title: '🎫 Boarding Code Verified',
+      message: splitReleasedCfa > 0
+        ? `Your boarding code ${clean} was confirmed! 30% (${splitReleasedCfa.toLocaleString()} CFA) unlocked under the 30/70 escrow plan — pay the remaining 70% when you arrive.`
+        : `Your boarding code ${clean} was confirmed by the driver! Trip started — pay the driver when your trip is complete.`,
+      type: 'travel_update',
+      relatedId: rideId,
+      read: false,
+      createdAt: now
+    });
+
+    return {
+      success: true,
+      message: splitReleasedCfa > 0
+        ? `Passenger ${bk.passengerName} boarded! 30% (${splitReleasedCfa.toLocaleString()} CFA) released per 30/70 escrow.`
+        : `Passenger ${bk.passengerName} boarded! Ride completes once all ${escrowTotalCfa.toLocaleString()} CFA is paid.`
+    };
+  }
+
+  setBookingForumPrivacy(bookingId: string, passengerId: string, hideInForum: boolean): void {
+    const bookings = this.getRideBookings();
+    let targetRideId: string | null = null;
+    const updatedBookings = bookings.map((b) => {
+      if (b.id === bookingId && b.passengerId === passengerId) {
+        targetRideId = b.rideId;
+        return { ...b, hideInForum };
+      }
+      return b;
+    });
+    this.setRideBookings(updatedBookings);
+
+    if (targetRideId) {
+      const rides = this.getTravelRides();
+      const updatedRides = rides.map((r) => {
+        if (r.id !== targetRideId) return r;
+        const set = new Set(r.hiddenForumUserIds || []);
+        if (hideInForum) {
+          set.add(passengerId);
+        } else {
+          set.delete(passengerId);
+        }
+        return { ...r, hiddenForumUserIds: Array.from(set) };
+      });
+      this.setTravelRides(updatedRides);
+    }
+  }
+
+  payTravelRide(bookingId: string, payerId: string, amountCfa?: number): { success: boolean; message: string } {
+    const bookings = this.getRideBookings();
+    const idx = bookings.findIndex(b => b.id === bookingId);
+    if (idx < 0) return { success: false, message: 'Booking not found.' };
+
+    const bk = bookings[idx];
+    if (bk.passengerId !== payerId) {
+      return { success: false, message: 'Only the passenger who booked can pay this ride.' };
+    }
+    if (bk.status === 'refunded' || bk.status === 'disputed') {
+      return { success: false, message: `Cannot pay a booking in ${bk.status} status.` };
+    }
+
+    const escrowTotalCfa = bk.escrowCfa ?? bk.escrowSparks * 500;
+    const paidSoFarCfa = bk.paidCfa ?? (bk.paidSparks !== undefined ? bk.paidSparks * 500 : (bk.status === 'completed' ? escrowTotalCfa : 0));
+    const remainingCfa = Math.max(0, escrowTotalCfa - paidSoFarCfa);
+    if (remainingCfa <= 0) {
+      return { success: false, message: 'All money has already been paid to the driver.' };
+    }
+
+    const releaseCfa =
+      amountCfa !== undefined && amountCfa > 0
+        ? Math.min(remainingCfa, Math.round(amountCfa))
+        : remainingCfa;
+
+    if (releaseCfa <= 0) {
+      return { success: false, message: 'Enter a valid amount to pay.' };
+    }
+
+    const now = new Date().toISOString();
+    const newPaidCfa = paidSoFarCfa + releaseCfa;
+    const isFullyPaid = newPaidCfa >= escrowTotalCfa;
+
+    bk.escrowCfa = escrowTotalCfa;
+    bk.paidCfa = newPaidCfa;
+    bk.paidSparks = Math.round(newPaidCfa / 500);
+    if (isFullyPaid) {
+      bk.status = 'completed';
+      bk.completedAt = now;
+    }
+    bookings[idx] = bk;
+    this.setRideBookings(bookings);
+
+    const rides = this.getTravelRides();
+    const rIdx = rides.findIndex(r => r.id === bk.rideId);
+    const ride = rIdx >= 0 ? rides[rIdx] : undefined;
+
+    const driver = this.getUsers().find(u => u.id === bk.driverId);
+    if (driver) {
+      this.addTransaction({
+        id: `tx_ride_pay_${Date.now()}`,
+        walletId: driver.walletId,
+        userId: driver.id,
+        transactionType: 'ESCROW_RELEASE',
+        sparks: Math.round(releaseCfa / 500),
+        cfaAmount: releaseCfa,
+        senderId: bk.passengerId,
+        reference: `PAY-${bk.boardingCode}`,
+        provider: 'INTERNAL',
+        status: 'COMPLETED',
+        note: ride
+          ? `Ride payment (${ride.fromTown} → ${ride.toTown})`
+          : `Ride payment (${bk.boardingCode})`,
+        createdAt: now
+      });
+    }
+
+    if (rIdx >= 0 && rides[rIdx]) {
+      const rideBookings = bookings.filter(b => b.rideId === bk.rideId && b.status !== 'refunded');
+      const allPaid =
+        rideBookings.length > 0 &&
+        rideBookings.every(b => {
+          const e = b.escrowCfa ?? b.escrowSparks * 500;
+          const p = b.paidCfa ?? (b.paidSparks !== undefined ? b.paidSparks * 500 : (b.status === 'completed' ? e : 0));
+          return p >= e;
+        });
+      if (allPaid) {
+        rides[rIdx].status = 'completed';
+        rides[rIdx].startedAt = rides[rIdx].startedAt || bk.boardedAt || bk.createdAt;
+        rides[rIdx].completedAt = now;
+        this.setTravelRides(rides);
+      }
+    }
+
+    this.addNotification({
+      id: `notif_rpay_${Date.now()}`,
+      userId: bk.driverId,
+      title: isFullyPaid ? '✅ Ride Completed & Paid in Full!' : '💰 Partial Ride Payment Received',
+      message: isFullyPaid
+        ? `${bk.passengerName} paid the full ${escrowTotalCfa.toLocaleString()} CFA for ${ride ? `${ride.fromTown} → ${ride.toTown}` : 'your trip'}. Ride marked completed!`
+        : `${bk.passengerName} paid ${releaseCfa.toLocaleString()} CFA (${newPaidCfa.toLocaleString()}/${escrowTotalCfa.toLocaleString()} CFA paid).`,
+      type: 'travel_update',
+      relatedId: bk.rideId,
+      read: false,
+      createdAt: now
+    });
+
+    return {
+      success: true,
+      message: isFullyPaid
+        ? `Paid ${releaseCfa.toLocaleString()} CFA! All ${escrowTotalCfa.toLocaleString()} CFA paid to driver — ride marked completed.`
+        : `Paid ${releaseCfa.toLocaleString()} CFA to driver (${(escrowTotalCfa - newPaidCfa).toLocaleString()} CFA remaining).`
+    };
+  }
+
+  cancelRideAndRefund(rideId: string): { success: boolean; message: string } {
+    const rides = this.getTravelRides();
+    const rIdx = rides.findIndex(r => r.id === rideId);
+    if (rIdx < 0) return { success: false, message: 'Ride not found.' };
+    rides[rIdx].status = 'cancelled';
+    this.setTravelRides(rides);
+
+    const bookings = this.getRideBookings();
+    const users = this.getUsers();
+    const now = new Date().toISOString();
+
+    const updatedBookings = bookings.map(b => {
+      if (b.rideId !== rideId || (b.status !== 'escrow_held' && b.status !== 'boarded')) return b;
+      const escrowCfa = b.escrowCfa ?? b.escrowSparks * 500;
+      const alreadyPaidCfa = b.paidCfa ?? (b.paidSparks || 0) * 500;
+      const refundCfa = Math.max(0, escrowCfa - alreadyPaidCfa);
+      const p = users.find(u => u.id === b.passengerId);
+      if (p && refundCfa > 0) {
+        this.addTransaction({
+          id: `tx_ride_ref_${Date.now()}_${p.id}`,
+          walletId: p.walletId,
+          userId: p.id,
+          transactionType: 'REFUND',
+          sparks: Math.round(refundCfa / 500),
+          cfaAmount: refundCfa,
+          reference: `REF-${b.boardingCode}`,
+          provider: 'INTERNAL',
+          status: 'COMPLETED',
+          note: `Auto-refund: driver cancelled ride ${rides[rIdx].fromTown} → ${rides[rIdx].toTown}`,
+          createdAt: now
+        });
+        this.addNotification({
+          id: `notif_ride_ref_${Date.now()}_${p.id}`,
+          userId: p.id,
+          title: '↩️ Ride Cancelled & Refunded',
+          message: `${refundCfa.toLocaleString()} CFA refunded to your wallet because the driver cancelled the trip.`,
+          type: 'travel_update',
+          relatedId: rideId,
+          read: false,
+          createdAt: now
+        });
+      }
+      return { ...b, status: 'refunded' as const, completedAt: now };
+    });
+
+    this.setRideBookings(updatedBookings);
+    return { success: true, message: 'Ride cancelled and all held passenger bookings refunded.' };
+  }
+
+  disputeRideBooking(bookingId: string, reason: string): void {
+    const bookings = this.getRideBookings();
+    const updated = bookings.map(b => b.id === bookingId ? { ...b, status: 'disputed' as const, disputeReason: reason } : b);
+    this.setRideBookings(updated);
+    this.notifyAdminsAndApprovers('⚖️ New Travel Ride Dispute', `Booking ${bookingId} disputed: ${reason}`, bookingId);
+  }
+
+  resolveRideDispute(bookingId: string, driverPercent: number, adminName: string): { success: boolean; message: string } {
+    const bookings = this.getRideBookings();
+    const idx = bookings.findIndex(b => b.id === bookingId);
+    if (idx < 0) return { success: false, message: 'Booking not found.' };
+    const bk = bookings[idx];
+    const users = this.getUsers();
+    const passenger = users.find(u => u.id === bk.passengerId);
+    const driver = users.find(u => u.id === bk.driverId);
+    const now = new Date().toISOString();
+
+    const escrowTotalCfa = bk.escrowCfa ?? bk.escrowSparks * 500;
+    const paidSoFarCfa = bk.paidCfa ?? (bk.paidSparks || 0) * 500;
+    const unpaidPoolCfa = Math.max(0, escrowTotalCfa - paidSoFarCfa);
+    const driverShareCfa = Math.round((unpaidPoolCfa * driverPercent) / 100);
+    const passengerRefundCfa = unpaidPoolCfa - driverShareCfa;
+
+    if (driver && driverShareCfa > 0) {
+      this.addTransaction({
+        id: `tx_rdisp_d_${Date.now()}`,
+        walletId: driver.walletId,
+        userId: driver.id,
+        transactionType: 'ESCROW_RELEASE',
+        sparks: Math.round(driverShareCfa / 500),
+        cfaAmount: driverShareCfa,
+        reference: `RDISP-D-${Date.now().toString().slice(-5)}`,
+        provider: 'INTERNAL',
+        status: 'COMPLETED',
+        note: `Travel dispute settlement (${driverPercent}%)`,
+        createdAt: now
+      });
+    }
+    if (passenger && passengerRefundCfa > 0) {
+      this.addTransaction({
+        id: `tx_rdisp_p_${Date.now()}`,
+        walletId: passenger.walletId,
+        userId: passenger.id,
+        transactionType: 'REFUND',
+        sparks: Math.round(passengerRefundCfa / 500),
+        cfaAmount: passengerRefundCfa,
+        reference: `RDISP-P-${Date.now().toString().slice(-5)}`,
+        provider: 'INTERNAL',
+        status: 'COMPLETED',
+        note: `Travel dispute refund (${100 - driverPercent}%)`,
+        createdAt: now
+      });
+    }
+
+    bk.paidCfa = paidSoFarCfa + driverShareCfa;
+    bk.paidSparks = Math.round(bk.paidCfa / 500);
+    bk.status = 'completed';
+    bk.completedAt = now;
+    bookings[idx] = bk;
+    this.setRideBookings(bookings);
+
+    if (driverPercent === 100) {
+      const rides = this.getTravelRides();
+      const rIdx = rides.findIndex(r => r.id === bk.rideId);
+      if (rIdx >= 0) {
+        const activeBks = bookings.filter(b => b.rideId === bk.rideId && b.status !== 'refunded');
+        if (activeBks.length > 0 && activeBks.every(b => (b.paidCfa ?? (b.paidSparks || 0) * 500) >= (b.escrowCfa ?? b.escrowSparks * 500))) {
+          rides[rIdx].status = 'completed';
+          rides[rIdx].completedAt = now;
+          this.setTravelRides(rides);
+        }
+      }
+    }
+
+    this.addAuditLog({
+      id: `log_rdisp_${Date.now()}`,
+      adminId: 'admin',
+      adminName,
+      action: 'RESOLVE_TRAVEL_DISPUTE',
+      targetType: 'ride_booking',
+      targetId: bookingId,
+      reason: `Split booking ${escrowTotalCfa.toLocaleString()} CFA: ${driverPercent}% driver / ${100 - driverPercent}% passenger`,
+      createdAt: now
+    });
+
+    return { success: true, message: 'Travel dispute settled!' };
+  }
+
+  getTripChatMessages(rideId: string): TripChatMessage[] {
+    return this.getItem<TripChatMessage[]>(STORAGE_KEYS.TRIP_CHAT_MESSAGES, [])
+      .filter(m => m.rideId === rideId)
+      .map(m => ({ ...m, channel: m.channel || 'forum' }));
+  }
+
+  addTripChatMessage(msg: TripChatMessage): void {
+    const all = this.getItem<TripChatMessage[]>(STORAGE_KEYS.TRIP_CHAT_MESSAGES, []);
+    const normalized: TripChatMessage = {
+      ...msg,
+      channel: msg.channel || 'forum'
+    };
+    all.push(normalized);
+    this.setItem(STORAGE_KEYS.TRIP_CHAT_MESSAGES, all);
+
+    const ride = this.getTravelRides().find(r => r.id === normalized.rideId);
+    const routeLabel = ride ? `${ride.fromTown} → ${ride.toTown}` : 'Ride Chat';
+    const preview =
+      normalized.text ||
+      (normalized.isVoiceNote ? '🎙️ Voice note' : normalized.imageUrl ? '📷 Photo' : 'New message');
+
+    if (normalized.channel === 'private') {
+      const targetId =
+        normalized.recipientId && normalized.recipientId !== normalized.senderId
+          ? normalized.recipientId
+          : ride && ride.driverId !== normalized.senderId
+          ? ride.driverId
+          : undefined;
+      if (targetId) {
+        this.addNotification({
+          id: `notif_tchat_priv_${Date.now()}_${targetId}`,
+          userId: targetId,
+          title: `💬 Private Ride Inquiry (${routeLabel})`,
+          message: `${normalized.senderName}: ${preview}`,
+          type: 'travel_update',
+          relatedId: normalized.rideId,
+          read: false,
+          createdAt: normalized.createdAt
+        });
+      }
+    } else {
+      const bookings = this.getRideBookings().filter(
+        b => b.rideId === normalized.rideId && b.status !== 'refunded'
+      );
+      const participantIds = new Set<string>();
+      if (ride?.driverId) participantIds.add(ride.driverId);
+      bookings.forEach(b => participantIds.add(b.passengerId));
+      participantIds.delete(normalized.senderId);
+
+      participantIds.forEach((uid, idx) => {
+        this.addNotification({
+          id: `notif_tchat_frm_${Date.now()}_${idx}_${uid}`,
+          userId: uid,
+          title: `🚗 Ride Forum (${routeLabel})`,
+          message: `${normalized.senderName}: ${preview}`,
+          type: 'travel_update',
+          relatedId: normalized.rideId,
+          read: false,
+          createdAt: normalized.createdAt
+        });
+      });
+    }
+  }
+
+  deleteTripChatMessage(messageId: string, senderId: string): boolean {
+    const all = this.getItem<TripChatMessage[]>(STORAGE_KEYS.TRIP_CHAT_MESSAGES, []);
+    const target = all.find(m => m.id === messageId);
+    if (!target || target.senderId !== senderId) return false;
+    this.setItem(STORAGE_KEYS.TRIP_CHAT_MESSAGES, all.filter(m => m.id !== messageId));
+    return true;
+  }
+
+  // ======================== 10. EVENT TICKETS & DAILY CREATION LIMITS ========================
+  getEventTickets(): EventTicket[] {
+    return this.getItem<EventTicket[]>(STORAGE_KEYS.EVENT_TICKETS, []);
+  }
+
+  setEventTickets(tickets: EventTicket[]): void {
+    this.setItem(STORAGE_KEYS.EVENT_TICKETS, tickets);
+  }
+
+  purchaseEventTicket(event: EventItem, buyer: UserProfile): { success: boolean; message: string; ticket?: EventTicket } {
+    const priceCfa = event.ticketPriceCfa ?? (event.ticketPriceSparks || 0) * 500;
+    const priceSparks = Math.round(priceCfa / 500);
+    if (priceCfa > 0 && this.calculateAvailableBalanceCfa(buyer.id) < priceCfa) {
+      return { success: false, message: `You need ${priceCfa.toLocaleString()} CFA to buy this ticket.` };
+    }
+    const ticketCode = `TCK-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+    const now = new Date().toISOString();
+    const ticket: EventTicket = {
+      id: `tkt_${Date.now()}`,
+      eventId: event.id,
+      eventTitle: event.title,
+      eventShareCode: event.shareCode || event.id,
+      holderId: buyer.id,
+      holderName: buyer.displayName,
+      ticketCode,
+      priceSparks,
+      priceCfa,
+      status: 'valid',
+      purchasedAt: now
+    };
+    const tickets = this.getEventTickets();
+    tickets.unshift(ticket);
+    this.setEventTickets(tickets);
+
+    if (priceCfa > 0) {
+      this.addTransaction({
+        id: `tx_tkt_buy_${Date.now()}`,
+        walletId: buyer.walletId,
+        userId: buyer.id,
+        transactionType: 'TICKET_PURCHASE',
+        sparks: priceSparks,
+        cfaAmount: priceCfa,
+        receiverId: event.creatorId,
+        reference: ticketCode,
+        provider: 'INTERNAL',
+        status: 'COMPLETED',
+        note: `Event ticket for "${event.title}"`,
+        createdAt: now
+      });
+      const creator = this.getUsers().find(u => u.id === event.creatorId);
+      if (creator) {
+        this.addTransaction({
+          id: `tx_tkt_pay_${Date.now()}`,
+          walletId: creator.walletId,
+          userId: creator.id,
+          transactionType: 'DEPOSIT',
+          sparks: priceSparks,
+          cfaAmount: priceCfa,
+          senderId: buyer.id,
+          reference: ticketCode,
+          provider: 'INTERNAL',
+          status: 'COMPLETED',
+          note: `Ticket sale: "${event.title}" (${buyer.displayName})`,
+          createdAt: now
+        });
+      }
+    }
+
+    return { success: true, message: `Ticket issued: ${ticketCode}`, ticket };
+  }
+
+  verifyEventTicketCode(code: string): { valid: boolean; ticket?: EventTicket; message: string } {
+    const clean = code.trim().toUpperCase();
+    const tickets = this.getEventTickets();
+    const idx = tickets.findIndex(t => t.ticketCode.toUpperCase() === clean);
+    if (idx < 0) return { valid: false, message: 'Ticket code not found.' };
+    const ticket = tickets[idx];
+    if (ticket.status === 'checked_in') {
+      return { valid: true, ticket, message: `Already checked in (${ticket.holderName}).` };
+    }
+    ticket.status = 'checked_in';
+    ticket.checkedInAt = new Date().toISOString();
+    tickets[idx] = ticket;
+    this.setEventTickets(tickets);
+    return { valid: true, ticket, message: `Valid ticket! Checked in ${ticket.holderName} for "${ticket.eventTitle}".` };
+  }
+
+  getDailyCreatedCount(userId: string, type: 'linkup' | 'event'): number {
+    const startOfDay = new Date();
+    startOfDay.setHours(0, 0, 0, 0);
+    const cutoff = startOfDay.getTime();
+    if (type === 'linkup') {
+      return this.getLinkUps().filter(p => p.userId === userId && new Date(p.createdAt).getTime() >= cutoff).length;
+    }
+    return this.getEvents().filter(e => e.creatorId === userId && new Date(e.createdAt).getTime() >= cutoff).length;
+  }
+
+  // ======================== 11. BROADCASTS, DELEGATION & LIVE ANALYTICS ========================
+  getBroadcasts(): BroadcastAnnouncement[] {
+    return this.getItem<BroadcastAnnouncement[]>(STORAGE_KEYS.BROADCASTS, []);
+  }
+
+  setBroadcasts(list: BroadcastAnnouncement[]): void {
+    this.setItem(STORAGE_KEYS.BROADCASTS, list);
+  }
+
+  markBroadcastRead(broadcastId: string, userId: string): void {
+    const list = this.getBroadcasts();
+    const updated = list.map(b => {
+      if (b.id !== broadcastId) return b;
+      if (b.readByUserIds.includes(userId)) return b;
+      return { ...b, readByUserIds: [...b.readByUserIds, userId] };
+    });
+    this.setBroadcasts(updated);
+  }
+
+  toggleBroadcastDelegate(userId: string, adminUser: UserProfile): boolean {
+    const users = this.getUsers();
+    const target = users.find(u => u.id === userId);
+    if (!target) return false;
+    const nextVal = !target.canSendBroadcasts;
+    this.setItem(STORAGE_KEYS.USERS, users.map(u => u.id === userId ? { ...u, canSendBroadcasts: nextVal } : u));
+    const curr = this.getCurrentUser();
+    if (curr.id === userId) this.setCurrentUser({ ...curr, canSendBroadcasts: nextVal });
+    this.addAuditLog({
+      id: `log_bcast_del_${Date.now()}`,
+      adminId: adminUser.id,
+      adminName: adminUser.displayName,
+      action: nextVal ? 'GRANT_BROADCAST_DELEGATE' : 'REVOKE_BROADCAST_DELEGATE',
+      targetType: 'user',
+      targetId: userId,
+      reason: `${nextVal ? 'Delegated' : 'Revoked'} broadcast announcement permissions`,
+      createdAt: new Date().toISOString()
+    });
+    return nextVal;
+  }
+
+  setUserAccountStatus(userId: string, status: 'active' | 'suspended' | 'banned', adminUser: UserProfile, reason?: string): void {
+    const users = this.getUsers().map(u => u.id === userId ? { ...u, status, suspensionReason: reason } : u);
+    this.setItem(STORAGE_KEYS.USERS, users);
+    this.addAuditLog({
+      id: `log_usr_stat_${Date.now()}`,
+      adminId: adminUser.id,
+      adminName: adminUser.displayName,
+      action: `SET_USER_${status.toUpperCase()}`,
+      targetType: 'user',
+      targetId: userId,
+      reason: reason || `Account status set to ${status}`,
+      createdAt: new Date().toISOString()
+    });
+  }
+
+  recordHeartbeat(userId: string, currentPage: string): void {
+    const beats = this.getItem<ActivityHeartbeat[]>(STORAGE_KEYS.HEARTBEATS, []);
+    const now = new Date().toISOString();
+    const idx = beats.findIndex(b => b.userId === userId);
+    if (idx >= 0) {
+      beats[idx] = { ...beats[idx], currentPage, lastBeatAt: now };
+    } else {
+      beats.push({ userId, currentPage, lastBeatAt: now, sessionStartAt: now });
+    }
+    this.setItem(STORAGE_KEYS.HEARTBEATS, beats);
+
+    // Update persisted lastSeenAt for offline fallback display
+    const users = this.getUsers();
+    const uIdx = users.findIndex(u => u.id === userId);
+    if (uIdx >= 0) {
+      const prevSeen = users[uIdx].lastSeenAt ? new Date(users[uIdx].lastSeenAt).getTime() : 0;
+      if (Date.now() - prevSeen > 20000) {
+        users[uIdx] = { ...users[uIdx], lastSeenAt: now };
+        this.setItem(STORAGE_KEYS.USERS, users);
+        const curr = this.getCurrentUser();
+        if (curr.id === userId) {
+          this.setItem(STORAGE_KEYS.CURRENT_USER, { ...curr, lastSeenAt: now });
+        }
+      }
+    }
+  }
+
+  recordPageVisit(page: string, durationSeconds: number): void {
+    const stats = this.getItem<PageTrafficStat[]>(STORAGE_KEYS.PAGE_TRAFFIC, [
+      { page: 'discover', visits: 42, totalDurationSeconds: 1840 },
+      { page: 'wallet', visits: 19, totalDurationSeconds: 920 },
+      { page: 'travel', visits: 12, totalDurationSeconds: 640 },
+    ]);
+    const idx = stats.findIndex(s => s.page === page);
+    if (idx >= 0) {
+      stats[idx] = {
+        page,
+        visits: stats[idx].visits + 1,
+        totalDurationSeconds: stats[idx].totalDurationSeconds + Math.max(1, Math.round(durationSeconds))
+      };
+    } else {
+      stats.push({ page, visits: 1, totalDurationSeconds: Math.max(1, Math.round(durationSeconds)) });
+    }
+    this.setItem(STORAGE_KEYS.PAGE_TRAFFIC, stats);
+  }
+
+  getLiveAnalytics(): {
+    activeUsersLast90s: ActivityHeartbeat[];
+    pageTraffic: PageTrafficStat[];
+  } {
+    const cutoff = Date.now() - 90 * 1000;
+    const beats = this.getItem<ActivityHeartbeat[]>(STORAGE_KEYS.HEARTBEATS, []);
+    const active = beats.filter(b => new Date(b.lastBeatAt).getTime() >= cutoff);
+    const pageTraffic = this.getItem<PageTrafficStat[]>(STORAGE_KEYS.PAGE_TRAFFIC, [
+      { page: 'discover', visits: 42, totalDurationSeconds: 1840 },
+      { page: 'wallet', visits: 19, totalDurationSeconds: 920 },
+      { page: 'travel', visits: 12, totalDurationSeconds: 640 },
+    ]);
+    return { activeUsersLast90s: active, pageTraffic };
+  }
+
+  // ======================== 12. INTL WALLET CONFIG, WELCOME MSG & ADMIN SUPPORT CHAT ========================
+  getIntlPaymentConfig(): IntlPaymentConfig {
+    return this.getItem<IntlPaymentConfig>(STORAGE_KEYS.INTL_PAYMENT_CONFIG, DEFAULT_INTL_PAYMENT_CONFIG);
+  }
+
+  setIntlPaymentConfig(cfg: IntlPaymentConfig): void {
+    this.setItem(STORAGE_KEYS.INTL_PAYMENT_CONFIG, cfg);
+  }
+
+  getWelcomeMessageConfig(): WelcomeMessageConfig {
+    return this.getItem<WelcomeMessageConfig>(STORAGE_KEYS.WELCOME_MESSAGE_CONFIG, DEFAULT_WELCOME_CONFIG);
+  }
+
+  setWelcomeMessageConfig(cfg: WelcomeMessageConfig): void {
+    this.setItem(STORAGE_KEYS.WELCOME_MESSAGE_CONFIG, cfg);
+  }
+
+  deliverWelcomeMessageToNewUser(user: UserProfile): void {
+    const cfg = this.getWelcomeMessageConfig();
+    if (!cfg.enabled) return;
+    const isFr = user.preferredLanguage === 'fr';
+    const title = isFr ? cfg.titleFr : cfg.titleEn;
+    const body = isFr ? cfg.messageFr : cfg.messageEn;
+    const now = new Date().toISOString();
+
+    this.addNotification({
+      id: `notif_welcome_${Date.now()}_${user.id}`,
+      userId: user.id,
+      title,
+      message: body,
+      type: 'admin_welcome',
+      read: false,
+      createdAt: now
+    });
+
+    this.addAdminSupportMessage({
+      id: `sup_welcome_${Date.now()}_${user.id}`,
+      threadUserId: user.id,
+      senderId: 'usr_me_brandon',
+      senderName: 'Platform Admin',
+      senderRole: 'admin',
+      text: `${title}\n${body}`,
+      createdAt: now
+    });
+  }
+
+  getAdminSupportMessages(threadUserId?: string): AdminSupportMessage[] {
+    const all = this.getItem<AdminSupportMessage[]>(STORAGE_KEYS.ADMIN_SUPPORT_MESSAGES, []);
+    return threadUserId ? all.filter(m => m.threadUserId === threadUserId) : all;
+  }
+
+  addAdminSupportMessage(msg: AdminSupportMessage): void {
+    const all = this.getAdminSupportMessages();
+    all.push(msg);
+    this.setItem(STORAGE_KEYS.ADMIN_SUPPORT_MESSAGES, all);
+
+    if (msg.senderRole === 'user') {
+      this.notifyAdminsAndApprovers(
+        '💬 New User Support Message',
+        `${msg.senderName}: ${msg.text || (msg.isVoiceNote ? 'Voice note' : 'Photo attachment')}`,
+        msg.threadUserId
+      );
+    } else {
+      this.addNotification({
+        id: `notif_admin_reply_${Date.now()}_${msg.threadUserId}`,
+        userId: msg.threadUserId,
+        title: '💬 Reply from Platform Admin',
+        message: msg.text || (msg.isVoiceNote ? 'Admin sent a voice note' : 'Admin sent an image'),
+        type: 'admin_support',
+        relatedId: msg.threadUserId,
+        read: false,
+        createdAt: msg.createdAt
+      });
+    }
+  }
+
+  deleteAdminSupportMessage(messageId: string, requesterId: string): boolean {
+    const all = this.getAdminSupportMessages();
+    const target = all.find(m => m.id === messageId);
+    if (!target || target.senderId !== requesterId) return false;
+    this.setItem(STORAGE_KEYS.ADMIN_SUPPORT_MESSAGES, all.filter(m => m.id !== messageId));
+    return true;
+  }
+
+  getAdminSupportThreads(): { userId: string; userName: string; userPhoto: string; lastMessage: AdminSupportMessage }[] {
+    const all = this.getAdminSupportMessages();
+    const users = this.getUsers();
+    const byThread: Record<string, AdminSupportMessage[]> = {};
+    all.forEach(m => {
+      if (!byThread[m.threadUserId]) byThread[m.threadUserId] = [];
+      byThread[m.threadUserId].push(m);
+    });
+    return Object.entries(byThread)
+      .map(([uid, msgs]) => {
+        const sorted = [...msgs].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        const u = users.find(usr => usr.id === uid);
+        return {
+          userId: uid,
+          userName: u?.displayName || sorted[0].senderName || 'Member',
+          userPhoto: u?.profilePicture || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
+          lastMessage: sorted[0]
+        };
+      })
+      .sort((a, b) => new Date(b.lastMessage.createdAt).getTime() - new Date(a.lastMessage.createdAt).getTime());
   }
 }
 

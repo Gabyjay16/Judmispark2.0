@@ -1,38 +1,46 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  UserProfile, 
-  Advertisement, 
-  ModerationReport, 
-  WalletTransaction, 
+import {
+  UserProfile,
+  Advertisement,
+  ModerationReport,
+  WalletTransaction,
   AdminAuditLog,
-  PaymentInfoConfig
+  PaymentInfoConfig,
+  KYCSubmission,
+  EscrowContract,
+  RideBooking,
+  BroadcastAnnouncement,
+  GatewayConfig,
+  IntlPaymentConfig,
+  WelcomeMessageConfig,
+  SocialPage
 } from '../types';
 import { storage, playChimeSound, triggerBrowserNotification } from '../utils/storage';
+import { CAMEROON_TOWN_NAMES } from '../utils/cameroonTowns';
 import { AudioPlayer } from './AudioPlayer';
-import { 
-  ShieldAlert, 
-  Users, 
-  Megaphone, 
-  CreditCard, 
-  FileText, 
-  Ban, 
+import { PlatformSupportChatModal } from './PlatformSupportChatModal';
+import {
+  ShieldAlert,
+  Users,
+  Megaphone,
+  CreditCard,
+  FileText,
   Plus,
-  CheckCircle2,
-  XCircle,
-  Image as ImageIcon,
   Bell,
   Smartphone,
   Save,
-  Check,
   X,
-  ExternalLink,
-  DollarSign,
-  ArrowDownLeft,
-  ArrowUpRight,
   ShieldCheck,
-  UserCheck,
-  UserX,
-  AlertTriangle
+  AlertTriangle,
+  Scale,
+  Radio,
+  Activity,
+  Search,
+  Eye,
+  MessageSquare,
+  Globe,
+  PlusCircle,
+  MinusCircle
 } from 'lucide-react';
 
 interface AdminViewProps {
@@ -43,30 +51,64 @@ interface AdminViewProps {
 export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }) => {
   const isSuperAdmin = currentUser.role === 'admin' || currentUser.email === 'gabyjay16@gmail.com';
   const canApprove = storage.canUserApproveWallets(currentUser);
+  const canBroadcast = isSuperAdmin || Boolean(currentUser.canSendBroadcasts);
 
-  const [activeTab, setActiveTab] = useState<'finance' | 'users' | 'voice_reports' | 'ads' | 'audit'>('finance');
-  const [financeSubTab, setFinanceSubTab] = useState<'topups' | 'withdrawals' | 'payment_info' | 'ledger'>('topups');
+  const [activeTab, setActiveTab] = useState<
+    'finance' | 'kyc' | 'disputes' | 'users' | 'broadcasts' | 'voice_reports' | 'support' | 'ads' | 'analytics' | 'audit'
+  >(!canApprove && canBroadcast ? 'broadcasts' : 'finance');
+
+  const [financeSubTab, setFinanceSubTab] = useState<'topups' | 'withdrawals' | 'intl_manual' | 'payment_info' | 'ledger'>('topups');
 
   const [users, setUsers] = useState<UserProfile[]>(storage.getUsers());
   const [reports, setReports] = useState<ModerationReport[]>(storage.getReports());
   const [ads, setAds] = useState<Advertisement[]>(storage.getAds());
   const [transactions, setTransactions] = useState<WalletTransaction[]>(storage.getTransactions());
   const [logs, setLogs] = useState<AdminAuditLog[]>(storage.getAuditLogs());
+  const [kycSubmissions, setKycSubmissions] = useState<KYCSubmission[]>(storage.getKYCSubmissions());
+  const [escrows, setEscrows] = useState<EscrowContract[]>(storage.getEscrows());
+  const [rideBookings, setRideBookings] = useState<RideBooking[]>(storage.getRideBookings());
+  const [broadcasts, setBroadcasts] = useState<BroadcastAnnouncement[]>(storage.getBroadcasts());
+  const [gatewayConfig, setGatewayConfigState] = useState<GatewayConfig>(storage.getGatewayConfig());
+  const [analytics, setAnalytics] = useState(storage.getLiveAnalytics());
+  const [intlConfig, setIntlConfigState] = useState<IntlPaymentConfig>(storage.getIntlPaymentConfig());
+  const [welcomeConfig, setWelcomeConfigState] = useState<WelcomeMessageConfig>(storage.getWelcomeMessageConfig());
+  const [supportThreads, setSupportThreads] = useState(storage.getAdminSupportThreads());
+  const [socialPages, setSocialPages] = useState<SocialPage[]>(storage.getSocialPages());
+  const [activeSupportThread, setActiveSupportThread] = useState<{ userId: string; userName: string } | null>(null);
+  const [evidencePhotoPreview, setEvidencePhotoPreview] = useState<string | null>(null);
 
-  // Payment Info Form State
+  const [manualAdjUserId, setManualAdjUserId] = useState<string>(() => storage.getUsers()[0]?.id || '');
+  const [manualAdjDirection, setManualAdjDirection] = useState<'add' | 'deduct'>('add');
+  const [manualAdjAmount, setManualAdjAmount] = useState('');
+  const [manualAdjReason, setManualAdjReason] = useState('');
+
+  const [banner, setBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [paymentInfo, setPaymentInfoState] = useState<PaymentInfoConfig>(storage.getPaymentInfo());
-  const [paymentSavedMsg, setPaymentSavedMsg] = useState(false);
-
-  // Screenshot Preview Modal
   const [selectedScreenshot, setSelectedScreenshot] = useState<{ url: string; tx: WalletTransaction } | null>(null);
-
-  // Rejection Dialog State
   const [rejectingTx, setRejectingTx] = useState<{ tx: WalletTransaction; reason: string } | null>(null);
+  const [approvingWithdrawalModal, setApprovingWithdrawalModal] = useState<{
+    tx: WalletTransaction;
+    providerRef: string;
+  } | null>(null);
 
-  // Browser notification permission state
-  const [notifPermission, setNotifPermission] = useState<string>(
-    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
-  );
+  // KYC Inspection / Reject
+  const [inspectingKYC, setInspectingKYC] = useState<KYCSubmission | null>(null);
+  const [kycRejectReason, setKycRejectReason] = useState('');
+
+  // User search & history modal
+  const [userSearch, setUserSearch] = useState('');
+  const [historyUser, setHistoryUser] = useState<UserProfile | null>(null);
+
+  // Dispute Arbitration split slider (0-100%)
+  const [splitPercentById, setSplitPercentById] = useState<Record<string, number>>({});
+
+  // Broadcast form
+  const [broadcastForm, setBroadcastForm] = useState({
+    title: '',
+    message: '',
+    targetTown: 'All',
+    expiresHours: 24
+  });
 
   // New Ad Form State
   const [isCreatingAd, setIsCreatingAd] = useState(false);
@@ -75,10 +117,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
     description: '',
     imageUrl: 'https://images.unsplash.com/photo-1543007630-9710e4a00a20?w=600&auto=format&fit=crop&q=80',
     ctaButtonText: 'Learn More',
-    destinationUrl: 'https://judmispark.com',
+    destinationUrl: 'https://judmi.app',
     advertiserName: 'Local Sponsor',
-    targetTowns: ['Bamenda', 'Douala'] as string[]
+    targetTowns: ['Bamenda', 'Douala'] as string[],
+    startDate: new Date().toISOString().split('T')[0],
+    endDate: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0]
   });
+
+  const [notifPermission, setNotifPermission] = useState<string>(
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
+  );
 
   const refreshAll = () => {
     setUsers(storage.getUsers());
@@ -87,184 +135,194 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
     setTransactions(storage.getTransactions());
     setLogs(storage.getAuditLogs());
     setPaymentInfoState(storage.getPaymentInfo());
+    setKycSubmissions(storage.getKYCSubmissions());
+    setEscrows(storage.getEscrows());
+    setRideBookings(storage.getRideBookings());
+    setBroadcasts(storage.getBroadcasts());
+    setGatewayConfigState(storage.getGatewayConfig());
+    setAnalytics(storage.getLiveAnalytics());
+    setIntlConfigState(storage.getIntlPaymentConfig());
+    setWelcomeConfigState(storage.getWelcomeMessageConfig());
+    setSupportThreads(storage.getAdminSupportThreads());
+    setSocialPages(storage.getSocialPages());
   };
 
   useEffect(() => {
     refreshAll();
-    const unsub = storage.onNotificationAdded(() => {
-      refreshAll();
-    });
-    return () => unsub();
+    const unsub = storage.onNotificationAdded(() => refreshAll());
+    const timer = setInterval(() => setAnalytics(storage.getLiveAnalytics()), 15000);
+    return () => {
+      unsub();
+      clearInterval(timer);
+    };
   }, []);
 
-  // Request browser desktop notification permission
   const handleRequestNotificationPermission = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
-      alert('Browser notifications are not supported in this browser.');
+      setBanner({ type: 'error', message: 'Browser notifications are not supported in this browser.' });
       return;
     }
     const perm = await Notification.requestPermission();
     setNotifPermission(perm);
     if (perm === 'granted') {
-      triggerBrowserNotification(
-        '🔔 JudmiSpark Notifications Active',
-        'You will now receive desktop alerts for top-up screenshots & cashout requests even when on another tab!'
-      );
+      triggerBrowserNotification('🔔 Notifications Active', 'Desktop admin alerts enabled.');
     }
   };
 
-  const handleTestAlert = () => {
-    playChimeSound();
-    triggerBrowserNotification(
-      '⚡ JudmiSpark Admin Alert Test',
-      'This sound and browser alert will trigger automatically whenever a user submits a top-up receipt or withdrawal!'
-    );
-  };
-
-  // Save Admin Payment Info
   const handleSavePaymentInfo = (e: React.FormEvent) => {
     e.preventDefault();
     storage.setPaymentInfo(paymentInfo);
-    storage.addAuditLog({
-      id: `log_pay_update_${Date.now()}`,
-      action: 'UPDATE_PAYMENT_INFO',
-      adminId: currentUser.id,
-      adminName: currentUser.displayName,
-      targetType: 'system',
-      targetId: 'payment_config',
-      reason: `Admin ${currentUser.displayName} updated Mobile Money payment instructions & phone numbers.`,
-      createdAt: new Date().toISOString()
-    });
-
-    setPaymentSavedMsg(true);
-    refreshAll();
-    setTimeout(() => setPaymentSavedMsg(false), 3000);
-  };
-
-  // Grant or Revoke Wallet Approver permission
-  const handleToggleApprover = (targetUser: UserProfile) => {
-    if (!isSuperAdmin) {
-      alert('Only Super Admin can grant or revoke approval rights.');
-      return;
-    }
-
-    const granted = storage.toggleWalletApprover(targetUser.id, currentUser);
+    setBanner({ type: 'success', message: 'Platform MoMo payment details saved.' });
     refreshAll();
   };
 
-  // Toggle user ban status
-  const handleToggleUserStatus = (user: UserProfile) => {
-    const newStatus = user.status === 'banned' ? 'active' : 'banned';
-    const updated = { ...user, status: newStatus as any };
-    storage.updateUser(updated);
-
-    storage.addAuditLog({
-      id: `log_${Date.now()}`,
-      action: newStatus === 'banned' ? 'USER_BAN' : 'USER_UNBAN',
-      adminId: currentUser.id,
-      adminName: currentUser.displayName,
-      targetType: 'user',
-      targetId: user.id,
-      reason: `Admin changed status of ${user.displayName} to ${newStatus}`,
-      createdAt: new Date().toISOString()
-    });
-
+  const handleTopUpGatewayFloat = (addCfa: number) => {
+    const next: GatewayConfig = {
+      ...gatewayConfig,
+      fapshiFloatCfa: Math.max(0, gatewayConfig.fapshiFloatCfa + addCfa),
+      updatedAt: new Date().toISOString()
+    };
+    storage.setGatewayConfig(next);
+    setBanner({ type: 'success', message: `Gateway payout float updated to ${next.fapshiFloatCfa.toLocaleString()} CFA.` });
     refreshAll();
   };
 
-  // Approve Top-Up Deposit Request
   const handleApproveTopUp = (txId: string) => {
     const res = storage.approveTopUp(txId, currentUser.displayName);
-    if (res.success) {
-      playChimeSound();
-      refreshAll();
-    } else {
-      alert(res.message);
-    }
+    setBanner({ type: res.success ? 'success' : 'error', message: res.message });
+    if (res.success) playChimeSound();
+    refreshAll();
   };
 
-  // Confirm Reject Top-Up
   const handleConfirmRejectTopUp = () => {
     if (!rejectingTx) return;
-    const res = storage.rejectTopUp(rejectingTx.tx.id, currentUser.displayName, rejectingTx.reason);
+    storage.rejectTopUp(rejectingTx.tx.id, currentUser.displayName, rejectingTx.reason);
     setRejectingTx(null);
     refreshAll();
   };
 
-  // Approve Withdrawal
-  const handleApproveWithdrawal = (tx: WalletTransaction) => {
-    const ref = prompt(`Enter MoMo Transfer Transaction ID / Reference (optional):`, `MOMO-TX-${Date.now().toString().slice(-6)}`);
-    const res = storage.approveWithdrawal(tx.id, currentUser.displayName, ref || undefined);
-    if (res.success) {
-      playChimeSound();
-      refreshAll();
-    } else {
-      alert(res.message);
-    }
+  const handleConfirmApproveWithdrawal = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!approvingWithdrawalModal) return;
+    const res = storage.approveWithdrawal(
+      approvingWithdrawalModal.tx.id,
+      currentUser.displayName,
+      approvingWithdrawalModal.providerRef.trim() || undefined
+    );
+    setApprovingWithdrawalModal(null);
+    setBanner({ type: res.success ? 'success' : 'error', message: res.message });
+    if (res.success) playChimeSound();
+    refreshAll();
   };
 
-  // Confirm Reject Withdrawal
   const handleConfirmRejectWithdrawal = () => {
     if (!rejectingTx) return;
     const res = storage.rejectWithdrawal(rejectingTx.tx.id, currentUser.displayName, rejectingTx.reason);
     setRejectingTx(null);
+    setBanner({ type: res.success ? 'success' : 'error', message: res.message });
     refreshAll();
   };
 
-  // Resolve moderation report
-  const handleResolveReport = (report: ModerationReport, action: 'resolved_ban' | 'dismissed') => {
-    const updatedReports = reports.map(r => {
-      if (r.id === report.id) {
-        return {
-          ...r,
-          status: 'resolved' as const,
-          outcome: action === 'resolved_ban' ? ('Account ban' as const) : ('No violation' as const),
-          adminNotes: `Admin ${currentUser.displayName} chose: ${action}`,
-          reviewedBy: currentUser.displayName,
-          resolvedAt: new Date().toISOString()
-        };
-      }
-      return r;
-    });
-
-    storage.setReports(updatedReports);
-
-    if (action === 'resolved_ban') {
-      const targetUser = users.find(u => u.id === report.targetUserId);
-      if (targetUser) {
-        handleToggleUserStatus(targetUser);
-      }
+  const handleReviewKYC = (subId: string, approved: boolean) => {
+    if (!approved && !kycRejectReason.trim()) {
+      setBanner({ type: 'error', message: 'Please enter a rejection reason before rejecting KYC.' });
+      return;
     }
-
-    storage.addAuditLog({
-      id: `log_${Date.now()}`,
-      action: 'MODERATION_ACTION',
-      adminId: currentUser.id,
-      adminName: currentUser.displayName,
-      targetType: 'report',
-      targetId: report.targetUserId,
-      reason: `Resolved report ${report.id} as ${action}`,
-      createdAt: new Date().toISOString()
-    });
-
+    storage.reviewKYC(subId, approved, currentUser.displayName, kycRejectReason.trim() || undefined);
+    setInspectingKYC(null);
+    setKycRejectReason('');
+    setBanner({ type: 'success', message: approved ? 'KYC approved & badge granted!' : 'KYC submission rejected.' });
     refreshAll();
   };
 
-  const handleToggleAd = (ad: Advertisement) => {
-    const updated = ads.map(a => {
-      if (a.id === ad.id) {
-        return { ...a, active: !a.active };
-      }
-      return a;
+  const handleResolveEscrowDispute = (esc: EscrowContract) => {
+    const pct = splitPercentById[esc.id] ?? 50;
+    const res = storage.resolveEscrowDispute(
+      esc.id,
+      pct,
+      currentUser.displayName,
+      `Admin settled: ${pct}% worker / ${100 - pct}% client`
+    );
+    setBanner({ type: res.success ? 'success' : 'error', message: res.message });
+    refreshAll();
+  };
+
+  const handleResolveRideDispute = (bk: RideBooking) => {
+    const pct = splitPercentById[bk.id] ?? 50;
+    const res = storage.resolveRideDispute(bk.id, pct, currentUser.displayName);
+    setBanner({ type: res.success ? 'success' : 'error', message: res.message });
+    refreshAll();
+  };
+
+  const handleSaveIntlConfig = (e: React.FormEvent) => {
+    e.preventDefault();
+    storage.setIntlPaymentConfig({
+      ...intlConfig,
+      updatedAt: new Date().toISOString(),
+      updatedBy: currentUser.displayName
     });
-    storage.setAds(updated);
+    setBanner({ type: 'success', message: 'International payment & Bitcoin instructions saved.' });
+    refreshAll();
+  };
+
+  const handleManualWalletAdjustment = (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = parseInt(manualAdjAmount, 10);
+    if (!manualAdjUserId || isNaN(amt) || amt <= 0) {
+      setBanner({ type: 'error', message: 'Select a user and enter a valid CFA amount.' });
+      return;
+    }
+    const res = storage.adminManualWalletAdjust({
+      targetUserId: manualAdjUserId,
+      direction: manualAdjDirection,
+      cfaAmount: amt,
+      reason: manualAdjReason.trim() || 'Manual admin adjustment',
+      adminUser: currentUser
+    });
+    setBanner({ type: res.success ? 'success' : 'error', message: res.message });
+    if (res.success) {
+      setManualAdjAmount('');
+      setManualAdjReason('');
+      playChimeSound();
+      refreshAll();
+    }
+  };
+
+  const handleSaveWelcomeConfig = (e: React.FormEvent) => {
+    e.preventDefault();
+    storage.setWelcomeMessageConfig({
+      ...welcomeConfig,
+      updatedAt: new Date().toISOString(),
+      updatedBy: currentUser.displayName
+    });
+    setBanner({ type: 'success', message: 'First-time customer welcome message updated.' });
+    refreshAll();
+  };
+
+  const handleSendBroadcast = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!broadcastForm.title.trim() || !broadcastForm.message.trim()) return;
+    const now = Date.now();
+    const item: BroadcastAnnouncement = {
+      id: `bcast_${now}`,
+      senderId: currentUser.id,
+      senderName: currentUser.displayName,
+      title: broadcastForm.title.trim(),
+      message: broadcastForm.message.trim(),
+      targetTown: broadcastForm.targetTown,
+      expiresAt: new Date(now + broadcastForm.expiresHours * 3600 * 1000).toISOString(),
+      readByUserIds: [currentUser.id],
+      createdAt: new Date(now).toISOString()
+    };
+    storage.setBroadcasts([item, ...broadcasts]);
+    setBroadcastForm({ title: '', message: '', targetTown: 'All', expiresHours: 24 });
+    setBanner({ type: 'success', message: `Broadcast "${item.title}" published!` });
     refreshAll();
   };
 
   const handleCreateAd = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newAd.title.trim()) return;
-
     const ad: Advertisement = {
       id: `ad_${Date.now()}`,
       title: newAd.title.trim(),
@@ -273,7 +331,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
       ctaButtonText: newAd.ctaButtonText || 'Learn More',
       destinationUrl: newAd.destinationUrl,
       advertiserName: newAd.advertiserName,
-      targetTowns: newAd.targetTowns as any,
+      targetTowns: newAd.targetTowns.length > 0 ? newAd.targetTowns : ['Bamenda'],
       minAge: 18,
       maxAge: 70,
       gender: 'all',
@@ -281,1052 +339,1691 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
       frequency: 3,
       impressions: 0,
       clicks: 0,
-      startDate: new Date().toISOString(),
-      endDate: new Date(Date.now() + 30 * 86400000).toISOString(),
+      startDate: new Date(newAd.startDate).toISOString(),
+      endDate: new Date(newAd.endDate).toISOString(),
       createdAt: new Date().toISOString()
     };
-
     storage.setAds([ad, ...ads]);
     setIsCreatingAd(false);
+    setBanner({ type: 'success', message: 'Local sponsored advertisement scheduled!' });
     refreshAll();
   };
 
-  // Pending items counts
-  const pendingTopUps = transactions.filter(t => t.transactionType === 'DEPOSIT' && t.status === 'PENDING');
-  const pendingWithdrawals = transactions.filter(t => t.transactionType === 'WITHDRAWAL' && t.status === 'PENDING');
+  const handleResolveReport = (report: ModerationReport, action: 'resolved_ban' | 'dismissed') => {
+    const updatedReports = reports.map((r) =>
+      r.id === report.id
+        ? {
+            ...r,
+            status: 'resolved' as const,
+            outcome: action === 'resolved_ban' ? ('Account ban' as const) : ('No violation' as const),
+            reviewedBy: currentUser.displayName,
+            resolvedAt: new Date().toISOString()
+          }
+        : r
+    );
+    storage.setReports(updatedReports);
+    if (action === 'resolved_ban') {
+      if (report.targetType === 'social_page' && report.targetId) {
+        storage.setSocialPageStatus(
+          report.targetId,
+          'banned',
+          currentUser,
+          `Page banned after moderation report (${report.category})`
+        );
+      } else {
+        storage.setUserAccountStatus(report.targetUserId, 'banned', currentUser, 'Voice/community moderation ban');
+      }
+      setBanner({ type: 'success', message: `Banned ${report.targetUserName}.` });
+    } else {
+      setBanner({ type: 'success', message: `Report dismissed.` });
+    }
+    refreshAll();
+  };
+
+  const pendingTopUps = transactions.filter((t) => t.transactionType === 'DEPOSIT' && t.status === 'PENDING');
+  const pendingWithdrawals = transactions.filter(
+    (t) =>
+      t.transactionType === 'WITHDRAWAL' &&
+      (t.status === 'PENDING' || t.status === 'QUEUED_LOW_FLOAT')
+  );
+  const pendingKyc = kycSubmissions.filter((k) => k.status === 'pending');
+  const disputedEscrows = escrows.filter((e) => e.status === 'disputed');
+  const disputedRides = rideBookings.filter((b) => b.status === 'disputed');
+  const suspendedUsers = users.filter((u) => u.status === 'suspended');
+  const suspendedPages = socialPages.filter((p) => p.status === 'suspended');
+  const totalSuspendedCount = suspendedUsers.length + suspendedPages.length;
+
+  const filteredUsers = users.filter((u) => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      u.fullName.toLowerCase().includes(q) ||
+      u.displayName.toLowerCase().includes(q) ||
+      (u.username || '').toLowerCase().includes(q) ||
+      (u.email || '').toLowerCase().includes(q) ||
+      u.walletId.toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="max-w-4xl mx-auto w-full px-4 py-4 space-y-4 pb-24">
-      {/* Top Banner & Notification Bar */}
+      {/* Top Banner */}
       <div className="bg-white border border-[#EFE3DB] rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-[#FAF4F0] text-[#FF4A70] border border-[#E5D7CE] flex items-center justify-center font-black text-lg shrink-0">
             👑
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-base font-extrabold text-[#2D151E]">
-                JudmiSpark Admin & Finance Hub
+                Judmi Admin & Moderation Hub
               </h2>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/20">
-                {isSuperAdmin ? 'Super Admin' : 'Wallet Approver'}
+                {isSuperAdmin ? 'Super Admin' : canApprove ? 'Wallet Approver' : 'Broadcast Delegate'}
               </span>
             </div>
             <p className="text-xs text-[#8A767E] mt-0.5">
-              Logged in as <strong className="text-[#2D151E]">{currentUser.displayName}</strong> ({currentUser.email || currentUser.phoneNumber})
+              {currentUser.displayName} • {currentUser.email || currentUser.phoneNumber}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Desktop notification permissions toggle */}
-          {notifPermission === 'granted' ? (
-            <button
-              type="button"
-              onClick={handleTestAlert}
-              className="py-1.5 px-3 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-              title="Test chime and browser pop-up"
-            >
-              <Bell size={13} className="text-emerald-600" />
-              <span>Browser Alerts Active (Test)</span>
-            </button>
-          ) : (
+          {notifPermission !== 'granted' && (
             <button
               type="button"
               onClick={handleRequestNotificationPermission}
-              className="py-1.5 px-3 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-md shadow-rose-500/20"
-              title="Enable desktop notifications for top-ups & cashouts"
+              className="py-1.5 px-3 rounded-full bg-[#FF4A70] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
             >
-              <Bell size={13} />
-              <span>Enable Browser Alerts</span>
+              <Bell size={13} /> Enable Alerts
             </button>
           )}
-
           <button
             type="button"
             onClick={onExitAdmin}
-            className="py-1.5 px-3 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] text-xs font-semibold border border-[#E5D7CE] transition cursor-pointer"
+            className="py-1.5 px-3 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] text-xs font-semibold border border-[#E5D7CE] cursor-pointer"
           >
             ← Back to App
           </button>
         </div>
       </div>
 
+      {banner && (
+        <div
+          className={`p-3 rounded-2xl text-xs flex items-center justify-between ${
+            banner.type === 'success'
+              ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border border-rose-200 text-rose-700'
+          }`}
+        >
+          <span>{banner.message}</span>
+          <button type="button" onClick={() => setBanner(null)} className="cursor-pointer">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       {/* Main Tabs */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 p-1 bg-white border border-[#EFE3DB] rounded-2xl text-xs font-semibold shadow-2xs">
-        <button
-          type="button"
-          onClick={() => setActiveTab('finance')}
-          className={`py-2 rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer font-bold ${
-            activeTab === 'finance' ? 'bg-[#FF4A70] text-white shadow-xs' : 'text-[#8A767E] hover:text-[#2D151E]'
-          }`}
-        >
-          <CreditCard size={14} />
-          <span>Finances</span>
-          {(pendingTopUps.length + pendingWithdrawals.length) > 0 && (
-            <span className={`w-4 h-4 rounded-full text-[10px] font-black flex items-center justify-center ${
-              activeTab === 'finance' ? 'bg-white text-[#FF4A70]' : 'bg-[#FF4A70] text-white'
-            }`}>
-              {pendingTopUps.length + pendingWithdrawals.length}
+      <div className="flex flex-wrap gap-1.5 p-1.5 bg-white border border-[#EFE3DB] rounded-2xl text-xs font-bold shadow-2xs">
+        {canApprove && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('finance')}
+            className={`px-3 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'finance' ? 'bg-[#FF4A70] text-white' : 'text-[#8A767E]'
+            }`}
+          >
+            <CreditCard size={13} />
+            <span>Finances ({pendingTopUps.length + pendingWithdrawals.length})</span>
+          </button>
+        )}
+        {canApprove && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('kyc')}
+            className={`px-3 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'kyc' ? 'bg-[#FF4A70] text-white' : 'text-[#8A767E]'
+            }`}
+          >
+            <ShieldCheck size={13} />
+            <span>KYC ({pendingKyc.length})</span>
+          </button>
+        )}
+        {canApprove && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('disputes')}
+            className={`px-3 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'disputes' ? 'bg-[#FF4A70] text-white' : 'text-[#8A767E]'
+            }`}
+          >
+            <Scale size={13} />
+            <span>Disputes ({disputedEscrows.length + disputedRides.length})</span>
+          </button>
+        )}
+        {canApprove && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('users')}
+            className={`px-3 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'users' ? 'bg-[#FF4A70] text-white' : 'text-[#8A767E]'
+            }`}
+          >
+            <Users size={13} />
+            <span>Users ({users.length})</span>
+          </button>
+        )}
+        {canBroadcast && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('broadcasts')}
+            className={`px-3 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'broadcasts' ? 'bg-[#FF4A70] text-white' : 'text-[#8A767E]'
+            }`}
+          >
+            <Radio size={13} />
+            <span>Broadcasts ({broadcasts.length})</span>
+          </button>
+        )}
+        {canApprove && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('ads')}
+            className={`px-3 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'ads' ? 'bg-[#FF4A70] text-white' : 'text-[#8A767E]'
+            }`}
+          >
+            <Megaphone size={13} />
+            <span>Ads ({ads.length})</span>
+          </button>
+        )}
+        {canApprove && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('voice_reports')}
+            className={`px-3 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'voice_reports' ? 'bg-[#FF4A70] text-white' : 'text-[#8A767E]'
+            }`}
+          >
+            <ShieldAlert size={13} />
+            <span>
+              Reports ({reports.filter((r) => r.status === 'pending').length}
+              {totalSuspendedCount > 0 ? ` · ${totalSuspendedCount} Suspended` : ''})
             </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('users')}
-          className={`py-2 rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer font-bold ${
-            activeTab === 'users' ? 'bg-[#FF4A70] text-white shadow-xs' : 'text-[#8A767E] hover:text-[#2D151E]'
-          }`}
-        >
-          <Users size={14} />
-          <span>Users & Roles ({users.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('voice_reports')}
-          className={`py-2 rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer font-bold ${
-            activeTab === 'voice_reports' ? 'bg-[#FF4A70] text-white shadow-xs' : 'text-[#8A767E] hover:text-[#2D151E]'
-          }`}
-        >
-          <ShieldAlert size={14} />
-          <span>Reports ({reports.filter(r => r.status === 'pending').length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('ads')}
-          className={`py-2 rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer font-bold ${
-            activeTab === 'ads' ? 'bg-[#FF4A70] text-white shadow-xs' : 'text-[#8A767E] hover:text-[#2D151E]'
-          }`}
-        >
-          <Megaphone size={14} />
-          <span>Ads ({ads.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('audit')}
-          className={`py-2 rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer font-bold ${
-            activeTab === 'audit' ? 'bg-[#FF4A70] text-white shadow-xs' : 'text-[#8A767E] hover:text-[#2D151E]'
-          }`}
-        >
-          <FileText size={14} />
-          <span>Audit Logs</span>
-        </button>
+          </button>
+        )}
+        {(canApprove || canBroadcast) && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('support')}
+            className={`px-3 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'support' ? 'bg-[#FF4A70] text-white' : 'text-[#8A767E]'
+            }`}
+          >
+            <MessageSquare size={13} />
+            <span>Support Inbox ({supportThreads.length})</span>
+          </button>
+        )}
+        {canApprove && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('analytics')}
+            className={`px-3 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'analytics' ? 'bg-[#FF4A70] text-white' : 'text-[#8A767E]'
+            }`}
+          >
+            <Activity size={13} />
+            <span>Live ({analytics.activeUsersLast90s.length})</span>
+          </button>
+        )}
+        {canApprove && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('audit')}
+            className={`px-3 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'audit' ? 'bg-[#FF4A70] text-white' : 'text-[#8A767E]'
+            }`}
+          >
+            <FileText size={13} />
+            <span>Audit</span>
+          </button>
+        )}
       </div>
 
-      {/* ============================================================ */}
-      {/* TAB: FINANCES & APPROVAL WORKFLOWS */}
-      {/* ============================================================ */}
+      {/* TAB: FINANCES & LOW-FLOAT QUEUE */}
       {activeTab === 'finance' && (
         <div className="space-y-4">
-          {/* Sub-tabs for Finance */}
-          <div className="flex flex-wrap items-center gap-2 border-b border-[#EFE3DB] pb-2">
-            <button
-              type="button"
-              onClick={() => setFinanceSubTab('topups')}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                financeSubTab === 'topups'
-                  ? 'bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white shadow-xs'
-                  : 'bg-white text-[#8A767E] hover:text-[#2D151E] border border-[#E5D7CE]'
-              }`}
-            >
-              <span>Top-Up Approvals</span>
-              {pendingTopUps.length > 0 && (
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                  financeSubTab === 'topups' ? 'bg-white text-[#FF4A70]' : 'bg-[#FF4A70] text-white'
-                }`}>
-                  {pendingTopUps.length}
-                </span>
+          {/* Gateway Float Bar */}
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-extrabold text-[#2D151E]">
+                Instant Payout Gateway Float:{' '}
+                <span className="text-[#FF4A70]">{gatewayConfig.fapshiFloatCfa.toLocaleString()} CFA</span>
+              </p>
+              <p className="text-[11px] text-[#8A767E]">
+                Withdrawals exceeding available float automatically queue as `QUEUED_LOW_FLOAT`.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleTopUpGatewayFloat(50000)}
+                className="py-1.5 px-3 rounded-full bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+              >
+                +50,000 CFA Float
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTopUpGatewayFloat(-gatewayConfig.fapshiFloatCfa)}
+                className="py-1.5 px-3 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#8A767E] text-xs font-bold cursor-pointer"
+                title="Test low-float queue trigger"
+              >
+                Set 0 Float
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {[
+              { id: 'topups', label: `Top-Ups (${pendingTopUps.length})` },
+              { id: 'withdrawals', label: `Cashouts & Queue (${pendingWithdrawals.length})` },
+              { id: 'intl_manual', label: 'Intl & Manual Wallet' },
+              { id: 'payment_info', label: 'Payment Info' },
+              { id: 'ledger', label: `Ledger (${transactions.length})` }
+            ].map((st) => (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => setFinanceSubTab(st.id as typeof financeSubTab)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
+                  financeSubTab === st.id
+                    ? 'bg-[#2D151E] text-white'
+                    : 'bg-white border border-[#E5D7CE] text-[#8A767E]'
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
+
+          {financeSubTab === 'topups' && (
+            <div className="space-y-2.5">
+              {pendingTopUps.length === 0 ? (
+                <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
+                  No pending top-up screenshots.
+                </div>
+              ) : (
+                pendingTopUps.map((tx) => {
+                  const txUser = users.find((u) => u.id === tx.userId);
+                  const isIntl = tx.provider === 'INTL_MANUAL' || tx.provider === 'BITCOIN';
+                  return (
+                    <div key={tx.id} className="bg-white border border-[#EFE3DB] rounded-3xl p-4 flex flex-col sm:flex-row justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        {tx.screenshotUrl && (
+                          <img
+                            src={tx.screenshotUrl}
+                            alt="Proof"
+                            onClick={() => setSelectedScreenshot({ url: tx.screenshotUrl!, tx })}
+                            className="w-14 h-14 rounded-2xl object-cover cursor-pointer border border-[#E5D7CE]"
+                          />
+                        )}
+                        <div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="text-xs font-extrabold text-[#2D151E]">
+                              {tx.cfaAmount.toLocaleString()} CFA
+                            </p>
+                            {isIntl && (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                {tx.provider === 'BITCOIN' ? 'Bitcoin / Intl' : 'Intl Manual'}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-[#8A767E]">
+                            {txUser ? `${txUser.displayName} (${txUser.nationality || 'Cameroon'}) • ` : ''}
+                            Ref: {tx.reference} • {tx.providerReference || tx.momoNumber || 'Manual Proof'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setRejectingTx({ tx, reason: 'Receipt not verified.' })}
+                          className="py-1.5 px-3 rounded-full bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer"
+                        >
+                          Reject
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleApproveTopUp(tx.id)}
+                          className="py-1.5 px-3.5 rounded-full bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                        >
+                          Approve
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
               )}
-            </button>
+            </div>
+          )}
 
-            <button
-              type="button"
-              onClick={() => setFinanceSubTab('withdrawals')}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                financeSubTab === 'withdrawals'
-                  ? 'bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white shadow-xs'
-                  : 'bg-white text-[#8A767E] hover:text-[#2D151E] border border-[#E5D7CE]'
-              }`}
-            >
-              <span>Cashout Requests</span>
-              {pendingWithdrawals.length > 0 && (
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                  financeSubTab === 'withdrawals' ? 'bg-white text-[#FF4A70]' : 'bg-[#FF4A70] text-white'
-                }`}>
-                  {pendingWithdrawals.length}
-                </span>
+          {financeSubTab === 'withdrawals' && (
+            <div className="space-y-2.5">
+              {pendingWithdrawals.length === 0 ? (
+                <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
+                  No pending or low-float queued withdrawals.
+                </div>
+              ) : (
+                pendingWithdrawals.map((tx) => {
+                  const isQueued = tx.status === 'QUEUED_LOW_FLOAT';
+                  const isIntl = tx.provider === 'INTL_MANUAL' || tx.provider === 'BITCOIN';
+                  return (
+                    <div
+                      key={tx.id}
+                      className={`bg-white border rounded-3xl p-4 flex flex-col sm:flex-row justify-between gap-3 ${
+                        isQueued ? 'border-orange-300 bg-orange-50/30' : 'border-[#EFE3DB]'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-extrabold text-[#2D151E]">
+                            {tx.cfaAmount.toLocaleString()} CFA Net
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              isQueued
+                                ? 'bg-orange-100 text-orange-700'
+                                : 'bg-amber-100 text-amber-700'
+                            }`}
+                          >
+                            {isQueued ? 'QUEUED LOW FLOAT' : 'PENDING'}
+                          </span>
+                          {isIntl && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                              Intl Manual Payout
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[#8A767E] mt-0.5">
+                          To: <strong>{tx.momoNumber}</strong> ({tx.momoAccountName}) • {tx.provider}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRejectingTx({
+                              tx,
+                              reason: isQueued ? 'Refunded from low-float queue.' : 'Payout details mismatch.'
+                            })
+                          }
+                          className="py-1.5 px-3 rounded-full bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer"
+                        >
+                          {isQueued ? 'Refund to Wallet' : 'Reject'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setApprovingWithdrawalModal({
+                              tx,
+                              providerRef: `PAYOUT-${Date.now().toString().slice(-6)}`
+                            })
+                          }
+                          className="py-1.5 px-3.5 rounded-full bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                        >
+                          {isQueued ? 'Retry Payout' : 'Approve & Send'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
               )}
-            </button>
+            </div>
+          )}
 
+          {financeSubTab === 'intl_manual' && (
+            <div className="space-y-4">
+              {/* International Bitcoin / Manual Payment Instructions */}
+              <form onSubmit={handleSaveIntlConfig} className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-3">
+                <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
+                  <Globe size={15} className="text-[#FF4A70]" /> International Deposits & Bitcoin Instructions
+                </h3>
+                <p className="text-[11px] text-[#8A767E]">
+                  Shown to users outside Cameroon so they can deposit/withdraw via admin or Bitcoin (processed within ~2 hours).
+                </p>
+                <div className="space-y-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#8A767E] mb-1">Bitcoin / Payment Link or Address</label>
+                    <input
+                      type="text"
+                      value={intlConfig.bitcoinAddressOrLink}
+                      onChange={(e) => setIntlConfigState({ ...intlConfig, bitcoinAddressOrLink: e.target.value })}
+                      placeholder="bc1q... or https://..."
+                      className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#8A767E] mb-1">Processing ETA Label</label>
+                    <input
+                      type="text"
+                      value={intlConfig.processingEtaText}
+                      onChange={(e) => setIntlConfigState({ ...intlConfig, processingEtaText: e.target.value })}
+                      placeholder="Any time from now to 2 hours"
+                      className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#8A767E] mb-1">Instructions (English)</label>
+                    <textarea
+                      rows={2}
+                      value={intlConfig.instructionsEn}
+                      onChange={(e) => setIntlConfigState({ ...intlConfig, instructionsEn: e.target.value })}
+                      className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#8A767E] mb-1">Instructions (Français)</label>
+                    <textarea
+                      rows={2}
+                      value={intlConfig.instructionsFr}
+                      onChange={(e) => setIntlConfigState({ ...intlConfig, instructionsFr: e.target.value })}
+                      className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
+                    />
+                  </div>
+                </div>
+                <button type="submit" className="py-2.5 px-5 rounded-full bg-[#FF4A70] text-white text-xs font-bold cursor-pointer flex items-center gap-1.5">
+                  <Save size={13} /> Save International Payment Instructions
+                </button>
+              </form>
+
+              {/* Manual Wallet Credit / Deduct */}
+              <form onSubmit={handleManualWalletAdjustment} className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-3">
+                <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
+                  <CreditCard size={15} className="text-emerald-600" /> Manual User Wallet Add / Deduct
+                </h3>
+                <p className="text-[11px] text-[#8A767E]">
+                  Manually credit deposits or deduct manual withdrawals for international & support users.
+                </p>
+
+                <div className="space-y-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#8A767E] mb-1">Select User</label>
+                    <select
+                      value={manualAdjUserId}
+                      onChange={(e) => setManualAdjUserId(e.target.value)}
+                      className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-semibold text-[#2D151E]"
+                    >
+                      {users.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.displayName} ({u.nationality || 'Cameroon'}) — {storage.calculateAvailableBalanceCfa(u.id).toLocaleString()} CFA
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setManualAdjDirection('add')}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 cursor-pointer ${
+                        manualAdjDirection === 'add'
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-[#FAF4F0] text-[#2D151E] border-[#E5D7CE]'
+                      }`}
+                    >
+                      <PlusCircle size={14} /> Credit / Add (+)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setManualAdjDirection('deduct')}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 cursor-pointer ${
+                        manualAdjDirection === 'deduct'
+                          ? 'bg-rose-600 text-white border-rose-600'
+                          : 'bg-[#FAF4F0] text-[#2D151E] border-[#E5D7CE]'
+                      }`}
+                    >
+                      <MinusCircle size={14} /> Withdraw / Deduct (-)
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={manualAdjAmount}
+                      onChange={(e) => setManualAdjAmount(e.target.value)}
+                      placeholder="Amount in CFA (e.g. 10000)"
+                      className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={manualAdjReason}
+                      onChange={(e) => setManualAdjReason(e.target.value)}
+                      placeholder="Reason / Bitcoin TX ID / Note"
+                      className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className={`py-2.5 px-5 rounded-full text-white text-xs font-extrabold cursor-pointer ${
+                    manualAdjDirection === 'add' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
+                  }`}
+                >
+                  {manualAdjDirection === 'add' ? 'Credit User Wallet' : 'Deduct From User Wallet'}
+                </button>
+              </form>
+            </div>
+          )}
+
+          {financeSubTab === 'payment_info' && (
+            <form onSubmit={handleSavePaymentInfo} className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-3">
+              <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
+                <Smartphone size={15} className="text-[#FF4A70]" /> Platform MoMo Payment Info
+              </h3>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={paymentInfo.mtnMomoNumber}
+                  onChange={(e) => setPaymentInfoState({ ...paymentInfo, mtnMomoNumber: e.target.value })}
+                  placeholder="MTN Number"
+                  className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
+                />
+                <input
+                  type="text"
+                  value={paymentInfo.mtnMomoName}
+                  onChange={(e) => setPaymentInfoState({ ...paymentInfo, mtnMomoName: e.target.value })}
+                  placeholder="MTN Account Name"
+                  className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
+                />
+                <input
+                  type="text"
+                  value={paymentInfo.orangeMoneyNumber}
+                  onChange={(e) => setPaymentInfoState({ ...paymentInfo, orangeMoneyNumber: e.target.value })}
+                  placeholder="Orange Number"
+                  className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
+                />
+                <input
+                  type="text"
+                  value={paymentInfo.orangeMoneyName}
+                  onChange={(e) => setPaymentInfoState({ ...paymentInfo, orangeMoneyName: e.target.value })}
+                  placeholder="Orange Account Name"
+                  className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
+                />
+              </div>
+              <button type="submit" className="py-2.5 px-5 rounded-full bg-[#FF4A70] text-white text-xs font-bold cursor-pointer flex items-center gap-1.5">
+                <Save size={13} /> Save Payment Info
+              </button>
+            </form>
+          )}
+
+          {financeSubTab === 'ledger' && (
+            <div className="space-y-2">
+              {transactions.map((tx) => {
+                const cfaVal = tx.cfaAmount || (tx.sparks || 0) * 500;
+                return (
+                  <div key={tx.id} className="bg-white border border-[#EFE3DB] p-3 rounded-2xl flex items-center justify-between text-xs">
+                    <div className="min-w-0">
+                      <p className="font-bold text-[#2D151E] truncate">{tx.note || tx.transactionType}</p>
+                      <p className="text-[10px] text-[#8A767E]">
+                        {tx.userId} • {tx.status} • {tx.reference}
+                      </p>
+                    </div>
+                    <strong className="text-[#FF4A70] shrink-0">{cfaVal.toLocaleString()} CFA</strong>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB: KYC VERIFICATION REVIEW QUEUE */}
+      {activeTab === 'kyc' && (
+        <div className="space-y-3">
+          {kycSubmissions.length === 0 ? (
+            <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
+              No KYC submissions found.
+            </div>
+          ) : (
+            kycSubmissions.map((sub) => (
+              <div key={sub.id} className="bg-white border border-[#EFE3DB] rounded-3xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-sm font-extrabold text-[#2D151E]">{sub.userName}</h4>
+                    <p className="text-[11px] text-[#8A767E]">
+                      Document: {sub.documentType.replace('_', ' ')} • Submitted {new Date(sub.submittedAt).toLocaleString()}
+                    </p>
+                  </div>
+                  <span
+                    className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase ${
+                      sub.status === 'approved'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : sub.status === 'rejected'
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-amber-100 text-amber-700'
+                    }`}
+                  >
+                    {sub.status}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <span className="text-[10px] font-bold text-[#8A767E] block mb-1">1. Front ID</span>
+                    <img src={sub.frontPhotoUrl} alt="Front" className="w-full h-24 object-cover rounded-xl border border-[#E5D7CE]" />
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold text-[#8A767E] block mb-1">2. Back ID</span>
+                    <img src={sub.backPhotoUrl} alt="Back" className="w-full h-24 object-cover rounded-xl border border-[#E5D7CE]" />
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold text-[#8A767E] block mb-1">3. Selfie + ID</span>
+                    <img src={sub.selfieWithDocUrl} alt="Selfie" className="w-full h-24 object-cover rounded-xl border border-[#E5D7CE]" />
+                  </div>
+                </div>
+
+                {sub.status === 'pending' && (
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#EFE3DB]">
+                    <button
+                      type="button"
+                      onClick={() => setInspectingKYC(sub)}
+                      className="py-1.5 px-3 rounded-full bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer"
+                    >
+                      Reject
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleReviewKYC(sub.id, true)}
+                      className="py-1.5 px-4 rounded-full bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Approve & Verify
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* TAB: DISPUTE ARBITRATION */}
+      {activeTab === 'disputes' && (
+        <div className="space-y-3">
+          {disputedEscrows.length === 0 && disputedRides.length === 0 ? (
+            <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
+              No active Escrow or Travel disputes awaiting arbitration.
+            </div>
+          ) : (
+            <>
+              {disputedEscrows.map((esc) => {
+                const pct = splitPercentById[esc.id] ?? 50;
+                return (
+                  <div key={esc.id} className="bg-white border border-[#EFE3DB] rounded-3xl p-4 space-y-3">
+                    <div className="flex justify-between">
+                      <div>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700">
+                          ESCROW DISPUTE
+                        </span>
+                        <h4 className="text-sm font-extrabold text-[#2D151E] mt-1">{esc.title}</h4>
+                        <p className="text-[11px] text-[#8A767E]">
+                          {esc.clientName} (Client) vs {esc.workerName} (Worker) • {(esc.lockedCfa ?? (esc.lockedSparks || 0) * 500).toLocaleString()} CFA at stake
+                        </p>
+                        {esc.disputeReason && (
+                          <p className="text-xs text-rose-700 mt-1">Reason: {esc.disputeReason}</p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-xs font-bold">
+                        <span>Worker Share: {pct}%</span>
+                        <span>Client Refund: {100 - pct}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={pct}
+                        onChange={(e) =>
+                          setSplitPercentById({ ...splitPercentById, [esc.id]: parseInt(e.target.value, 10) })
+                        }
+                        className="w-full accent-[#FF4A70]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleResolveEscrowDispute(esc)}
+                      className="py-2 px-4 rounded-full bg-[#2D151E] text-white text-xs font-bold cursor-pointer"
+                    >
+                      Settle Split & Close Dispute
+                    </button>
+                  </div>
+                );
+              })}
+
+              {disputedRides.map((bk) => {
+                const pct = splitPercentById[bk.id] ?? 50;
+                return (
+                  <div key={bk.id} className="bg-white border border-[#EFE3DB] rounded-3xl p-4 space-y-3">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">
+                      TRAVEL DISPUTE
+                    </span>
+                    <h4 className="text-sm font-extrabold text-[#2D151E]">
+                      Booking {bk.boardingCode} • {(bk.escrowCfa ?? (bk.escrowSparks || 0) * 500).toLocaleString()} CFA
+                    </h4>
+                    <p className="text-xs text-rose-700">Reason: {bk.disputeReason || 'Disputed trip'}</p>
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-xs font-bold">
+                        <span>Driver Share: {pct}%</span>
+                        <span>Passenger Refund: {100 - pct}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={pct}
+                        onChange={(e) =>
+                          setSplitPercentById({ ...splitPercentById, [bk.id]: parseInt(e.target.value, 10) })
+                        }
+                        className="w-full accent-[#FF4A70]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleResolveRideDispute(bk)}
+                      className="py-2 px-4 rounded-full bg-[#2D151E] text-white text-xs font-bold cursor-pointer"
+                    >
+                      Settle Travel Dispute
+                    </button>
+                  </div>
+                );
+              })}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* TAB: USERS, KYC INSPECT, SUSPEND/REINSTATE, REPORT HISTORY & DELEGATION */}
+      {activeTab === 'users' && (
+        <div className="space-y-3">
+          {totalSuspendedCount > 0 && (
+            <div className="bg-amber-50 border border-amber-300 rounded-3xl p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-black text-amber-900 flex items-center gap-1.5">
+                  <AlertTriangle size={14} className="text-amber-600" />
+                  <span>Suspended — Awaiting Admin Action ({totalSuspendedCount})</span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('voice_reports')}
+                  className="text-[11px] font-bold text-[#FF4A70] hover:underline cursor-pointer"
+                >
+                  Open Suspension Queue →
+                </button>
+              </div>
+              <p className="text-[11px] text-amber-800">
+                {suspendedUsers.length} user(s) and {suspendedPages.length} social page(s) are suspended and awaiting reinstate or permanent ban.
+              </p>
+            </div>
+          )}
+
+          <div className="relative">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A767E]" />
+            <input
+              type="text"
+              value={userSearch}
+              onChange={(e) => setUserSearch(e.target.value)}
+              placeholder="Search users by name, @username, email, or Wallet ID..."
+              className="w-full pl-9 pr-3 py-2.5 bg-white border border-[#E5D7CE] rounded-2xl text-xs text-[#2D151E]"
+            />
+          </div>
+
+          {filteredUsers.map((u) => {
+            const uKyc = kycSubmissions.find((k) => k.userId === u.id);
+            return (
+              <div key={u.id} className="bg-white border border-[#EFE3DB] p-4 rounded-3xl space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <img src={u.profilePicture} alt={u.displayName} className="w-11 h-11 rounded-2xl object-cover" />
+                    <div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <h4 className="text-sm font-bold text-[#2D151E]">
+                          {u.fullName} {u.username && `(@${u.username})`}
+                        </h4>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] uppercase">
+                          {u.status}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#8A767E]">
+                        {u.email || u.phoneNumber} • {u.town} ({u.nationality || 'Cameroon'}) • {u.walletId} ({storage.calculateAvailableBalanceCfa(u.id).toLocaleString()} CFA)
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setActiveSupportThread({ userId: u.id, userName: u.displayName })}
+                      className="py-1 px-2.5 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/25 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <MessageSquare size={11} /> Message
+                    </button>
+                    {uKyc && (
+                      <button
+                        type="button"
+                        onClick={() => setInspectingKYC(uKyc)}
+                        className="py-1 px-2.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Eye size={11} /> KYC
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setHistoryUser(u)}
+                      className="py-1 px-2.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[11px] font-bold cursor-pointer"
+                    >
+                      Reports ({reports.filter((r) => r.targetUserId === u.id).length})
+                    </button>
+                    {isSuperAdmin && u.id !== currentUser.id && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            storage.toggleWalletApprover(u.id, currentUser);
+                            refreshAll();
+                          }}
+                          className={`py-1 px-2.5 rounded-full text-[11px] font-bold border cursor-pointer ${
+                            u.canApproveWallets ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-[#FAF4F0] border-[#E5D7CE]'
+                          }`}
+                        >
+                          {u.canApproveWallets ? 'Approver ✓' : 'Make Approver'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            storage.toggleBroadcastDelegate(u.id, currentUser);
+                            refreshAll();
+                          }}
+                          className={`py-1 px-2.5 rounded-full text-[11px] font-bold border cursor-pointer ${
+                            u.canSendBroadcasts ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-[#FAF4F0] border-[#E5D7CE]'
+                          }`}
+                        >
+                          {u.canSendBroadcasts ? 'Broadcast ✓' : 'Delegate Broadcast'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            storage.setUserAccountStatus(
+                              u.id,
+                              u.status === 'active' ? 'suspended' : 'active',
+                              currentUser,
+                              u.status === 'active' ? 'Suspended by admin' : 'Reinstated by admin'
+                            );
+                            refreshAll();
+                          }}
+                          className="py-1 px-2.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-bold cursor-pointer"
+                        >
+                          {u.status === 'active' ? 'Suspend' : 'Reinstate'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            storage.setUserAccountStatus(
+                              u.id,
+                              u.status === 'banned' ? 'active' : 'banned',
+                              currentUser
+                            );
+                            refreshAll();
+                          }}
+                          className="py-1 px-2.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer"
+                        >
+                          {u.status === 'banned' ? 'Unban' : 'Ban'}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* TAB: BROADCAST ANNOUNCEMENTS & FIRST-TIME CUSTOMER WELCOME */}
+      {activeTab === 'broadcasts' && (
+        <div className="space-y-4">
+          {/* Auto Welcome Message to First-Time Customers */}
+          <form onSubmit={handleSaveWelcomeConfig} className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
+                  <MessageSquare size={15} className="text-[#FF4A70]" /> First-Time Customer Welcome Message
+                </h3>
+                <p className="text-[11px] text-[#8A767E]">
+                  Automatically sent to every newly registered user in their Support Chat & Notifications.
+                </p>
+              </div>
+              <label className="flex items-center gap-2 text-xs font-bold text-[#2D151E] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={welcomeConfig.enabled}
+                  onChange={(e) => setWelcomeConfigState({ ...welcomeConfig, enabled: e.target.checked })}
+                  className="w-4 h-4 accent-[#FF4A70]"
+                />
+                <span>Active</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-bold uppercase text-[#8A767E]">English Welcome Title & Body</label>
+                <input
+                  type="text"
+                  value={welcomeConfig.titleEn}
+                  onChange={(e) => setWelcomeConfigState({ ...welcomeConfig, titleEn: e.target.value })}
+                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs font-bold"
+                />
+                <textarea
+                  rows={2}
+                  value={welcomeConfig.messageEn}
+                  onChange={(e) => setWelcomeConfigState({ ...welcomeConfig, messageEn: e.target.value })}
+                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-bold uppercase text-[#8A767E]">French Welcome Title & Body</label>
+                <input
+                  type="text"
+                  value={welcomeConfig.titleFr}
+                  onChange={(e) => setWelcomeConfigState({ ...welcomeConfig, titleFr: e.target.value })}
+                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs font-bold"
+                />
+                <textarea
+                  rows={2}
+                  value={welcomeConfig.messageFr}
+                  onChange={(e) => setWelcomeConfigState({ ...welcomeConfig, messageFr: e.target.value })}
+                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs"
+                />
+              </div>
+            </div>
+
+            <button type="submit" className="py-2 px-4 rounded-full bg-[#2D151E] text-white text-xs font-bold cursor-pointer flex items-center gap-1.5">
+              <Save size={13} /> Save First-Time Welcome Message
+            </button>
+          </form>
+
+          <form onSubmit={handleSendBroadcast} className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-3">
+            <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
+              <Radio size={15} className="text-[#FF4A70]" /> Send Pop-Up Broadcast Announcement
+            </h3>
+            <input
+              type="text"
+              required
+              value={broadcastForm.title}
+              onChange={(e) => setBroadcastForm({ ...broadcastForm, title: e.target.value })}
+              placeholder="Announcement Title"
+              className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
+            />
+            <textarea
+              rows={3}
+              required
+              value={broadcastForm.message}
+              onChange={(e) => setBroadcastForm({ ...broadcastForm, message: e.target.value })}
+              placeholder="System-wide or town-targeted announcement message..."
+              className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={broadcastForm.targetTown}
+                onChange={(e) => setBroadcastForm({ ...broadcastForm, targetTown: e.target.value })}
+                className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
+              >
+                <option value="All">All Towns (System-Wide)</option>
+                {CAMEROON_TOWN_NAMES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={broadcastForm.expiresHours}
+                onChange={(e) =>
+                  setBroadcastForm({ ...broadcastForm, expiresHours: parseInt(e.target.value, 10) })
+                }
+                className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
+              >
+                <option value={6}>Expires in 6 hours</option>
+                <option value={24}>Expires in 24 hours</option>
+                <option value={72}>Expires in 3 days</option>
+              </select>
+            </div>
+            <button type="submit" className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-xs font-extrabold cursor-pointer">
+              Publish Pop-Up Broadcast
+            </button>
+          </form>
+
+          {broadcasts.map((b) => {
+            const expired = new Date(b.expiresAt).getTime() <= Date.now();
+            return (
+              <div key={b.id} className="bg-white border border-[#EFE3DB] rounded-2xl p-4 space-y-1">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-extrabold text-[#2D151E]">{b.title}</h4>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${expired ? 'bg-gray-100 text-gray-500' : 'bg-emerald-100 text-emerald-700'}`}>
+                    {expired ? 'Expired' : 'Active'} • {b.readByUserIds.length} read
+                  </span>
+                </div>
+                <p className="text-xs text-[#8A767E]">{b.message}</p>
+                <p className="text-[10px] text-[#8A767E]">
+                  Target: {b.targetTown} • By {b.senderName} • Expires {new Date(b.expiresAt).toLocaleString()}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* TAB: SPONSORED ADS */}
+      {activeTab === 'ads' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-[#8A767E]">Targeted Local Sponsored Ads</span>
             <button
               type="button"
-              onClick={() => setFinanceSubTab('payment_info')}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                financeSubTab === 'payment_info'
-                  ? 'bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white shadow-xs'
-                  : 'bg-white text-[#8A767E] hover:text-[#2D151E] border border-[#E5D7CE]'
-              }`}
+              onClick={() => setIsCreatingAd(true)}
+              className="py-1.5 px-3.5 rounded-full bg-[#FF4A70] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
             >
-              <Smartphone size={13} />
-              <span>Admin MoMo Payment Info</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setFinanceSubTab('ledger')}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                financeSubTab === 'ledger'
-                  ? 'bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white shadow-xs'
-                  : 'bg-white text-[#8A767E] hover:text-[#2D151E] border border-[#E5D7CE]'
-              }`}
-            >
-              <span>All Ledger Records ({transactions.length})</span>
+              <Plus size={13} /> Create Ad
             </button>
           </div>
 
-          {/* 1. TOP-UP APPROVALS (SCREENSHOTS) */}
-          {financeSubTab === 'topups' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs text-[#8A767E]">
-                <span>Review user payment screenshots and approve Spark deposits</span>
-                <span className="font-bold text-[#FF4A70]">{pendingTopUps.length} pending top-up requests</span>
-              </div>
-
-              {pendingTopUps.length === 0 ? (
-                <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center space-y-2 shadow-2xs">
-                  <div className="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
-                    <CheckCircle2 size={20} />
-                  </div>
-                  <p className="text-sm font-bold text-[#2D151E]">All Top-Ups Caught Up!</p>
-                  <p className="text-xs text-[#8A767E] max-w-sm mx-auto">
-                    When users make a MoMo deposit and upload their receipt screenshot, it will appear here for verification.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {pendingTopUps.map(tx => {
-                    const requester = users.find(u => u.id === tx.userId);
-                    return (
-                      <div 
-                        key={tx.id}
-                        className="bg-white border border-[#EFE3DB] hover:border-[#E5D7CE] rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition shadow-sm"
-                      >
-                        <div className="flex items-start sm:items-center gap-3.5">
-                          {/* Screenshot preview trigger */}
-                          {tx.screenshotUrl ? (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedScreenshot({ url: tx.screenshotUrl!, tx })}
-                              className="relative group shrink-0 cursor-pointer"
-                              title="Click to view full screenshot"
-                            >
-                              <img
-                                src={tx.screenshotUrl}
-                                alt="Payment Proof"
-                                className="w-16 h-16 rounded-2xl object-cover border border-[#FF4A70]/40 group-hover:scale-105 transition"
-                              />
-                              <span className="absolute inset-0 bg-black/40 rounded-2xl opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[10px] font-bold transition">
-                                Zoom
-                              </span>
-                            </button>
-                          ) : (
-                            <div className="w-16 h-16 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] flex items-center justify-center text-[#8A767E] shrink-0">
-                              <ImageIcon size={20} />
-                            </div>
-                          )}
-
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <h4 className="text-sm font-bold text-[#2D151E]">
-                                {requester?.displayName || requester?.fullName || 'User'} ({tx.userId})
-                              </h4>
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/20">
-                                {tx.provider === 'ORANGE_MONEY' ? 'Orange Money' : 'MTN MoMo'}
-                              </span>
-                            </div>
-
-                            <p className="text-xs text-[#2D151E] mt-1">
-                              Sender Phone: <strong className="text-[#FF4A70] font-mono">{tx.providerReference || tx.momoNumber}</strong> • Ref: <span className="font-mono text-[#8A767E]">{tx.reference}</span>
-                            </p>
-
-                            <p className="text-[11px] text-[#8A767E] mt-0.5">
-                              Submitted {new Date(tx.createdAt).toLocaleDateString()} at {new Date(tx.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                            </p>
-
-                            {tx.screenshotUrl && (
-                              <button
-                                type="button"
-                                onClick={() => setSelectedScreenshot({ url: tx.screenshotUrl!, tx })}
-                                className="text-[11px] text-[#FF4A70] hover:underline font-semibold flex items-center gap-1 mt-1 cursor-pointer"
-                              >
-                                <ImageIcon size={12} />
-                                <span>Inspect Payment Screenshot Proof</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Amount and Action Buttons */}
-                        <div className="flex sm:flex-col items-center sm:items-end justify-between border-t sm:border-t-0 border-[#EFE3DB] pt-3 sm:pt-0 gap-2 shrink-0">
-                          <div className="text-left sm:text-right">
-                            <span className="text-base font-black text-[#FF4A70] block">{tx.sparks} SPARKS</span>
-                            <span className="text-xs font-bold text-[#2D151E]">{tx.cfaAmount.toLocaleString()} CFA</span>
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setRejectingTx({ tx, reason: 'Payment receipt could not be verified on MoMo statement.' })}
-                              className="py-1.5 px-3 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold border border-rose-200 transition cursor-pointer"
-                            >
-                              Reject
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleApproveTopUp(tx.id)}
-                              className="py-1.5 px-3.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition cursor-pointer flex items-center gap-1"
-                            >
-                              <CheckCircle2 size={13} />
-                              <span>Approve & Credit</span>
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* 2. WITHDRAWAL CASHOUT APPROVALS */}
-          {financeSubTab === 'withdrawals' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs text-[#8A767E]">
-                <span>Verify user balance and dispatch cashouts to their Mobile Money number</span>
-                <span className="font-bold text-[#FF4A70]">{pendingWithdrawals.length} pending cashout requests</span>
-              </div>
-
-              {pendingWithdrawals.length === 0 ? (
-                <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center space-y-2 shadow-2xs">
-                  <div className="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
-                    <CheckCircle2 size={20} />
-                  </div>
-                  <p className="text-sm font-bold text-[#2D151E]">No Pending Withdrawals</p>
-                  <p className="text-xs text-[#8A767E] max-w-sm mx-auto">
-                    When users request to cash out their Sparks to Mobile Money, their MoMo number and account name will show here.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {pendingWithdrawals.map(tx => {
-                    const requester = users.find(u => u.id === tx.userId);
-                    return (
-                      <div 
-                        key={tx.id}
-                        className="bg-white border border-[#EFE3DB] hover:border-[#E5D7CE] rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition shadow-sm"
-                      >
-                        <div className="flex items-start sm:items-center gap-3.5">
-                          <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-500 border border-rose-200 flex items-center justify-center font-bold text-sm shrink-0">
-                            💸
-                          </div>
-
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <h4 className="text-sm font-bold text-[#2D151E]">
-                                {requester?.displayName || requester?.fullName || 'User'}
-                              </h4>
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/20">
-                                {tx.provider === 'ORANGE_MONEY' ? 'Orange Money' : 'MTN MoMo'}
-                              </span>
-                            </div>
-
-                            <div className="bg-[#FAF4F0] border border-[#EFE3DB] rounded-xl p-2.5 mt-1.5 text-xs space-y-0.5">
-                              <p className="text-[#2D151E]">
-                                📱 Send to MoMo #: <strong className="text-[#FF4A70] font-mono text-sm">{tx.momoNumber || tx.providerReference}</strong>
-                              </p>
-                              <p className="text-[#8A767E]">
-                                👤 Registered Account Name: <strong className="text-[#2D151E]">{tx.momoAccountName || 'Account Name Unspecified'}</strong>
-                              </p>
-                            </div>
-
-                            <p className="text-[11px] text-[#8A767E] mt-1">
-                              Requested {new Date(tx.createdAt).toLocaleDateString()} at {new Date(tx.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • Ref: {tx.reference}
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* Amount & Actions */}
-                        <div className="flex sm:flex-col items-center sm:items-end justify-between border-t sm:border-t-0 border-[#EFE3DB] pt-3 sm:pt-0 gap-2 shrink-0">
-                          <div className="text-left sm:text-right">
-                            <span className="text-base font-black text-[#2D151E] block">{tx.cfaAmount.toLocaleString()} CFA</span>
-                            <span className="text-xs text-[#8A767E]">({tx.sparks} Sparks deducted)</span>
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setRejectingTx({ tx, reason: 'MoMo number or registered account name does not match.' })}
-                              className="py-1.5 px-3 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold border border-rose-200 transition cursor-pointer"
-                            >
-                              Reject
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleApproveWithdrawal(tx)}
-                              className="py-1.5 px-3.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition cursor-pointer flex items-center gap-1"
-                            >
-                              <CheckCircle2 size={13} />
-                              <span>Sent & Approve</span>
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* 3. ADMIN PAYMENT INFO CONFIGURATION */}
-          {financeSubTab === 'payment_info' && (
-            <form onSubmit={handleSavePaymentInfo} className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-4 shadow-sm">
-              <div>
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[#2D151E] flex items-center gap-1.5">
-                    <Smartphone size={16} className="text-[#FF4A70]" />
-                    <span>Configure Platform Payment Information</span>
-                  </h3>
-                  {paymentSavedMsg && (
-                    <span className="text-xs font-bold text-emerald-600 flex items-center gap-1 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                      <Check size={12} />
-                      <span>Saved Successfully!</span>
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-[#8A767E] mt-1">
-                  Users see these phone numbers and instructions on the Top-Up page when transferring money to buy Sparks.
-                </p>
-              </div>
-
-              {/* MTN Mobile Money Section */}
-              <div className="bg-[#FAF4F0] border border-[#EFE3DB] rounded-2xl p-4 space-y-3">
-                <span className="text-xs font-bold text-amber-700 uppercase tracking-wider block">
-                  1. MTN Mobile Money Details
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs text-[#2D151E] font-semibold mb-1">
-                      MTN MoMo Phone Number
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={paymentInfo.mtnMomoNumber}
-                      onChange={(e) => setPaymentInfoState({ ...paymentInfo, mtnMomoNumber: e.target.value })}
-                      placeholder="e.g. +237 671 234 567"
-                      className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70] font-mono"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs text-[#2D151E] font-semibold mb-1">
-                      MTN Account Name (Display to users)
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={paymentInfo.mtnMomoName}
-                      onChange={(e) => setPaymentInfoState({ ...paymentInfo, mtnMomoName: e.target.value })}
-                      placeholder="e.g. JudmiSpark Official (Gabriel N.)"
-                      className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Orange Money Section */}
-              <div className="bg-[#FAF4F0] border border-[#EFE3DB] rounded-2xl p-4 space-y-3">
-                <span className="text-xs font-bold text-orange-700 uppercase tracking-wider block">
-                  2. Orange Money Details
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs text-[#2D151E] font-semibold mb-1">
-                      Orange Money Phone Number
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={paymentInfo.orangeMoneyNumber}
-                      onChange={(e) => setPaymentInfoState({ ...paymentInfo, orangeMoneyNumber: e.target.value })}
-                      placeholder="e.g. +237 690 123 456"
-                      className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70] font-mono"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs text-[#2D151E] font-semibold mb-1">
-                      Orange Money Account Name
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={paymentInfo.orangeMoneyName}
-                      onChange={(e) => setPaymentInfoState({ ...paymentInfo, orangeMoneyName: e.target.value })}
-                      placeholder="e.g. JudmiSpark Official"
-                      className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Instructions and notes */}
-              <div>
-                <label className="block text-xs text-[#2D151E] font-semibold mb-1">
-                  Payment Instructions Shown to Users
-                </label>
-                <textarea
-                  rows={3}
-                  value={paymentInfo.instructionsEn}
-                  onChange={(e) => setPaymentInfoState({ ...paymentInfo, instructionsEn: e.target.value })}
-                  placeholder="e.g. Send the exact amount via MTN MoMo or Orange Money. Once sent, take a screenshot of the confirmation SMS and upload it below."
-                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
+          {isCreatingAd && (
+            <form onSubmit={handleCreateAd} className="bg-white border border-[#EFE3DB] p-4 rounded-3xl space-y-3">
+              <input
+                type="text"
+                required
+                value={newAd.title}
+                onChange={(e) => setNewAd({ ...newAd, title: e.target.value })}
+                placeholder="Ad Title"
+                className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs"
+              />
+              <textarea
+                rows={2}
+                value={newAd.description}
+                onChange={(e) => setNewAd({ ...newAd, description: e.target.value })}
+                placeholder="Ad Description"
+                className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="date"
+                  value={newAd.startDate}
+                  onChange={(e) => setNewAd({ ...newAd, startDate: e.target.value })}
+                  className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs"
+                />
+                <input
+                  type="date"
+                  value={newAd.endDate}
+                  onChange={(e) => setNewAd({ ...newAd, endDate: e.target.value })}
+                  className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs"
                 />
               </div>
-
-              <div className="pt-2">
-                <button
-                  type="submit"
-                  className="py-2.5 px-6 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-md shadow-rose-500/20 transition cursor-pointer"
-                >
-                  <Save size={14} />
-                  <span>Save Payment Information</span>
+              <div className="flex flex-wrap gap-1.5">
+                {['Bamenda', 'Douala', 'Yaoundé', 'Buea', 'Limbe', 'Bafoussam'].map((town) => {
+                  const checked = newAd.targetTowns.includes(town);
+                  return (
+                    <button
+                      key={town}
+                      type="button"
+                      onClick={() =>
+                        setNewAd({
+                          ...newAd,
+                          targetTowns: checked
+                            ? newAd.targetTowns.filter((t) => t !== town)
+                            : [...newAd.targetTowns, town]
+                        })
+                      }
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer ${
+                        checked ? 'bg-[#FF4A70] text-white border-[#FF4A70]' : 'bg-[#FAF4F0] border-[#E5D7CE]'
+                      }`}
+                    >
+                      {town}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setIsCreatingAd(false)} className="flex-1 py-2 rounded-full bg-[#FAF4F0] text-xs font-bold cursor-pointer">
+                  Cancel
+                </button>
+                <button type="submit" className="flex-1 py-2 rounded-full bg-[#FF4A70] text-white text-xs font-bold cursor-pointer">
+                  Schedule Ad
                 </button>
               </div>
             </form>
           )}
 
-          {/* 4. ALL TRANSACTIONS LEDGER */}
-          {financeSubTab === 'ledger' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs text-[#8A767E]">
-                <span>Complete platform financial transaction records</span>
-                <span>Total: {transactions.length}</span>
+          {ads.map((ad) => (
+            <div key={ad.id} className="bg-white border border-[#EFE3DB] p-4 rounded-2xl flex items-center justify-between gap-3">
+              <div>
+                <h4 className="text-xs font-extrabold text-[#2D151E]">{ad.title}</h4>
+                <p className="text-[11px] text-[#8A767E]">
+                  Towns: {ad.targetTowns.join(', ')} • {ad.impressions} views • {ad.clicks} clicks
+                </p>
               </div>
-
-              <div className="space-y-2">
-                {transactions.map(tx => (
-                  <div key={tx.id} className="bg-white border border-[#EFE3DB] p-3.5 rounded-2xl flex items-center justify-between gap-3 shadow-2xs">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h4 className="text-xs font-bold text-[#2D151E]">{tx.note || `${tx.transactionType} Transaction`}</h4>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          tx.status === 'COMPLETED' 
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' 
-                            : tx.status === 'PENDING'
-                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                            : 'bg-rose-50 text-rose-700 border border-rose-200'
-                        }`}>
-                          {tx.status}
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-[#8A767E] mt-0.5">
-                        User: {tx.userId} • Ref: {tx.reference} • {new Date(tx.createdAt).toLocaleString()}
-                        {tx.reviewedBy && ` • Reviewed by: ${tx.reviewedBy}`}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-3 shrink-0">
-                      <div className="text-right">
-                        <span className="text-xs font-black text-[#FF4A70] block">{tx.sparks} SPK</span>
-                        <span className="text-[10px] text-[#8A767E]">{tx.cfaAmount.toLocaleString()} CFA</span>
-                      </div>
-
-                      {tx.screenshotUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setSelectedScreenshot({ url: tx.screenshotUrl!, tx })}
-                          className="p-1.5 rounded-lg bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#FF4A70] border border-[#E5D7CE] transition cursor-pointer"
-                          title="View Screenshot"
-                        >
-                          <ImageIcon size={14} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  storage.setAds(ads.map((a) => (a.id === ad.id ? { ...a, active: !a.active } : a)));
+                  refreshAll();
+                }}
+                className="py-1 px-3 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-xs font-bold cursor-pointer"
+              >
+                {ad.active ? 'Pause' : 'Activate'}
+              </button>
             </div>
-          )}
+          ))}
         </div>
       )}
 
-      {/* ============================================================ */}
-      {/* TAB: USERS & APPROVER ACCESS */}
-      {/* ============================================================ */}
-      {activeTab === 'users' && (
+      {/* TAB: REPORTS (VOICE, SOCIAL PAGE SCAM REPORTS & AUTO-SUSPENSION QUEUE) */}
+      {activeTab === 'voice_reports' && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between text-xs text-[#8A767E]">
-            <span>Registered platform members & permissions</span>
-            <span>Total Users: {users.length}</span>
-          </div>
+          {/* Suspended — Awaiting Admin Action Queue */}
+          {totalSuspendedCount > 0 && (
+            <div className="bg-amber-50 border border-amber-300 rounded-3xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-black text-amber-900 flex items-center gap-1.5 uppercase tracking-wide">
+                  <AlertTriangle size={14} className="text-amber-600" />
+                  <span>Suspended — Awaiting Admin Action ({totalSuspendedCount})</span>
+                </h3>
+                <span className="text-[10px] font-bold text-amber-800">
+                  Auto-triggered after &gt;8 unique reports or manual suspension
+                </span>
+              </div>
 
-          <div className="space-y-3">
-            {users.map(u => {
-              const uBalance = storage.calculateSparkBalance(u.id);
-              return (
-                <div key={u.id} className="bg-white border border-[#EFE3DB] p-4 rounded-3xl space-y-3 shadow-2xs">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <img 
-                        src={u.profilePicture} 
-                        alt={u.displayName} 
-                        className="w-12 h-12 rounded-2xl object-cover border border-[#E5D7CE] shrink-0"
+              {suspendedUsers.map((su) => {
+                const distinctReporters = new Set(
+                  reports
+                    .filter((r) => r.targetType !== 'social_page' && r.targetUserId === su.id)
+                    .map((r) => r.reporterId)
+                ).size;
+                return (
+                  <div
+                    key={`susp_u_${su.id}`}
+                    className="bg-white border border-amber-200 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src={su.profilePicture}
+                        alt={su.displayName}
+                        className="w-10 h-10 rounded-xl object-cover shrink-0"
                       />
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h4 className="text-sm font-bold text-[#2D151E]">{u.fullName} ({u.displayName})</h4>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                            u.status === 'banned' ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          }`}>
-                            {u.status}
-                          </span>
-                          {u.role === 'admin' && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/20">
-                              Admin
-                            </span>
-                          )}
-                          {u.canApproveWallets && u.role !== 'admin' && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                              Wallet Approver
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-[#8A767E] mt-0.5">
-                          ✉️ {u.email || 'No email'} • 📞 {u.phoneNumber} • 📍 {u.town} ({u.nationality}) • Wallet: <span className="text-[#FF4A70] font-mono font-bold">{u.walletId}</span> ({uBalance} SPK)
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[#2D151E] truncate">
+                          User: {su.displayName} {su.username && `(@${su.username})`}
+                        </p>
+                        <p className="text-[10px] text-[#8A767E]">
+                          {distinctReporters} distinct reporter(s) ·{' '}
+                          {su.suspensionReason || 'Suspended awaiting admin action'}
                         </p>
                       </div>
                     </div>
-
-                    {/* Action buttons */}
-                    <div className="flex items-center gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#EFE3DB]">
-                      {/* Grant/Revoke Wallet Approver Access (Only Super Admin can toggle) */}
-                      {isSuperAdmin && u.id !== currentUser.id && (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleApprover(u)}
-                          className={`py-1.5 px-3 rounded-full text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
-                            u.canApproveWallets 
-                              ? 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200' 
-                              : 'bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] border-[#E5D7CE]'
-                          }`}
-                          title="Grant or remove rights to view & approve wallet top-ups/cashouts"
-                        >
-                          {u.canApproveWallets ? <UserCheck size={13} className="text-blue-600" /> : <ShieldCheck size={13} />}
-                          <span>{u.canApproveWallets ? 'Approver Granted' : 'Make Approver'}</span>
-                        </button>
-                      )}
-
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => handleToggleUserStatus(u)}
-                        className={`py-1.5 px-3 rounded-full text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
-                          u.status === 'banned'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                            : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                        }`}
+                        onClick={() => {
+                          storage.setUserAccountStatus(su.id, 'active', currentUser, 'Reinstated by admin after review');
+                          setBanner({ type: 'success', message: `Reinstated user ${su.displayName}.` });
+                          refreshAll();
+                        }}
+                        className="py-1.5 px-3 rounded-full bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
                       >
-                        <Ban size={13} />
-                        <span>{u.status === 'banned' ? 'Unban' : 'Ban User'}</span>
+                        Reinstate
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          storage.setUserAccountStatus(su.id, 'banned', currentUser, 'Permanently banned by admin after review');
+                          setBanner({ type: 'success', message: `Permanently banned ${su.displayName}.` });
+                          refreshAll();
+                        }}
+                        className="py-1.5 px-3 rounded-full bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        Ban Permanently
                       </button>
                     </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+                );
+              })}
 
-      {/* ============================================================ */}
-      {/* TAB: VOICE REPORTS */}
-      {/* ============================================================ */}
-      {activeTab === 'voice_reports' && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between text-xs text-[#8A767E]">
-            <span>Community moderation voice impersonation tickets</span>
-            <span>Pending: {reports.filter(r => r.status === 'pending').length}</span>
-          </div>
-
-          <div className="space-y-3">
-            {reports.map(report => {
-              const targetUser = users.find(u => u.id === report.targetUserId);
-              return (
-                <div key={report.id} className="bg-white border border-[#EFE3DB] p-4 rounded-3xl space-y-3 shadow-2xs">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="text-sm font-bold text-[#2D151E]">
-                        Report against: {targetUser?.displayName || 'Unknown User'}
-                      </h4>
-                      <p className="text-xs text-[#8A767E]">{report.details}</p>
+              {suspendedPages.map((sp) => {
+                const distinctReporters = new Set(
+                  reports
+                    .filter((r) => r.targetType === 'social_page' && r.targetId === sp.id)
+                    .map((r) => r.reporterId)
+                ).size;
+                return (
+                  <div
+                    key={`susp_p_${sp.id}`}
+                    className="bg-white border border-amber-200 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src={sp.avatarUrl}
+                        alt={sp.name}
+                        className="w-10 h-10 rounded-xl object-cover shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[#2D151E] truncate">
+                          Social Page: {sp.name} (@{sp.handle})
+                        </p>
+                        <p className="text-[10px] text-[#8A767E]">
+                          {distinctReporters} distinct reporter(s) · Owner: {sp.ownerName} ·{' '}
+                          {sp.suspensionReason || 'Suspended awaiting admin action'}
+                        </p>
+                      </div>
                     </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          storage.setSocialPageStatus(sp.id, 'active', currentUser, 'Page reinstated by admin after review');
+                          setBanner({ type: 'success', message: `Reinstated page ${sp.name}.` });
+                          refreshAll();
+                        }}
+                        className="py-1.5 px-3 rounded-full bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        Reinstate Page
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          storage.setSocialPageStatus(sp.id, 'banned', currentUser, 'Page permanently banned by admin');
+                          setBanner({ type: 'success', message: `Permanently banned page ${sp.name}.` });
+                          refreshAll();
+                        }}
+                        className="py-1.5 px-3 rounded-full bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        Ban Page
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      report.status === 'pending' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-[#FAF4F0] text-[#8A767E] border border-[#E5D7CE]'
-                    }`}>
+          {reports.length === 0 ? (
+            <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
+              No moderation reports submitted.
+            </div>
+          ) : (
+            reports.map((report) => {
+              const isPageReport = report.targetType === 'social_page';
+              return (
+                <div key={report.id} className="bg-white border border-[#EFE3DB] p-4 rounded-3xl space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                        <span
+                          className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full uppercase ${
+                            isPageReport
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              : 'bg-amber-50 text-amber-700 border border-amber-200'
+                          }`}
+                        >
+                          {isPageReport ? 'Social Page Report' : 'User / Voice Report'}
+                        </span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FAF4F0] text-[#8A767E] border border-[#E5D7CE]">
+                          {report.category}
+                        </span>
+                      </div>
+                      <h4 className="text-sm font-bold text-[#2D151E]">{report.targetUserName}</h4>
+                      <p className="text-xs text-[#8A767E] mt-0.5">{report.details || report.reason}</p>
+                      <p className="text-[10px] text-[#8A767E] mt-1">
+                        Reported by: {report.reporterName || report.reporterId} • {new Date(report.createdAt).toLocaleString()}
+                      </p>
+                    </div>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] uppercase">
                       {report.status}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                  {report.evidencePhotos && report.evidencePhotos.length > 0 && (
                     <div>
-                      <span className="text-[11px] font-bold text-[#2D151E] block mb-1">
-                        1. Registration Voice Print:
+                      <span className="text-[10px] font-bold text-[#8A767E] block mb-1.5">
+                        Uploaded Evidence ({report.evidencePhotos.length})
                       </span>
-                      <AudioPlayer
-                        audioUrl={report.registrationVoiceUrl || ''}
-                        duration={report.registrationVoiceDuration || 5}
-                        userName="Registration"
-                        seed={report.id + '_reg'}
-                      />
+                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                        {report.evidencePhotos.map((img, i) => (
+                          <img
+                            key={i}
+                            src={img}
+                            alt={`Evidence ${i + 1}`}
+                            onClick={() => setEvidencePhotoPreview(img)}
+                            className="w-full h-20 object-cover rounded-xl border border-[#E5D7CE] cursor-pointer hover:opacity-90"
+                          />
+                        ))}
+                      </div>
                     </div>
+                  )}
 
-                    <div>
-                      <span className="text-[11px] font-bold text-[#2D151E] block mb-1">
-                        2. Chat Voice Note In Question:
-                      </span>
-                      <AudioPlayer
-                        audioUrl={report.conversationVoiceUrl || ''}
-                        duration={5}
-                        userName="Chat Note"
-                        seed={report.id + '_chat'}
-                      />
+                  {report.registrationVoiceUrl && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <AudioPlayer audioUrl={report.registrationVoiceUrl} duration={report.registrationVoiceDuration || 5} userName="Reg" seed={report.id} />
+                      <AudioPlayer audioUrl={report.conversationVoiceUrl || ''} duration={5} userName="Chat" seed={report.id + 'c'} />
                     </div>
-                  </div>
+                  )}
 
                   {report.status === 'pending' && (
-                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#EFE3DB]">
+                    <div className="flex justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => handleResolveReport(report, 'dismissed')}
-                        className="py-1.5 px-3 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] text-xs font-semibold border border-[#E5D7CE] transition cursor-pointer"
+                        className="py-1.5 px-3 rounded-full bg-[#FAF4F0] text-xs font-bold cursor-pointer"
                       >
-                        Dismiss (Voices Match)
+                        Dismiss
                       </button>
                       <button
                         type="button"
                         onClick={() => handleResolveReport(report, 'resolved_ban')}
-                        className="py-1.5 px-3.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-md transition cursor-pointer"
+                        className="py-1.5 px-3.5 rounded-full bg-rose-600 text-white text-xs font-bold cursor-pointer"
                       >
-                        Ban Impersonator
+                        {isPageReport ? 'Ban Page' : 'Ban User'}
                       </button>
                     </div>
                   )}
                 </div>
               );
-            })}
-          </div>
+            })
+          )}
         </div>
       )}
 
-      {/* ============================================================ */}
-      {/* TAB: ADS & SPONSORS */}
-      {/* ============================================================ */}
-      {activeTab === 'ads' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-[#8A767E]">Discover feed injected advertisements</span>
-            <button
-              type="button"
-              onClick={() => setIsCreatingAd(true)}
-              className="py-1.5 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white text-xs font-bold flex items-center gap-1 cursor-pointer transition shadow-md shadow-rose-500/20"
-            >
-              <Plus size={14} />
-              <span>Create Ad</span>
-            </button>
+      {/* TAB: PLATFORM ADMIN SUPPORT INBOX */}
+      {activeTab === 'support' && (
+        <div className="space-y-3">
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl p-4 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-extrabold text-[#2D151E]">User Support Inbox</h3>
+              <p className="text-[11px] text-[#8A767E]">
+                Reply with text, pictures, or voice notes directly to members.
+              </p>
+            </div>
           </div>
 
-          {isCreatingAd && (
-            <form onSubmit={handleCreateAd} className="bg-white border border-[#EFE3DB] p-4 rounded-3xl space-y-3 shadow-sm">
-              <div className="flex justify-between items-center border-b border-[#EFE3DB] pb-2">
-                <h4 className="text-xs font-bold text-[#2D151E]">Create New Advertisement</h4>
-                <button type="button" onClick={() => setIsCreatingAd(false)} className="text-xs text-[#8A767E] hover:text-[#2D151E] cursor-pointer">Cancel</button>
-              </div>
-
-              <div>
-                <label className="block text-xs text-[#2D151E] font-semibold mb-1">Ad Title</label>
-                <input
-                  type="text"
-                  required
-                  value={newAd.title}
-                  onChange={(e) => setNewAd({ ...newAd, title: e.target.value })}
-                  placeholder="e.g. Star Lounge VIP Night"
-                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-[#2D151E] font-semibold mb-1">Description</label>
-                <textarea
-                  rows={2}
-                  value={newAd.description}
-                  onChange={(e) => setNewAd({ ...newAd, description: e.target.value })}
-                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-xs text-[#2D151E] font-semibold mb-1">Advertiser Name</label>
-                  <input
-                    type="text"
-                    value={newAd.advertiserName}
-                    onChange={(e) => setNewAd({ ...newAd, advertiserName: e.target.value })}
-                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-[#2D151E] font-semibold mb-1">CTA Button Text</label>
-                  <input
-                    type="text"
-                    value={newAd.ctaButtonText}
-                    onChange={(e) => setNewAd({ ...newAd, ctaButtonText: e.target.value })}
-                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs text-[#2D151E] font-semibold mb-1">Image URL</label>
-                <input
-                  type="url"
-                  value={newAd.imageUrl}
-                  onChange={(e) => setNewAd({ ...newAd, imageUrl: e.target.value })}
-                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-2 bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs rounded-full cursor-pointer shadow-md shadow-rose-500/20"
-              >
-                Publish Advertisement
-              </button>
-            </form>
-          )}
-
-          <div className="space-y-2">
-            {ads.map(ad => {
-              const ctr = ad.impressions > 0 ? ((ad.clicks / ad.impressions) * 100).toFixed(1) : '0.0';
+          {supportThreads.length === 0 ? (
+            <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
+              No support conversations yet. You can also click Message on any user in the Users tab.
+            </div>
+          ) : (
+            supportThreads.map((thread) => {
+              const u = users.find((usr) => usr.id === thread.userId);
               return (
-                <div key={ad.id} className="bg-white border border-[#EFE3DB] p-4 rounded-3xl flex items-center justify-between gap-3 shadow-2xs">
-                  <div className="flex items-center gap-3">
-                    <img src={ad.imageUrl} alt={ad.title} className="w-12 h-12 rounded-xl object-cover border border-[#E5D7CE]" />
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h4 className="text-xs font-bold text-[#2D151E]">{ad.title}</h4>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          ad.active ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-[#FAF4F0] text-[#8A767E] border border-[#E5D7CE]'
-                        }`}>
-                          {ad.active ? 'Active' : 'Paused'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#8A767E] truncate mt-0.5">{ad.description}</p>
-                      <div className="flex items-center gap-3 text-[10px] text-[#8A767E] mt-1">
-                        <span>👁️ {ad.impressions} views</span>
-                        <span>🖱️ {ad.clicks} clicks</span>
-                        <span className="text-[#FF4A70] font-semibold">CTR: {ctr}%</span>
-                      </div>
+                <div key={thread.userId} className="bg-white border border-[#EFE3DB] rounded-3xl p-4 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img src={thread.userPhoto} alt={thread.userName} className="w-11 h-11 rounded-2xl object-cover shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-[#2D151E] truncate">
+                        {thread.userName} {u ? `(${u.nationality || 'Cameroon'})` : ''}
+                      </p>
+                      <p className="text-[11px] text-[#8A767E] truncate">
+                        {thread.lastMessage.senderRole === 'admin' ? 'Admin: ' : ''}
+                        {thread.lastMessage.text || (thread.lastMessage.isVoiceNote ? 'Voice note' : 'Photo message')}
+                      </p>
+                      <p className="text-[10px] text-[#A8969E]">
+                        {new Date(thread.lastMessage.createdAt).toLocaleString()}
+                      </p>
                     </div>
                   </div>
-
                   <button
                     type="button"
-                    onClick={() => handleToggleAd(ad)}
-                    className="py-1 px-3 rounded-full bg-[#FAF4F0] text-[#2D151E] hover:bg-[#F2E7DF] text-xs font-semibold border border-[#E5D7CE] cursor-pointer"
+                    onClick={() => setActiveSupportThread({ userId: thread.userId, userName: thread.userName })}
+                    className="py-2 px-4 rounded-full bg-[#FF4A70] text-white text-xs font-bold shrink-0 cursor-pointer flex items-center gap-1.5"
                   >
-                    {ad.active ? 'Pause' : 'Activate'}
+                    <MessageSquare size={13} /> Reply
                   </button>
                 </div>
               );
-            })}
+            })
+          )}
+        </div>
+      )}
+
+      {/* TAB: LIVE ANALYTICS (90-SECOND HEARTBEAT & PAGE TRAFFIC) */}
+      {activeTab === 'analytics' && (
+        <div className="space-y-4">
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-2">
+            <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-2">
+              <Activity size={16} className="text-emerald-600" />
+              <span>Real-Time Active Users (90s Heartbeat): {analytics.activeUsersLast90s.length}</span>
+            </h3>
+            <div className="space-y-1.5">
+              {analytics.activeUsersLast90s.map((beat) => {
+                const usr = users.find((u) => u.id === beat.userId);
+                return (
+                  <div key={beat.userId} className="flex items-center justify-between text-xs p-2 rounded-xl bg-[#FAF4F0]">
+                    <span className="font-bold text-[#2D151E]">{usr?.displayName || beat.userId}</span>
+                    <span className="text-[#FF4A70] font-mono">/{beat.currentPage}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-2">
+            <h3 className="text-sm font-extrabold text-[#2D151E]">Page Traffic & Visit Duration</h3>
+            <div className="space-y-2">
+              {analytics.pageTraffic.map((stat) => {
+                const avg = stat.visits > 0 ? Math.round(stat.totalDurationSeconds / stat.visits) : 0;
+                return (
+                  <div key={stat.page} className="flex items-center justify-between p-2.5 rounded-xl bg-[#FAF4F0] text-xs">
+                    <span className="font-bold text-[#2D151E] uppercase">{stat.page}</span>
+                    <span className="text-[#8A767E]">
+                      {stat.visits} visits • Avg {avg}s / visit
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
 
-      {/* ============================================================ */}
       {/* TAB: AUDIT LOGS */}
-      {/* ============================================================ */}
       {activeTab === 'audit' && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between text-xs text-[#8A767E]">
-            <span>System audit trail & administrative events</span>
-            <span>Records: {logs.length}</span>
-          </div>
-
-          <div className="space-y-2">
-            {logs.map(log => (
-              <div key={log.id} className="bg-white border border-[#EFE3DB] p-3 rounded-2xl text-xs flex items-center justify-between shadow-2xs">
-                <div>
-                  <span className="font-mono text-[#FF4A70] font-bold mr-2">[{log.action}]</span>
-                  <span className="text-[#2D151E]">{log.reason}</span>
-                </div>
-                <span className="text-[10px] text-[#8A767E] shrink-0 ml-3">
-                  {new Date(log.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                </span>
+        <div className="space-y-2">
+          {logs.map((log) => (
+            <div key={log.id} className="bg-white border border-[#EFE3DB] p-3 rounded-2xl text-xs flex items-center justify-between">
+              <div>
+                <span className="font-mono text-[#FF4A70] font-bold mr-2">[{log.action}]</span>
+                <span className="text-[#2D151E]">{log.reason}</span>
               </div>
-            ))}
+              <span className="text-[10px] text-[#8A767E] shrink-0">
+                {new Date(log.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* MODAL: WITHDRAWAL PAYOUT CONFIRMATION (replaces prompt) */}
+      {approvingWithdrawalModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <form onSubmit={handleConfirmApproveWithdrawal} className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3 shadow-2xl">
+            <h3 className="text-sm font-extrabold text-[#2D151E]">Confirm Payout Dispatch</h3>
+            <p className="text-xs text-[#8A767E]">
+              Enter MoMo Transfer Reference for {approvingWithdrawalModal.tx.cfaAmount.toLocaleString()} CFA to {approvingWithdrawalModal.tx.momoNumber}:
+            </p>
+            <input
+              type="text"
+              value={approvingWithdrawalModal.providerRef}
+              onChange={(e) =>
+                setApprovingWithdrawalModal({ ...approvingWithdrawalModal, providerRef: e.target.value })
+              }
+              className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-mono"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setApprovingWithdrawalModal(null)} className="py-2 px-3 rounded-full bg-[#FAF4F0] text-xs font-bold cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" className="py-2 px-4 rounded-full bg-emerald-600 text-white text-xs font-bold cursor-pointer">
+                Confirm & Mark Sent
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: KYC INSPECT / REJECT */}
+      {inspectingKYC && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-[#2D151E]">KYC Inspection: {inspectingKYC.userName}</h3>
+              <button type="button" onClick={() => setInspectingKYC(null)} className="cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <img src={inspectingKYC.frontPhotoUrl} alt="Front" className="w-full h-24 object-cover rounded-xl" />
+              <img src={inspectingKYC.backPhotoUrl} alt="Back" className="w-full h-24 object-cover rounded-xl" />
+              <img src={inspectingKYC.selfieWithDocUrl} alt="Selfie" className="w-full h-24 object-cover rounded-xl" />
+            </div>
+            {inspectingKYC.status === 'pending' && (
+              <>
+                <input
+                  type="text"
+                  value={kycRejectReason}
+                  onChange={(e) => setKycRejectReason(e.target.value)}
+                  placeholder="Rejection reason (if rejecting)..."
+                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
+                />
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleReviewKYC(inspectingKYC.id, false)}
+                    className="py-2 px-3.5 rounded-full bg-rose-600 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Confirm Reject
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleReviewKYC(inspectingKYC.id, true)}
+                    className="py-2 px-3.5 rounded-full bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Approve KYC
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
 
-      {/* ============================================================ */}
-      {/* MODAL: FULL SCREENSHOT PREVIEW */}
-      {/* ============================================================ */}
-      {selectedScreenshot && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl flex flex-col">
-            <div className="p-3.5 border-b border-[#EFE3DB] flex items-center justify-between">
-              <div>
-                <span className="text-xs font-bold text-[#2D151E] flex items-center gap-1.5">
-                  <ImageIcon size={14} className="text-[#FF4A70]" />
-                  <span>MoMo Payment Screenshot Proof</span>
-                </span>
-                <span className="text-[10px] text-[#8A767E] block font-mono">
-                  Ref: {selectedScreenshot.tx.reference} • {selectedScreenshot.tx.sparks} Sparks ({selectedScreenshot.tx.cfaAmount.toLocaleString()} CFA)
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedScreenshot(null)}
-                className="p-1 text-[#8A767E] hover:text-[#2D151E] rounded-lg hover:bg-[#FAF4F0] cursor-pointer"
-              >
-                <X size={18} />
+      {/* MODAL: USER REPORT HISTORY */}
+      {historyUser && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-[#2D151E]">
+                Report History: {historyUser.displayName}
+              </h3>
+              <button type="button" onClick={() => setHistoryUser(null)} className="cursor-pointer">
+                <X size={16} />
               </button>
             </div>
-
-            <div className="p-4 flex items-center justify-center bg-[#FAF4F0] min-h-[300px]">
-              <img
-                src={selectedScreenshot.url}
-                alt="Payment Receipt"
-                className="max-h-[65vh] max-w-full rounded-2xl object-contain border border-[#E5D7CE] shadow-lg"
-              />
-            </div>
-
-            <div className="p-3.5 bg-[#FAF4F0] border-t border-[#EFE3DB] flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setSelectedScreenshot(null)}
-                className="py-2 px-4 rounded-full bg-white hover:bg-[#F2E7DF] text-[#2D151E] font-medium text-xs border border-[#E5D7CE] transition cursor-pointer"
-              >
-                Close
-              </button>
-
-              {selectedScreenshot.tx.status === 'PENDING' && (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const tx = selectedScreenshot.tx;
-                      setSelectedScreenshot(null);
-                      setRejectingTx({ tx, reason: 'MoMo transaction ID or receipt does not match operator records.' });
-                    }}
-                    className="py-2 px-3.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-bold cursor-pointer"
-                  >
-                    Reject
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const txId = selectedScreenshot.tx.id;
-                      setSelectedScreenshot(null);
-                      handleApproveTopUp(txId);
-                    }}
-                    className="py-2 px-4 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md shadow-emerald-600/25 transition cursor-pointer flex items-center gap-1.5"
-                  >
-                    <CheckCircle2 size={14} />
-                    <span>Approve Top-Up</span>
-                  </button>
-                </div>
+            <div className="max-h-60 overflow-y-auto space-y-2">
+              {reports.filter((r) => r.targetUserId === historyUser.id).length === 0 ? (
+                <p className="text-xs text-[#8A767E]">Clean record — 0 moderation reports.</p>
+              ) : (
+                reports
+                  .filter((r) => r.targetUserId === historyUser.id)
+                  .map((r) => (
+                    <div key={r.id} className="p-2.5 rounded-xl bg-[#FAF4F0] text-xs">
+                      <p className="font-bold text-[#2D151E]">{r.category} ({r.status})</p>
+                      <p className="text-[#8A767E]">{r.reason}</p>
+                    </div>
+                  ))
               )}
             </div>
           </div>
         </div>
       )}
 
-      {/* ============================================================ */}
-      {/* MODAL: REJECTION REASON PROMPT */}
-      {/* ============================================================ */}
-      {rejectingTx && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <AlertTriangle size={18} className="text-rose-500" />
-                <h3 className="text-sm font-bold text-[#2D151E]">
-                  Reject {rejectingTx.tx.transactionType === 'DEPOSIT' ? 'Top-Up' : 'Cashout'} Request
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRejectingTx(null)}
-                className="text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
-              >
-                ✕
+      {/* SCREENSHOT PREVIEW & REJECTION MODAL */}
+      {selectedScreenshot && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full overflow-hidden">
+            <div className="p-3.5 flex justify-between items-center border-b border-[#EFE3DB]">
+              <span className="text-xs font-bold">Screenshot Proof</span>
+              <button type="button" onClick={() => setSelectedScreenshot(null)} className="cursor-pointer">
+                <X size={16} />
               </button>
             </div>
+            <img src={selectedScreenshot.url} alt="Proof" className="w-full max-h-[60vh] object-contain bg-[#FAF4F0]" />
+          </div>
+        </div>
+      )}
 
-            <p className="text-xs text-[#8A767E]">
-              Provide a clear reason for rejecting this transaction. The user will receive an in-app notification with this reason.
-            </p>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-[#2D151E] mb-1">
-                Rejection Reason:
-              </label>
-              <textarea
-                rows={3}
-                required
-                value={rejectingTx.reason}
-                onChange={(e) => setRejectingTx({ ...rejectingTx, reason: e.target.value })}
-                className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-rose-500"
-              />
+      {rejectingTx && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-3 shadow-2xl">
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={16} className="text-rose-500" />
+              <h3 className="text-sm font-bold text-[#2D151E]">Provide Rejection / Refund Reason</h3>
             </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setRejectingTx(null)}
-                className="py-2 px-3.5 rounded-full bg-[#FAF4F0] text-[#2D151E] text-xs font-semibold border border-[#E5D7CE] hover:bg-[#F2E7DF] cursor-pointer"
-              >
+            <textarea
+              rows={3}
+              value={rejectingTx.reason}
+              onChange={(e) => setRejectingTx({ ...rejectingTx, reason: e.target.value })}
+              className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setRejectingTx(null)} className="py-2 px-3 rounded-full bg-[#FAF4F0] text-xs font-bold cursor-pointer">
                 Cancel
               </button>
-
               <button
                 type="button"
-                onClick={() => {
-                  if (rejectingTx.tx.transactionType === 'DEPOSIT') {
-                    handleConfirmRejectTopUp();
-                  } else {
-                    handleConfirmRejectWithdrawal();
-                  }
-                }}
-                className="py-2 px-4 rounded-full bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-md shadow-rose-600/30 cursor-pointer"
+                onClick={() =>
+                  rejectingTx.tx.transactionType === 'DEPOSIT'
+                    ? handleConfirmRejectTopUp()
+                    : handleConfirmRejectWithdrawal()
+                }
+                className="py-2 px-4 rounded-full bg-rose-600 text-white text-xs font-bold cursor-pointer"
               >
-                Confirm Rejection
+                Confirm
               </button>
             </div>
           </div>
         </div>
+      )}
+
+      {evidencePhotoPreview && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setEvidencePhotoPreview(null)}>
+          <div className="bg-white rounded-3xl max-w-md w-full overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="p-3.5 flex justify-between items-center border-b border-[#EFE3DB]">
+              <span className="text-xs font-bold text-[#2D151E]">Report Evidence</span>
+              <button type="button" onClick={() => setEvidencePhotoPreview(null)} className="cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+            <img src={evidencePhotoPreview} alt="Evidence" className="w-full max-h-[70vh] object-contain bg-[#FAF4F0]" />
+          </div>
+        </div>
+      )}
+
+      {activeSupportThread && (
+        <PlatformSupportChatModal
+          currentUser={currentUser}
+          asAdmin={true}
+          targetUserId={activeSupportThread.userId}
+          targetUserName={activeSupportThread.userName}
+          onClose={() => setActiveSupportThread(null)}
+          onRefresh={refreshAll}
+        />
       )}
     </div>
   );

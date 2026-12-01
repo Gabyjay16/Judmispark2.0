@@ -4,6 +4,8 @@ import {
   MatchConversation 
 } from '../types';
 import { storage } from '../utils/storage';
+import { useUserPresence } from '../utils/realtime';
+import { PresenceBadge } from './PresenceBadge';
 import { 
   Heart, 
   MessageCircle, 
@@ -15,6 +17,7 @@ import {
   MapPin,
   Lock,
   Trash2,
+  Ban,
   Check,
   CheckSquare,
   Square,
@@ -22,13 +25,15 @@ import {
   ChevronDown,
   AlertTriangle,
   Flame,
-  UserCheck
+  UserCheck,
+  Crown
 } from 'lucide-react';
 
 interface MatchViewProps {
   currentUser: UserProfile;
   onOpenChat: (conversation: MatchConversation, otherUser: UserProfile) => void;
   onOpenProfile: (user: UserProfile) => void;
+  onOpenPremium?: () => void;
 }
 
 type MatchesFilterTab = 'all' | 'likes' | 'awaiting' | 'active';
@@ -39,7 +44,8 @@ const STORAGE_KEY_SEEN_LIKE_USERS = 'judmispark_seen_like_user_ids';
 export const MatchView: React.FC<MatchViewProps> = ({
   currentUser,
   onOpenChat,
-  onOpenProfile
+  onOpenProfile,
+  onOpenPremium
 }) => {
   const [matchesList, setMatchesList] = useState<MatchConversation[]>([]);
   const [filterTab, setFilterTab] = useState<MatchesFilterTab>('all');
@@ -48,6 +54,8 @@ export const MatchView: React.FC<MatchViewProps> = ({
   const [swipedOpenId, setSwipedOpenId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showConfirmDeleteModal, setShowConfirmDeleteModal] = useState(false);
+  const [blockingTarget, setBlockingTarget] = useState<{ conv: MatchConversation; user: UserProfile } | null>(null);
+  const [showLikedYouLockModal, setShowLikedYouLockModal] = useState(false);
   
   // Track seen like profiles so they stop bouncing once opened
   const [seenLikeUserIds, setSeenLikeUserIds] = useState<Set<string>>(() => {
@@ -65,8 +73,8 @@ export const MatchView: React.FC<MatchViewProps> = ({
       next.add(user.id);
       try {
         localStorage.setItem(STORAGE_KEY_SEEN_LIKE_USERS, JSON.stringify(Array.from(next)));
-      } catch (err) {
-        console.error('Failed to save seen likes:', err);
+      } catch {
+        // Ignore storage quota error
       }
       return next;
     });
@@ -82,6 +90,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
     const rawMatches = storage.getMatches();
     const blocked = new Set(storage.getBlockedIds());
     const filtered = rawMatches.filter(m => 
+      m.status !== 'blocked' &&
       m.participants.includes(currentUser.id) &&
       !m.participants.some(p => p !== currentUser.id && blocked.has(p))
     );
@@ -127,10 +136,15 @@ export const MatchView: React.FC<MatchViewProps> = ({
       return;
     }
 
-    const lastSeenTime = parseInt(
-      localStorage.getItem(STORAGE_KEY_LAST_SEEN_AWAITING_TIME) || '0', 
-      10
-    );
+    let lastSeenTime = 0;
+    try {
+      lastSeenTime = parseInt(
+        localStorage.getItem(STORAGE_KEY_LAST_SEEN_AWAITING_TIME) || '0',
+        10
+      );
+    } catch {
+      lastSeenTime = 0;
+    }
 
     // If there is ANY awaiting match whose message/match arrived AFTER lastSeenTime:
     const hasUnseenAwaiting = awaitingReplyMatches.some(m => {
@@ -147,7 +161,11 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
   const markAwaitingAsSeen = () => {
     const now = Date.now();
-    localStorage.setItem(STORAGE_KEY_LAST_SEEN_AWAITING_TIME, now.toString());
+    try {
+      localStorage.setItem(STORAGE_KEY_LAST_SEEN_AWAITING_TIME, now.toString());
+    } catch {
+      // Ignore storage quota error
+    }
     setHasNewAwaitingAlert(false);
   };
 
@@ -251,6 +269,16 @@ export const MatchView: React.FC<MatchViewProps> = ({
     setToastMessage('Conversation deleted');
   };
 
+  const handleConfirmBlockUser = () => {
+    if (!blockingTarget) return;
+    storage.blockMatchUser(currentUser.id, blockingTarget.user.id, blockingTarget.conv.id);
+    const blockedName = blockingTarget.user.displayName;
+    setBlockingTarget(null);
+    setSwipedOpenId(null);
+    reloadMatches();
+    setToastMessage(`Blocked ${blockedName} from texting you in Match`);
+  };
+
   // Delete multiple selected conversations
   const handleDeleteMultiple = () => {
     if (selectedIds.size === 0) return;
@@ -299,6 +327,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
     const otherUser = getOtherUser(conv);
     if (!otherUser) return null;
 
+    const presence = useUserPresence(otherUser.id, `match_${conv.id}`, otherUser.lastSeenAt, currentUser.id);
     const isSelected = selectedIds.has(conv.id);
     const isOpen = swipedOpenId === conv.id;
     const [offsetX, setOffsetX] = useState(0);
@@ -352,11 +381,11 @@ export const MatchView: React.FC<MatchViewProps> = ({
         longPressTimerRef.current = null;
       }
 
-      // Allow sliding left up to -90px
+      // Allow sliding left up to -148px to reveal Block + Delete
       if (diff < 0) {
-        setOffsetX(Math.max(-90, diff));
+        setOffsetX(Math.max(-148, diff));
       } else if (isOpen && diff > 0) {
-        setOffsetX(Math.min(0, -80 + diff));
+        setOffsetX(Math.min(0, -144 + diff));
       }
     };
 
@@ -375,8 +404,8 @@ export const MatchView: React.FC<MatchViewProps> = ({
       if (isSelectionMode) return;
 
       // Check if swiped enough to snap open or close
-      if (offsetX < -45) {
-        setOffsetX(-80);
+      if (offsetX < -60) {
+        setOffsetX(-144);
         setSwipedOpenId(conv.id);
       } else {
         setOffsetX(0);
@@ -413,18 +442,33 @@ export const MatchView: React.FC<MatchViewProps> = ({
         className="relative overflow-hidden rounded-2xl select-none"
         onContextMenu={(e) => isSelectionMode && e.preventDefault()}
       >
-        {/* Hidden Red Delete Action underneath */}
+        {/* Hidden Block & Delete Actions underneath */}
         {!isSelectionMode && (
-          <div 
-            className="absolute inset-y-0 right-0 w-20 bg-rose-600 hover:bg-rose-700 flex flex-col items-center justify-center text-white cursor-pointer transition z-0"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleDeleteSingle(conv.id);
-            }}
-            title="Delete Conversation"
-          >
-            <Trash2 size={18} />
-            <span className="text-[10px] font-bold mt-1">Delete</span>
+          <div className="absolute inset-y-0 right-0 flex z-0">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setBlockingTarget({ conv, user: otherUser });
+              }}
+              className="w-[72px] bg-amber-600 hover:bg-amber-700 flex flex-col items-center justify-center text-white cursor-pointer transition"
+              title="Block user from texting"
+            >
+              <Ban size={17} />
+              <span className="text-[10px] font-bold mt-1">Block</span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleDeleteSingle(conv.id);
+              }}
+              className="w-[72px] bg-rose-600 hover:bg-rose-700 flex flex-col items-center justify-center text-white cursor-pointer transition"
+              title="Delete Conversation"
+            >
+              <Trash2 size={17} />
+              <span className="text-[10px] font-bold mt-1">Delete</span>
+            </button>
           </div>
         )}
 
@@ -439,7 +483,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
           onMouseLeave={handleTouchEnd}
           onClick={handleClick}
           style={{
-            transform: isSelectionMode ? 'none' : `translateX(${isOpen ? -80 : offsetX}px)`,
+            transform: isSelectionMode ? 'none' : `translateX(${isOpen ? -144 : offsetX}px)`,
             transition: isDragging ? 'none' : 'transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1)'
           }}
           className={`relative z-10 ${
@@ -481,6 +525,12 @@ export const MatchView: React.FC<MatchViewProps> = ({
                     : 'border-[#E5D7CE]'
                 }`}
               />
+              {presence.isOnline && (
+                <span
+                  title="Online now"
+                  className="absolute top-0 right-0 w-3.5 h-3.5 bg-emerald-500 rounded-full border-2 border-white shadow-xs"
+                />
+              )}
               {isAwaiting ? (
                 <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-[#FF4A70] rounded-full border-2 border-white" />
               ) : isLikeInitiated ? (
@@ -522,46 +572,76 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 )}
               </div>
 
+              <div className="mt-0.5">
+                <PresenceBadge
+                  userId={otherUser.id}
+                  roomId={`match_${conv.id}`}
+                  fallbackLastSeen={otherUser.lastSeenAt}
+                  currentUserId={currentUser.id}
+                  compact
+                />
+              </div>
+
               <p className={`text-xs truncate mt-0.5 ${
-                isAwaiting ? 'text-[#FF4A70] font-semibold' : 'text-[#8A767E]'
+                presence.isTyping
+                  ? 'text-[#FF4A70] font-semibold italic'
+                  : isAwaiting
+                  ? 'text-[#FF4A70] font-semibold'
+                  : 'text-[#8A767E]'
               }`}>
-                {!isAwaiting && conv.lastMessageSenderId === currentUser.id ? 'You: ' : ''}
-                {isAwaiting ? `"${conv.lastMessageText}"` : conv.lastMessageText}
+                {presence.isTyping
+                  ? `${otherUser.displayName} is typing...`
+                  : `${!isAwaiting && conv.lastMessageSenderId === currentUser.id ? 'You: ' : ''}${isAwaiting ? `"${conv.lastMessageText}"` : conv.lastMessageText}`}
               </p>
             </div>
           </div>
 
           {/* Right Action / Timestamp */}
-          {isAwaiting ? (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (isSelectionMode) {
-                  toggleSelectItem(conv.id);
-                } else {
-                  handleOpenConversation(conv, otherUser);
-                }
-              }}
-              className="py-1.5 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-extrabold text-xs shrink-0 flex items-center gap-1 shadow-md shadow-rose-500/20 transition hover:opacity-95 cursor-pointer"
-            >
-              <span>Reply</span>
-              <ArrowRight size={12} />
-            </button>
-          ) : (
-            <div className="text-right shrink-0">
-              <span className="text-[10px] text-[#8A767E] block">
-                {new Date(conv.lastMessageAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-              </span>
-              <div className="mt-1 flex items-center justify-end gap-1">
-                {isVoiceVerified ? (
-                  <span className="text-[10px] text-emerald-600 font-bold">Verified</span>
-                ) : (
-                  <span className="text-[10px] text-[#FF4A70] font-bold">Need Voice</span>
-                )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!isSelectionMode && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setBlockingTarget({ conv, user: otherUser });
+                }}
+                title={`Block ${otherUser.displayName} from texting`}
+                className="p-1.5 rounded-full text-[#8A767E] hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+              >
+                <Ban size={14} />
+              </button>
+            )}
+            {isAwaiting ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (isSelectionMode) {
+                    toggleSelectItem(conv.id);
+                  } else {
+                    handleOpenConversation(conv, otherUser);
+                  }
+                }}
+                className="py-1.5 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-extrabold text-xs shrink-0 flex items-center gap-1 shadow-md shadow-rose-500/20 transition hover:opacity-95 cursor-pointer"
+              >
+                <span>Reply</span>
+                <ArrowRight size={12} />
+              </button>
+            ) : (
+              <div className="text-right shrink-0">
+                <span className="text-[10px] text-[#8A767E] block">
+                  {new Date(conv.lastMessageAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </span>
+                <div className="mt-1 flex items-center justify-end gap-1">
+                  {isVoiceVerified ? (
+                    <span className="text-[10px] text-emerald-600 font-bold">Verified</span>
+                  ) : (
+                    <span className="text-[10px] text-[#FF4A70] font-bold">Need Voice</span>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
     );
@@ -621,45 +701,61 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
           <div className="flex items-center gap-3 overflow-x-auto pb-2 pt-1 no-scrollbar -mx-4 px-4">
             {newMatchesAndLikes.map(({ user, conv, type }) => {
+              const isLockedLikedYou = type === 'liked_you' && !currentUser.isPremium;
               const isUnseenLike = type === 'liked_you' && !seenLikeUserIds.has(user.id);
+              const likeRecord = likesReceived.find(l => l.fromUserId === user.id);
+              const isSuperLike = likeRecord?.type === 'super_like';
               return (
                 <button
                   key={user.id}
                   type="button"
                   id={`like-avatar-${user.id}`}
                   onClick={() => {
+                    if (isLockedLikedYou) {
+                      setShowLikedYouLockModal(true);
+                      return;
+                    }
                     markLikeAsSeenAndOpenProfile(user);
                   }}
                   className="flex flex-col items-center gap-1 shrink-0 group focus:outline-none transition active:scale-95 cursor-pointer"
                 >
                   <div className="relative">
-                    <div className="w-14 h-14 rounded-full p-0.5 bg-gradient-to-tr from-[#F73B66] via-[#FF5864] to-[#FF874F] group-hover:scale-105 transition-transform duration-200 shadow-md shadow-rose-500/20">
+                    <div className="w-14 h-14 rounded-full p-0.5 bg-gradient-to-tr from-[#F73B66] via-[#FF5864] to-[#FF874F] group-hover:scale-105 transition-transform duration-200 shadow-md shadow-rose-500/20 overflow-hidden">
                       <img 
                         src={user.profilePicture} 
-                        alt={user.displayName}
-                        className="w-full h-full rounded-full object-cover border-2 border-white" 
+                        alt={isLockedLikedYou ? 'Secret admirer' : user.displayName}
+                        className={`w-full h-full rounded-full object-cover border-2 border-white ${
+                          isLockedLikedYou ? 'blur-md scale-110' : ''
+                        }`} 
                       />
                     </div>
+                    {isLockedLikedYou && (
+                      <div className="absolute inset-0 flex items-center justify-center rounded-full bg-black/25 pointer-events-none">
+                        <Lock size={16} className="text-white drop-shadow" />
+                      </div>
+                    )}
 
-                    {/* Heart / Sparkle badge */}
-                    <div className={`absolute -bottom-1 -right-1 px-1.5 py-0.5 rounded-full text-[9px] font-black flex items-center gap-0.5 shadow-sm border border-white ${
-                      type === 'liked_you'
-                        ? isUnseenLike 
-                          ? 'bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white animate-bounce'
+                    {/* Compact Liked badge placed neatly at bottom edge */}
+                    <div className={`absolute -bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full text-[8px] font-bold leading-none flex items-center gap-0.5 shadow-xs border border-white whitespace-nowrap ${
+                      isSuperLike
+                        ? 'bg-amber-400 text-[#2D151E]'
+                        : type === 'liked_you'
+                        ? isUnseenLike
+                          ? 'bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white animate-pulse'
                           : 'bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white'
                         : 'bg-white text-[#FF4A70] border border-[#E5D7CE]'
                     }`}>
-                      <Heart size={8} className="fill-current" />
-                      <span>{type === 'liked_you' ? 'Liked you' : 'Liked'}</span>
+                      <Heart size={7} className="fill-current shrink-0" />
+                      <span>{isSuperLike ? 'Super' : type === 'liked_you' ? 'Liked' : 'Liked'}</span>
                     </div>
                   </div>
 
                   <div className="text-center w-16">
                     <p className="text-[11px] font-bold text-[#2D151E] truncate group-hover:text-[#FF4A70] transition">
-                      {user.displayName}
+                      {isLockedLikedYou ? 'VIP Lock' : user.displayName}
                     </p>
                     <p className="text-[9px] text-[#8A767E] truncate">
-                      {user.town}
+                      {isLockedLikedYou ? 'Upgrade' : user.town}
                     </p>
                   </div>
                 </button>
@@ -867,6 +963,47 @@ export const MatchView: React.FC<MatchViewProps> = ({
         </div>
       )}
 
+      {/* Confirmation Modal for Blocking User from Match Chat */}
+      {blockingTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setBlockingTarget(null)}
+        >
+          <div
+            className="bg-white border border-[#EFE3DB] rounded-3xl p-5 max-w-xs w-full text-center space-y-4 shadow-2xl animate-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center mx-auto">
+              <Ban size={24} />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-[#2D151E]">
+                Block {blockingTarget.user.displayName}?
+              </h3>
+              <p className="text-xs text-[#8A767E] mt-1 leading-relaxed">
+                They will immediately be blocked from texting you in Match and hidden from your feed.
+              </p>
+            </div>
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setBlockingTarget(null)}
+                className="flex-1 py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-xs font-bold text-[#2D151E] transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmBlockUser}
+                className="flex-1 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white shadow-md shadow-rose-600/25 transition cursor-pointer"
+              >
+                Block User
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Action Toast Feedback */}
       {toastMessage && (
         <div 
@@ -888,6 +1025,49 @@ export const MatchView: React.FC<MatchViewProps> = ({
           >
             <X size={14} />
           </button>
+        </div>
+      )}
+      {/* Liked You Premium Upgrade Lock Modal */}
+      {showLikedYouLockModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowLikedYouLockModal(false)}
+        >
+          <div
+            className="bg-white border border-[#EFE3DB] rounded-3xl p-6 max-w-xs w-full text-center space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-500 border border-amber-200 flex items-center justify-center mx-auto">
+              <Crown size={28} />
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-base font-black text-[#2D151E]">
+                See Who Liked You
+              </h3>
+              <p className="text-xs text-[#8A767E] leading-relaxed">
+                Upgrade to Premium VIP or invite a friend to instantly reveal everyone who has already liked your profile.
+              </p>
+            </div>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowLikedYouLockModal(false)}
+                className="flex-1 py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-xs font-bold text-[#2D151E] cursor-pointer"
+              >
+                Later
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLikedYouLockModal(false);
+                  onOpenPremium?.();
+                }}
+                className="flex-1 py-2.5 rounded-full bg-gradient-to-r from-[#F39C24] to-[#E99020] text-white text-xs font-extrabold shadow-md cursor-pointer"
+              >
+                Unlock VIP
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -1,0 +1,2264 @@
+import React, { useState } from 'react';
+import {
+  UserProfile,
+  JobListing,
+  JobDocumentAttachment,
+  WorkerServiceProfile,
+  JobInquiryThread,
+  JobInquiryMessage,
+  EscrowPlan,
+  ChatReplyQuote,
+  SocialPage
+} from '../types';
+import { storage } from '../utils/storage';
+import { realtime } from '../utils/realtime';
+import { processAndUploadMediaFile } from '../utils/mediaUpload';
+import { PresenceBadge } from './PresenceBadge';
+import { CAMEROON_TOWN_NAMES } from '../utils/cameroonTowns';
+import {
+  formatMoney,
+  formatTimeAgo,
+  cfaToLocalAmount,
+  localToCfaAmount,
+  getCurrencyMeta
+} from '../utils/currency';
+import { AudioPlayer } from './AudioPlayer';
+import { AudioRecorder } from './AudioRecorder';
+import { RecordedAudioData } from '../utils/audio';
+import {
+  SwipeToReplyBubble,
+  ReplyQuotePreview,
+  ReplyComposerBanner
+} from './SwipeToReplyBubble';
+import {
+  Briefcase,
+  Wrench,
+  Heart,
+  MessageSquare,
+  Plus,
+  Search,
+  MapPin,
+  Lock,
+  Paperclip,
+  Send,
+  X,
+  Upload,
+  CheckCircle2,
+  Image as ImageIcon,
+  Video,
+  FileText,
+  Download,
+  Mic,
+  Trash2,
+  Share2,
+  Star,
+  ShieldCheck,
+  Clock,
+  BellRing,
+  Building2,
+  Copy
+} from 'lucide-react';
+
+interface JobsServicesViewProps {
+  currentUser: UserProfile;
+  isGuest?: boolean;
+  onRequireRegistration?: (tier: 'simple' | 'full') => void;
+  onRefreshUser?: () => void;
+}
+
+const ESCROW_LABELS: Record<EscrowPlan, { label: string; short: string; desc: string }> = {
+  full_hold: {
+    label: '100% Hold Until Completion',
+    short: 'Escrow: 100% Hold',
+    desc: 'Full payment stays safely locked until the client marks the job finished.'
+  },
+  split_30_70: {
+    label: '30% Upfront / 70% On Finish',
+    short: 'Escrow: 30% / 70% Split',
+    desc: '30% releases immediately to start work; 70% releases when completed.'
+  },
+  upfront_locked: {
+    label: 'Upfront Milestone Lock',
+    short: 'Escrow: Milestone Lock',
+    desc: 'Funds reserved in escrow and unlocked per verified work agreement.'
+  }
+};
+
+export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
+  currentUser,
+  isGuest = false,
+  onRequireRegistration,
+  onRefreshUser
+}) => {
+  const [activeTab, setActiveTab] = useState<'jobs' | 'services' | 'saved' | 'inquiries'>('jobs');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [townFilter, setTownFilter] = useState('All');
+
+  const [jobs, setJobs] = useState<JobListing[]>(storage.getJobs());
+  const [services, setServices] = useState<WorkerServiceProfile[]>(storage.getWorkerServices());
+  const [threads, setThreads] = useState<JobInquiryThread[]>(storage.getJobInquiryThreads());
+  const [pages, setPages] = useState<SocialPage[]>(storage.getSocialPages());
+
+  const myOwnedPages = pages.filter((p) => p.ownerId === currentUser.id);
+  const currencyMeta = getCurrencyMeta(currentUser);
+
+  // Create Job Modal
+  const [isCreatingJob, setIsCreatingJob] = useState(false);
+  const [newJob, setNewJob] = useState({
+    title: '',
+    description: '',
+    salaryInputLocal: '',
+    employmentType: 'Full-time' as 'Full-time' | 'Part-time',
+    town: 'All Towns',
+    category: 'Tech & Design',
+    authorType: 'user' as 'user' | 'page',
+    selectedPageId: myOwnedPages[0]?.id || '',
+    hideDetailsUntilFollow: false,
+    jobAlertFeeLocal: '',
+    photos: [] as string[],
+    documents: [] as JobDocumentAttachment[]
+  });
+  const [previewPhoto, setPreviewPhoto] = useState<string | null>(null);
+
+  // Create Service Modal
+  const [isCreatingService, setIsCreatingService] = useState(false);
+  const [newService, setNewService] = useState({
+    jobTitle: '',
+    description: '',
+    skillsText: '',
+    pricingMode: 'fixed' as 'fixed' | 'per_request',
+    priceLocal: String(cfaToLocalAmount(5000, currentUser)),
+    preferredEscrowPlan: '' as '' | EscrowPlan,
+    town: currentUser.town || 'Bamenda',
+    portfolioPhotos: [] as string[],
+    portfolioVideos: [] as string[]
+  });
+
+  // Reviews Modal (Service)
+  const [reviewService, setReviewService] = useState<WorkerServiceProfile | null>(null);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+
+  // Public Escrow Start Modal
+  const [escrowService, setEscrowService] = useState<WorkerServiceProfile | null>(null);
+  const [escrowTitle, setEscrowTitle] = useState('');
+  const [escrowAmountLocal, setEscrowAmountLocal] = useState('');
+  const [escrowPlanChoice, setEscrowPlanChoice] = useState<EscrowPlan>('full_hold');
+
+  // Job Alert Subscription Modal
+  const [alertJobTarget, setAlertJobTarget] = useState<JobListing | null>(null);
+  const [alertExpertise, setAlertExpertise] = useState('');
+
+  // Share Modal
+  const [shareItem, setShareItem] = useState<{ title: string; subtitle: string; url: string } | null>(null);
+  const [copiedShare, setCopiedShare] = useState(false);
+
+  // Inquiry Chat
+  const [activeThread, setActiveThread] = useState<JobInquiryThread | null>(null);
+  const [threadMessages, setThreadMessages] = useState<JobInquiryMessage[]>([]);
+  const [msgText, setMsgText] = useState('');
+  const [msgPhotoUrl, setMsgPhotoUrl] = useState('');
+  const [msgAttachmentUrl, setMsgAttachmentUrl] = useState('');
+  const [msgAttachmentName, setMsgAttachmentName] = useState('');
+  const [replyingTo, setReplyingTo] = useState<ChatReplyQuote | null>(null);
+  const [isInquiryVoiceOpen, setIsInquiryVoiceOpen] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const jobTypingTimerRef = React.useRef<number | null>(null);
+
+  React.useEffect(() => {
+    const tId = activeThread?.id;
+    return () => {
+      if (jobTypingTimerRef.current) window.clearTimeout(jobTypingTimerRef.current);
+      if (tId) {
+        realtime.sendTyping(`job_${tId}`, currentUser.id, currentUser.displayName, false);
+      }
+    };
+  }, [activeThread?.id, currentUser.id, currentUser.displayName]);
+
+  const refreshAll = () => {
+    setJobs(storage.getJobs());
+    setServices(storage.getWorkerServices());
+    setThreads(storage.getJobInquiryThreads());
+    setPages(storage.getSocialPages());
+  };
+
+  const requireSimpleAccess = (): boolean => {
+    if (isGuest) {
+      onRequireRegistration?.('simple');
+      return false;
+    }
+    return true;
+  };
+
+  const requireFullAccess = (): boolean => {
+    if (isGuest || currentUser.registrationTier === 'simple') {
+      onRequireRegistration?.('full');
+      return false;
+    }
+    return true;
+  };
+
+  const handleOpenCreateModal = () => {
+    if (!requireFullAccess()) return;
+    if (activeTab === 'services') {
+      setIsCreatingService(true);
+    } else {
+      setNewJob((prev) => ({
+        ...prev,
+        selectedPageId: prev.selectedPageId || myOwnedPages[0]?.id || ''
+      }));
+      setIsCreatingJob(true);
+    }
+  };
+
+  const handleToggleFavJob = (jobId: string) => {
+    if (!requireSimpleAccess()) return;
+    const updated = jobs.map((j) => {
+      if (j.id !== jobId) return j;
+      const fav = j.favoritedBy.includes(currentUser.id);
+      return {
+        ...j,
+        favoritedBy: fav ? j.favoritedBy.filter((id) => id !== currentUser.id) : [...j.favoritedBy, currentUser.id]
+      };
+    });
+    storage.setJobs(updated);
+    setJobs(updated);
+  };
+
+  const handleToggleFavService = (svcId: string) => {
+    if (!requireSimpleAccess()) return;
+    const updated = services.map((s) => {
+      if (s.id !== svcId) return s;
+      const fav = s.favoritedBy.includes(currentUser.id);
+      return {
+        ...s,
+        favoritedBy: fav ? s.favoritedBy.filter((id) => id !== currentUser.id) : [...s.favoritedBy, currentUser.id]
+      };
+    });
+    storage.setWorkerServices(updated);
+    setServices(updated);
+  };
+
+  const handleFollowPageForJob = (pageId: string) => {
+    if (!requireSimpleAccess()) return;
+    const allPages = storage.getSocialPages();
+    const updated = allPages.map((p) => {
+      if (p.id !== pageId) return p;
+      const isFollowing = p.followerIds.includes(currentUser.id);
+      return {
+        ...p,
+        followerIds: isFollowing
+          ? p.followerIds.filter((id) => id !== currentUser.id)
+          : [...p.followerIds, currentUser.id]
+      };
+    });
+    storage.setSocialPages(updated);
+    setPages(updated);
+    setFeedback('Page follow status updated! Full job details unlocked.');
+  };
+
+  const handleStatusChange = (
+    type: 'job' | 'service',
+    listingId: string,
+    status: 'active' | 'inactive' | 'taken'
+  ) => {
+    storage.updateListingStatusWithAlerts(type, listingId, status);
+    refreshAll();
+    setFeedback(`Listing marked "${status}". Saved-list alerts sent automatically.`);
+  };
+
+  const handleJobPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    const remaining = 8 - newJob.photos.length;
+    if (remaining <= 0) {
+      setFeedback('Maximum 8 photos allowed per job listing.');
+      e.target.value = '';
+      return;
+    }
+    files.slice(0, remaining).forEach((file) => {
+      if (!file.type.startsWith('image/')) return;
+      void processAndUploadMediaFile(file).then((res) => {
+        if (res) {
+          setNewJob((prev) =>
+            prev.photos.length < 8
+              ? { ...prev, photos: [...prev.photos, res] }
+              : prev
+          );
+        }
+      });
+    });
+    e.target.value = '';
+  };
+
+  const handleJobDocumentUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    files.forEach((file) => {
+      void processAndUploadMediaFile(file).then((res) => {
+        if (res) {
+          setNewJob((prev) => ({
+            ...prev,
+            documents: [
+              ...prev.documents,
+              { name: file.name, url: res, mimeType: file.type || 'application/octet-stream' }
+            ]
+          }));
+        }
+      });
+    });
+    e.target.value = '';
+  };
+
+  const handleCreateJob = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newJob.title.trim() || !newJob.description.trim()) {
+      setFeedback('Title and description are required.');
+      return;
+    }
+    const cleanSalaryDigits = newJob.salaryInputLocal.replace(/[^\d.]/g, '');
+    const numericLocal = Number(cleanSalaryDigits) || 0;
+    const salaryCfa = numericLocal > 0 ? localToCfaAmount(numericLocal, currentUser) : 0;
+    const formattedSalary = salaryCfa > 0 ? formatMoney(salaryCfa, currentUser) : 'Negotiable';
+
+    const postingAsPage =
+      newJob.authorType === 'page'
+        ? myOwnedPages.find((p) => p.id === newJob.selectedPageId) || myOwnedPages[0]
+        : undefined;
+
+    const alertFeeLocal = Number(newJob.jobAlertFeeLocal.replace(/[^\d.]/g, '')) || 0;
+    const alertFeeCfa = alertFeeLocal > 0 ? localToCfaAmount(alertFeeLocal, currentUser) : 0;
+
+    const listing: JobListing = {
+      id: `job_${Date.now()}`,
+      ownerId: currentUser.id,
+      ownerName: postingAsPage ? postingAsPage.name : currentUser.displayName,
+      ownerPhoto: postingAsPage ? postingAsPage.avatarUrl : currentUser.profilePicture,
+      authorType: postingAsPage ? 'page' : 'user',
+      pageId: postingAsPage?.id,
+      pageName: postingAsPage?.name,
+      pageAvatar: postingAsPage?.avatarUrl,
+      hideDetailsUntilFollow: postingAsPage ? Boolean(newJob.hideDetailsUntilFollow) : false,
+      jobAlertFeeCfa: postingAsPage ? alertFeeCfa : 0,
+      title: newJob.title.trim(),
+      description: newJob.description.trim(),
+      salaryBudgetText: formattedSalary,
+      salaryCfa: salaryCfa || undefined,
+      employmentType: newJob.employmentType,
+      town: newJob.town || 'All Towns',
+      category: newJob.category,
+      photos: newJob.photos.slice(0, 8),
+      documents: newJob.documents,
+      status: 'active',
+      favoritedBy: [],
+      applicantIds: [],
+      createdAt: new Date().toISOString()
+    };
+
+    storage.setJobs([listing, ...jobs]);
+    if (postingAsPage) {
+      storage.triggerPageJobAlerts(listing);
+    }
+    setNewJob({
+      title: '',
+      description: '',
+      salaryInputLocal: '',
+      employmentType: 'Full-time',
+      town: 'All Towns',
+      category: 'Tech & Design',
+      authorType: 'user',
+      selectedPageId: myOwnedPages[0]?.id || '',
+      hideDetailsUntilFollow: false,
+      jobAlertFeeLocal: '',
+      photos: [],
+      documents: []
+    });
+    setIsCreatingJob(false);
+    refreshAll();
+    setFeedback('Job published!');
+  };
+
+  const handlePortfolioPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    const remaining = 12 - newService.portfolioPhotos.length;
+    files.slice(0, remaining).forEach((file) => {
+      if (!file.type.startsWith('image/')) return;
+      void processAndUploadMediaFile(file).then((res) => {
+        if (res) {
+          setNewService((prev) =>
+            prev.portfolioPhotos.length < 12
+              ? { ...prev, portfolioPhotos: [...prev.portfolioPhotos, res] }
+              : prev
+          );
+        }
+      });
+    });
+  };
+
+  const handlePortfolioVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    const remaining = 6 - newService.portfolioVideos.length;
+    files.slice(0, remaining).forEach((file) => {
+      if (!file.type.startsWith('video/')) return;
+      void processAndUploadMediaFile(file).then((res) => {
+        if (res) {
+          setNewService((prev) =>
+            prev.portfolioVideos.length < 6
+              ? { ...prev, portfolioVideos: [...prev.portfolioVideos, res] }
+              : prev
+          );
+        }
+      });
+    });
+  };
+
+  const handleCreateService = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newService.jobTitle.trim()) {
+      setFeedback('Job Title is mandatory for Worker Service profiles.');
+      return;
+    }
+    const skills = newService.skillsText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const parsedLocal = Number(newService.priceLocal) || 0;
+    const priceCfa = newService.pricingMode === 'fixed' ? Math.max(500, localToCfaAmount(parsedLocal, currentUser)) : undefined;
+
+    const svc: WorkerServiceProfile = {
+      id: `svc_${Date.now()}`,
+      workerId: currentUser.id,
+      workerName: currentUser.displayName,
+      workerPhoto: currentUser.profilePicture,
+      jobTitle: newService.jobTitle.trim(),
+      description: newService.description.trim() || 'Experienced artisan & service specialist.',
+      skills: skills.length > 0 ? skills : [newService.jobTitle.trim()],
+      pricingMode: newService.pricingMode,
+      priceCfa,
+      preferredEscrowPlan: newService.preferredEscrowPlan || undefined,
+      town: newService.town,
+      portfolioPhotos: newService.portfolioPhotos.slice(0, 12),
+      portfolioVideos: newService.portfolioVideos.slice(0, 6),
+      status: 'active',
+      favoritedBy: [],
+      createdAt: new Date().toISOString()
+    };
+    storage.setWorkerServices([svc, ...services]);
+    setNewService({
+      jobTitle: '',
+      description: '',
+      skillsText: '',
+      pricingMode: 'fixed',
+      priceLocal: String(cfaToLocalAmount(5000, currentUser)),
+      preferredEscrowPlan: '',
+      town: currentUser.town || 'Bamenda',
+      portfolioPhotos: [],
+      portfolioVideos: []
+    });
+    setIsCreatingService(false);
+    refreshAll();
+    setFeedback('Service profile published!');
+  };
+
+  const handleStartInquiry = (
+    listingType: 'job' | 'service',
+    listingId: string,
+    listingTitle: string,
+    ownerId: string,
+    ownerName: string
+  ) => {
+    if (!requireSimpleAccess()) return;
+    if (ownerId === currentUser.id) {
+      setActiveTab('inquiries');
+      return;
+    }
+    if (listingType === 'job') {
+      const updated = jobs.map((j) =>
+        j.id === listingId && !j.applicantIds.includes(currentUser.id)
+          ? { ...j, applicantIds: [...j.applicantIds, currentUser.id] }
+          : j
+      );
+      storage.setJobs(updated);
+      setJobs(updated);
+    }
+
+    const existing = threads.find(
+      (t) =>
+        t.listingId === listingId &&
+        t.applicantId === currentUser.id &&
+        t.ownerId === ownerId
+    );
+    let thread = existing;
+    if (!thread) {
+      thread = {
+        id: `inq_${Date.now()}`,
+        listingType,
+        listingId,
+        listingTitle,
+        ownerId,
+        applicantId: currentUser.id,
+        applicantName: currentUser.displayName,
+        ownerName,
+        lastMessageText: `Inquiry started for "${listingTitle}"`,
+        lastMessageAt: new Date().toISOString()
+      };
+      const next = [thread, ...threads];
+      storage.setJobInquiryThreads(next);
+      setThreads(next);
+    }
+    setActiveThread(thread);
+    setThreadMessages(storage.getJobInquiryMessages(thread.id));
+    setReplyingTo(null);
+  };
+
+  const handleOpenEscrowForService = (svc: WorkerServiceProfile) => {
+    if (!requireSimpleAccess()) return;
+    const defaultCfa = svc.priceCfa ?? (svc.priceSparks ? svc.priceSparks * 500 : 5000);
+    setEscrowService(svc);
+    setEscrowTitle(`${svc.jobTitle} (${svc.workerName})`);
+    setEscrowAmountLocal(String(cfaToLocalAmount(defaultCfa, currentUser)));
+    setEscrowPlanChoice(svc.preferredEscrowPlan || 'full_hold');
+  };
+
+  const handleSubmitServiceEscrow = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!escrowService) return;
+    const worker = storage.getUsers().find((u) => u.id === escrowService.workerId);
+    if (!worker) {
+      setFeedback('Service provider profile not found.');
+      return;
+    }
+    const localVal = Number(escrowAmountLocal) || 0;
+    const cfaVal = localToCfaAmount(localVal, currentUser);
+    const res = storage.createEscrowContract({
+      client: currentUser,
+      worker,
+      title: escrowTitle.trim() || escrowService.jobTitle,
+      totalCfa: cfaVal,
+      plan: escrowPlanChoice
+    });
+    setFeedback(res.message);
+    if (res.success) {
+      setEscrowService(null);
+      onRefreshUser?.();
+    }
+  };
+
+  const handleOpenServiceReviews = (svc: WorkerServiceProfile) => {
+    setReviewService(svc);
+    setReviewRating(5);
+    setReviewComment('');
+  };
+
+  const handleSubmitServiceReview = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewService) return;
+    if (!requireSimpleAccess()) return;
+    if (!reviewComment.trim()) return;
+    storage.addServiceReview({
+      id: `srev_${Date.now()}`,
+      serviceId: reviewService.id,
+      reviewerId: currentUser.id,
+      reviewerName: currentUser.displayName,
+      reviewerPhoto: currentUser.profilePicture,
+      rating: reviewRating,
+      comment: reviewComment.trim(),
+      createdAt: new Date().toISOString()
+    });
+    setReviewComment('');
+    refreshAll();
+    setFeedback('Thank you! Your service review has been saved.');
+  };
+
+  const handleSubscribePageJobAlerts = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!alertJobTarget || !alertJobTarget.pageId) return;
+    if (!requireSimpleAccess()) return;
+    const page = pages.find((p) => p.id === alertJobTarget.pageId);
+    if (!page) return;
+    const fee = alertJobTarget.jobAlertFeeCfa || 0;
+    const res = storage.subscribeToPageJobAlerts(currentUser, page, alertExpertise, fee);
+    setFeedback(res.message);
+    if (res.success) {
+      setAlertJobTarget(null);
+      setAlertExpertise('');
+      onRefreshUser?.();
+    }
+  };
+
+  const handleShareListing = (title: string, subtitle: string, id: string) => {
+    const url = `${window.location.origin}/?listing=${encodeURIComponent(id)}`;
+    if (navigator.share) {
+      navigator
+        .share({ title, text: `${title} — ${subtitle}`, url })
+        .catch(() => setShareItem({ title, subtitle, url }));
+    } else {
+      setShareItem({ title, subtitle, url });
+    }
+  };
+
+  const handleInquiryPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    void processAndUploadMediaFile(file).then((res) => {
+      if (res) setMsgPhotoUrl(res);
+    });
+    e.target.value = '';
+  };
+
+  const handleAttachmentUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    void processAndUploadMediaFile(file).then((res) => {
+      if (res) {
+        setMsgAttachmentUrl(res);
+        setMsgAttachmentName(file.name);
+      }
+    });
+    e.target.value = '';
+  };
+
+  const handleSendInquiryMsg = (e?: React.FormEvent, voiceData?: RecordedAudioData) => {
+    if (e) e.preventDefault();
+    if (!activeThread) return;
+    if (!voiceData && !msgText.trim() && !msgPhotoUrl && !msgAttachmentUrl) return;
+    const now = new Date().toISOString();
+    const signedUrl =
+      msgAttachmentUrl || msgPhotoUrl
+        ? `private://job-inquiries/${activeThread.id}/${Date.now()}?sig=${Math.random()
+            .toString(36)
+            .substring(2, 10)}&exp=15m`
+        : undefined;
+
+    const msg: JobInquiryMessage = {
+      id: `inq_msg_${Date.now()}`,
+      threadId: activeThread.id,
+      senderId: currentUser.id,
+      senderName: currentUser.displayName,
+      text: msgText.trim() || undefined,
+      imageUrl: msgPhotoUrl || undefined,
+      attachmentUrl: msgAttachmentUrl || undefined,
+      attachmentName: msgAttachmentName || undefined,
+      attachmentSignedUrl: signedUrl,
+      voiceUrl: voiceData?.blobUrl,
+      voiceDuration: voiceData?.duration,
+      isVoiceNote: Boolean(voiceData),
+      replyTo: replyingTo || undefined,
+      createdAt: now
+    };
+    storage.addJobInquiryMessage(msg);
+    if (jobTypingTimerRef.current) window.clearTimeout(jobTypingTimerRef.current);
+    realtime.sendTyping(`job_${activeThread.id}`, currentUser.id, currentUser.displayName, false);
+    const summaryText =
+      msg.text ||
+      (msg.isVoiceNote
+        ? 'Voice note'
+        : msg.imageUrl
+        ? 'Photo'
+        : 'Private Attachment');
+    const updated = threads.map((t) =>
+      t.id === activeThread.id
+        ? { ...t, lastMessageText: summaryText, lastMessageAt: now }
+        : t
+    );
+    storage.setJobInquiryThreads(updated);
+    setThreads(updated);
+    setThreadMessages(storage.getJobInquiryMessages(activeThread.id));
+    setMsgText('');
+    setMsgPhotoUrl('');
+    setMsgAttachmentUrl('');
+    setMsgAttachmentName('');
+    setReplyingTo(null);
+    setIsInquiryVoiceOpen(false);
+
+    const recipientId =
+      activeThread.ownerId === currentUser.id ? activeThread.applicantId : activeThread.ownerId;
+    storage.addNotification({
+      id: `notif_inq_${Date.now()}`,
+      userId: recipientId,
+      title: `Job Inquiry • ${activeThread.listingTitle}`,
+      message: `${currentUser.displayName}: ${summaryText}`,
+      type: 'job_inquiry',
+      relatedId: activeThread.id,
+      read: false,
+      createdAt: now
+    });
+  };
+
+  const handleDeleteInquiryMessage = (messageId: string) => {
+    if (!activeThread) return;
+    if (storage.deleteJobInquiryMessage(messageId, currentUser.id)) {
+      setThreadMessages(storage.getJobInquiryMessages(activeThread.id));
+      setThreads(storage.getJobInquiryThreads());
+    }
+  };
+
+  const filterMatch = (text: string, town: string) => {
+    const q = searchQuery.trim().toLowerCase();
+    const normalizedTown = town.trim().toLowerCase();
+    const matchTown =
+      townFilter === 'All' ||
+      normalizedTown === 'all towns' ||
+      normalizedTown === 'all' ||
+      normalizedTown === townFilter.toLowerCase();
+    const matchQuery = !q || text.toLowerCase().includes(q);
+    return matchTown && matchQuery;
+  };
+
+  const filteredJobs = jobs.filter((j) =>
+    filterMatch(`${j.title} ${j.description} ${j.category} ${j.employmentType || ''}`, j.town)
+  );
+  const filteredServices = services.filter((s) =>
+    filterMatch(`${s.jobTitle} ${s.description} ${s.skills.join(' ')}`, s.town)
+  );
+  const savedJobs = jobs.filter((j) => j.favoritedBy.includes(currentUser.id));
+  const savedServices = services.filter((s) => s.favoritedBy.includes(currentUser.id));
+  const myInquiries = threads.filter(
+    (t) => t.applicantId === currentUser.id || t.ownerId === currentUser.id
+  );
+
+  return (
+    <div className="max-w-md md:max-w-2xl mx-auto w-full px-4 py-3 space-y-4 pb-24">
+      {/* Header */}
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-black text-[#2D151E] flex items-center gap-2">
+            <Briefcase size={18} className="text-[#FF4A70]" />
+            <span>Jobs & Services</span>
+          </h2>
+          <p className="text-[11px] text-[#8A767E]">
+            {isGuest
+              ? 'Public job & artisan marketplace • Register to apply, save, or hire'
+              : 'Escrow-protected work & isolated job inquiries'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleOpenCreateModal}
+          className="py-2 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white text-xs font-extrabold flex items-center gap-1 shadow-md shadow-rose-500/20 cursor-pointer shrink-0"
+        >
+          <Plus size={14} />
+          <span>{activeTab === 'services' ? 'Add Service' : 'Post Job'}</span>
+        </button>
+      </div>
+
+      {feedback && (
+        <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5">
+            <CheckCircle2 size={14} className="shrink-0" /> {feedback}
+          </span>
+          <button type="button" onClick={() => setFeedback(null)} className="cursor-pointer shrink-0">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Search + Town Filter */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div className="sm:col-span-2 relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A767E]" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search jobs, skills, artisans..."
+            className="w-full pl-9 pr-3 py-2 bg-white border border-[#E5D7CE] rounded-xl text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
+          />
+        </div>
+        <select
+          value={townFilter}
+          onChange={(e) => setTownFilter(e.target.value)}
+          className="bg-white border border-[#E5D7CE] rounded-xl px-3 py-2 text-xs text-[#2D151E]"
+        >
+          <option value="All">All Towns</option>
+          {CAMEROON_TOWN_NAMES.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Tabs */}
+      <div className="grid grid-cols-4 gap-1 p-1 bg-[#F2E7DF] border border-[#E5D7CE] rounded-2xl text-[11px] font-bold">
+        {[
+          { id: 'jobs', label: `Jobs (${filteredJobs.length})` },
+          { id: 'services', label: `Services (${filteredServices.length})` },
+          { id: 'saved', label: `Saved (${isGuest ? 0 : savedJobs.length + savedServices.length})` },
+          { id: 'inquiries', label: `Inquiries (${isGuest ? 0 : myInquiries.length})` }
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => {
+              if ((t.id === 'saved' || t.id === 'inquiries') && !requireSimpleAccess()) return;
+              setActiveTab(t.id as typeof activeTab);
+            }}
+            className={`py-2 rounded-xl transition cursor-pointer ${
+              activeTab === t.id ? 'bg-white text-[#FF4A70] shadow-xs' : 'text-[#8A767E]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* JOBS BOARD */}
+      {activeTab === 'jobs' && (
+        <div className="space-y-3">
+          {filteredJobs.map((job) => {
+            const isFav = !isGuest && job.favoritedBy.includes(currentUser.id);
+            const isOwner = !isGuest && job.ownerId === currentUser.id;
+            const jobPage = job.pageId ? pages.find((p) => p.id === job.pageId) : undefined;
+            const isFollowingPage =
+              !isGuest && Boolean(jobPage?.followerIds.includes(currentUser.id));
+            const isLockedByPage =
+              job.authorType === 'page' &&
+              Boolean(job.hideDetailsUntilFollow) &&
+              !isOwner &&
+              !isFollowingPage;
+
+            const salaryDisplay = job.salaryCfa
+              ? formatMoney(job.salaryCfa, currentUser)
+              : job.salaryBudgetText;
+
+            return (
+              <div
+                key={job.id}
+                className="bg-white border border-[#EFE3DB] rounded-3xl p-4 space-y-2.5 shadow-sm"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-sm font-extrabold text-[#2D151E]">{job.title}</h3>
+                      {job.employmentType && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FAF4F0] text-[#2D151E] border border-[#E5D7CE]">
+                          {job.employmentType}
+                        </span>
+                      )}
+                      {job.authorType === 'page' && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 inline-flex items-center gap-1">
+                          <Building2 size={10} /> {job.pageName || job.ownerName}
+                        </span>
+                      )}
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          job.status === 'active'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border border-amber-200'
+                        }`}
+                      >
+                        {job.status}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                      {!isLockedByPage && (
+                        <p className="text-[11px] font-bold text-[#FF4A70]">
+                          {salaryDisplay} • <span className="text-[#8A767E] font-medium">{job.category}</span>
+                        </p>
+                      )}
+                      <span className="text-[10px] text-[#8A767E] inline-flex items-center gap-1">
+                        <Clock size={10} /> {formatTimeAgo(job.createdAt)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleShareListing(job.title, `${salaryDisplay} • ${job.town}`, job.id)
+                      }
+                      className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
+                      title="Share Job"
+                    >
+                      <Share2 size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleFavJob(job.id)}
+                      className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] cursor-pointer"
+                      title="Save to Favorites"
+                    >
+                      <Heart
+                        size={15}
+                        className={isFav ? 'fill-[#FF4A70] text-[#FF4A70]' : 'text-[#8A767E]'}
+                      />
+                    </button>
+                  </div>
+                </div>
+
+                {isLockedByPage && jobPage ? (
+                  <div className="p-3.5 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-extrabold text-[#2D151E] flex items-center gap-1.5">
+                        <Lock size={13} className="text-[#FF4A70]" />
+                        Full job details locked to page followers
+                      </p>
+                      <p className="text-[11px] text-[#8A767E]">
+                        Follow <strong>{jobPage.name}</strong> to read full responsibilities, pay & apply.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleFollowPageForJob(jobPage.id)}
+                      className="py-2 px-4 rounded-full bg-[#FF4A70] text-white text-xs font-extrabold cursor-pointer shrink-0"
+                    >
+                      Follow {jobPage.name}
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <p className="text-xs text-[#2D151E]/90 leading-relaxed">{job.description}</p>
+
+                    {job.photos && job.photos.length > 0 && (
+                      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                        {job.photos.map((photoUrl, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setPreviewPhoto(photoUrl)}
+                            className="shrink-0 rounded-xl overflow-hidden border border-[#E5D7CE] cursor-pointer hover:opacity-90 transition"
+                            title="View photo"
+                          >
+                            <img
+                              src={photoUrl}
+                              alt={`${job.title} photo ${idx + 1}`}
+                              className="w-20 h-16 object-cover"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {job.documents && job.documents.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {job.documents.map((doc, idx) => (
+                          <a
+                            key={`${doc.name}_${idx}`}
+                            href={doc.url}
+                            download={doc.name}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[11px] font-bold text-[#2D151E] transition"
+                          >
+                            <FileText size={12} className="text-[#FF4A70] shrink-0" />
+                            <span className="max-w-[160px] truncate">{doc.name}</span>
+                            <Download size={11} className="text-[#8A767E] shrink-0" />
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+
+                <div className="flex items-center justify-between gap-2 text-[11px] text-[#8A767E] pt-1.5 border-t border-[#F2E7DF] flex-wrap">
+                  <span className="flex items-center gap-1">
+                    <MapPin size={11} /> {job.town} • Posted by {job.ownerName}
+                  </span>
+
+                  <div className="flex items-center gap-1.5 ml-auto">
+                    {job.authorType === 'page' && job.pageId && !isOwner && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!requireSimpleAccess()) return;
+                          setAlertJobTarget(job);
+                          setAlertExpertise('');
+                        }}
+                        className="py-1.5 px-3 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[#2D151E] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <BellRing size={12} className="text-[#FF4A70]" />
+                        <span>
+                          Job Alerts{' '}
+                          {job.jobAlertFeeCfa && job.jobAlertFeeCfa > 0
+                            ? `(${formatMoney(job.jobAlertFeeCfa, currentUser)})`
+                            : '(Free)'}
+                        </span>
+                      </button>
+                    )}
+
+                    {isOwner ? (
+                      <select
+                        value={job.status}
+                        onChange={(e) =>
+                          handleStatusChange('job', job.id, e.target.value as 'active' | 'inactive' | 'taken')
+                        }
+                        className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-full px-2.5 py-1 text-[11px] font-bold text-[#2D151E]"
+                      >
+                        <option value="active">Active</option>
+                        <option value="taken">Taken</option>
+                        <option value="inactive">Inactive</option>
+                      </select>
+                    ) : (
+                      !isLockedByPage && (
+                        <button
+                          type="button"
+                          disabled={job.status !== 'active'}
+                          onClick={() =>
+                            handleStartInquiry('job', job.id, job.title, job.ownerId, job.ownerName)
+                          }
+                          className="py-1.5 px-3.5 rounded-full bg-[#2D151E] hover:bg-black text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                        >
+                          Apply / Inquire
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* WORKER SERVICES MARKETPLACE */}
+      {activeTab === 'services' && (
+        <div className="space-y-3">
+          {filteredServices.map((svc) => {
+            const isFav = !isGuest && svc.favoritedBy.includes(currentUser.id);
+            const isOwner = !isGuest && svc.workerId === currentUser.id;
+            const serviceCfa = svc.priceCfa ?? (svc.priceSparks ? svc.priceSparks * 500 : undefined);
+            const rating = storage.getServiceRatingSummary(svc.id);
+
+            return (
+              <div
+                key={svc.id}
+                className="bg-white border border-[#EFE3DB] rounded-3xl p-4 space-y-3 shadow-sm"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={svc.workerPhoto}
+                      alt={svc.workerName}
+                      className="w-11 h-11 rounded-2xl object-cover border border-[#E5D7CE] shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <h3 className="text-sm font-extrabold text-[#2D151E]">{svc.jobTitle}</h3>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            svc.status === 'active'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-amber-50 text-amber-700 border border-amber-200'
+                          }`}
+                        >
+                          {svc.status}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#8A767E]">
+                        {svc.workerName} • {svc.town} •{' '}
+                        <strong className="text-[#FF4A70]">
+                          {svc.pricingMode === 'fixed' && serviceCfa
+                            ? formatMoney(serviceCfa, currentUser)
+                            : 'Per-Request Quote'}
+                        </strong>
+                      </p>
+                      <div className="flex items-center gap-2 flex-wrap mt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenServiceReviews(svc)}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 hover:underline cursor-pointer"
+                        >
+                          <Star size={12} className="fill-amber-400 text-amber-500" />
+                          <span>{rating.count > 0 ? `${rating.average} (${rating.count})` : 'No reviews yet'}</span>
+                        </button>
+                        {svc.preferredEscrowPlan && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <ShieldCheck size={10} />
+                            {ESCROW_LABELS[svc.preferredEscrowPlan].short}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleShareListing(
+                          svc.jobTitle,
+                          `${svc.workerName} in ${svc.town}`,
+                          svc.id
+                        )
+                      }
+                      className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
+                      title="Share Service"
+                    >
+                      <Share2 size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleFavService(svc.id)}
+                      className="p-2 rounded-full bg-[#FAF4F0] cursor-pointer"
+                      title="Save Service"
+                    >
+                      <Heart
+                        size={15}
+                        className={isFav ? 'fill-[#FF4A70] text-[#FF4A70]' : 'text-[#8A767E]'}
+                      />
+                    </button>
+                  </div>
+                </div>
+
+                <p className="text-xs text-[#2D151E]/90">{svc.description}</p>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {svc.skills.map((sk) => (
+                    <span
+                      key={sk}
+                      className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E]"
+                    >
+                      {sk}
+                    </span>
+                  ))}
+                </div>
+
+                {/* Portfolio Photos & Videos */}
+                {(svc.portfolioPhotos.length > 0 || svc.portfolioVideos.length > 0) && (
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                    {svc.portfolioPhotos.map((p, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setPreviewPhoto(p)}
+                        className="shrink-0 rounded-xl overflow-hidden border border-[#E5D7CE] cursor-pointer"
+                      >
+                        <img
+                          src={p}
+                          alt={`Portfolio ${idx + 1}`}
+                          className="w-20 h-16 object-cover"
+                        />
+                      </button>
+                    ))}
+                    {svc.portfolioVideos.map((v, idx) => (
+                      <video
+                        key={`vid_${idx}`}
+                        src={v}
+                        controls
+                        className="w-24 h-16 rounded-xl object-cover border border-[#E5D7CE] shrink-0 bg-black"
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {/* Action Row including public Start Escrow Transaction button */}
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#F2E7DF] flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenServiceReviews(svc)}
+                    className="py-1.5 px-3 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[11px] font-bold text-[#2D151E] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Star size={12} className="text-amber-500" />
+                    <span>Reviews ({rating.count})</span>
+                  </button>
+
+                  <div className="flex items-center gap-1.5 ml-auto flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEscrowForService(svc)}
+                      disabled={isOwner || svc.status !== 'active'}
+                      title={isOwner ? 'Clients use this button to start an escrow with you' : 'Start Escrow Transaction'}
+                      className="py-1.5 px-3 rounded-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <ShieldCheck size={12} />
+                      <span>Start Escrow Transaction</span>
+                    </button>
+
+                    {isOwner ? (
+                      <select
+                        value={svc.status}
+                        onChange={(e) =>
+                          handleStatusChange(
+                            'service',
+                            svc.id,
+                            e.target.value as 'active' | 'inactive' | 'taken'
+                          )
+                        }
+                        className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-full px-2.5 py-1 text-[11px] font-bold text-[#2D151E]"
+                      >
+                        <option value="active">Active</option>
+                        <option value="taken">Booked / Taken</option>
+                        <option value="inactive">Inactive</option>
+                      </select>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={svc.status !== 'active'}
+                        onClick={() =>
+                          handleStartInquiry(
+                            'service',
+                            svc.id,
+                            svc.jobTitle,
+                            svc.workerId,
+                            svc.workerName
+                          )
+                        }
+                        className="py-1.5 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                      >
+                        Hire / Inquire
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* SAVED FAVORITES */}
+      {activeTab === 'saved' && (
+        <div className="space-y-3">
+          {savedJobs.length === 0 && savedServices.length === 0 ? (
+            <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center space-y-2">
+              <Heart size={24} className="mx-auto text-[#FF4A70]" />
+              <p className="text-sm font-bold text-[#2D151E]">No Saved Listings Yet</p>
+              <p className="text-xs text-[#8A767E]">
+                Tap the heart on any job or service profile to receive automatic alerts if its status changes.
+              </p>
+            </div>
+          ) : (
+            <>
+              {savedJobs.map((j) => (
+                <div key={j.id} className="bg-white border border-[#EFE3DB] rounded-2xl p-3.5 flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-extrabold text-[#2D151E]">{j.title}</p>
+                    <p className="text-[11px] text-[#8A767E]">Job • {j.town} • Status: <strong>{j.status}</strong></p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleFavJob(j.id)}
+                    className="text-[11px] font-bold text-rose-600 cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+              {savedServices.map((s) => (
+                <div key={s.id} className="bg-white border border-[#EFE3DB] rounded-2xl p-3.5 flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-extrabold text-[#2D151E]">{s.jobTitle}</p>
+                    <p className="text-[11px] text-[#8A767E]">Service ({s.workerName}) • {s.town} • Status: <strong>{s.status}</strong></p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleFavService(s.id)}
+                    className="text-[11px] font-bold text-rose-600 cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* ISOLATED INQUIRIES */}
+      {activeTab === 'inquiries' && (
+        <div className="space-y-2.5">
+          {myInquiries.length === 0 ? (
+            <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center space-y-2">
+              <Lock size={24} className="mx-auto text-[#FF4A70]" />
+              <p className="text-sm font-bold text-[#2D151E]">No Work Inquiries Yet</p>
+              <p className="text-xs text-[#8A767E]">
+                Work inquiries live in private threads separate from personal dating chats.
+              </p>
+            </div>
+          ) : (
+            myInquiries.map((t) => {
+              const otherPartyId = t.ownerId === currentUser.id ? t.applicantId : t.ownerId;
+              const otherParty = storage.getUsers().find((u) => u.id === otherPartyId);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveThread(t);
+                    setThreadMessages(storage.getJobInquiryMessages(t.id));
+                    setReplyingTo(null);
+                  }}
+                  className="w-full bg-white border border-[#EFE3DB] hover:border-[#FF4A70]/40 rounded-2xl p-3.5 flex items-center justify-between gap-3 text-left cursor-pointer"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#FF4A70] uppercase">
+                        {t.listingType}
+                      </span>
+                      <p className="text-xs font-extrabold text-[#2D151E] truncate">{t.listingTitle}</p>
+                      <PresenceBadge
+                        compact
+                        userId={otherPartyId}
+                        roomId={`job_${t.id}`}
+                        fallbackLastSeen={otherParty?.lastSeenAt}
+                        currentUserId={currentUser.id}
+                      />
+                    </div>
+                    <p className="text-[11px] text-[#8A767E] truncate mt-0.5">
+                      {t.applicantName} ↔ {t.ownerName}: {t.lastMessageText}
+                    </p>
+                  </div>
+                  <MessageSquare size={16} className="text-[#FF4A70] shrink-0" />
+                </button>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* MODAL: POST JOB */}
+      {isCreatingJob && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreateJob}
+            className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-3.5 shadow-2xl max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-[#2D151E]">Post Job / Gig</h3>
+              <button type="button" onClick={() => setIsCreatingJob(false)} className="cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Post As Self vs Social Page */}
+            {myOwnedPages.length > 0 && (
+              <div className="p-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] space-y-2">
+                <p className="text-[11px] font-bold text-[#2D151E]">Publish Job As:</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setNewJob({ ...newJob, authorType: 'user' })}
+                    className={`py-2 px-2 rounded-xl text-[11px] font-bold border cursor-pointer ${
+                      newJob.authorType === 'user'
+                        ? 'bg-[#2D151E] text-white border-[#2D151E]'
+                        : 'bg-white text-[#8A767E] border-[#E5D7CE]'
+                    }`}
+                  >
+                    Myself ({currentUser.displayName})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewJob({ ...newJob, authorType: 'page' })}
+                    className={`py-2 px-2 rounded-xl text-[11px] font-bold border cursor-pointer ${
+                      newJob.authorType === 'page'
+                        ? 'bg-[#FF4A70] text-white border-[#FF4A70]'
+                        : 'bg-white text-[#8A767E] border-[#E5D7CE]'
+                    }`}
+                  >
+                    My Page
+                  </button>
+                </div>
+
+                {newJob.authorType === 'page' && (
+                  <div className="space-y-2 pt-1">
+                    <select
+                      value={newJob.selectedPageId}
+                      onChange={(e) => setNewJob({ ...newJob, selectedPageId: e.target.value })}
+                      className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2 text-xs text-[#2D151E]"
+                    >
+                      {myOwnedPages.map((pg) => (
+                        <option key={pg.id} value={pg.id}>
+                          {pg.name} (@{pg.handle})
+                        </option>
+                      ))}
+                    </select>
+
+                    <label className="flex items-start gap-2 text-[11px] text-[#2D151E] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newJob.hideDetailsUntilFollow}
+                        onChange={(e) =>
+                          setNewJob({ ...newJob, hideDetailsUntilFollow: e.target.checked })
+                        }
+                        className="mt-0.5 accent-[#FF4A70]"
+                      />
+                      <span>
+                        Show only job title until user follows page (full details unlock after following)
+                      </span>
+                    </label>
+
+                    <div>
+                      <label className="block text-[10px] font-bold text-[#8A767E] mb-1">
+                        Paid Job Alert Subscription Fee ({currencyMeta.label}, optional 0 = free)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={newJob.jobAlertFeeLocal}
+                        onChange={(e) =>
+                          setNewJob({ ...newJob, jobAlertFeeLocal: e.target.value })
+                        }
+                        placeholder={`e.g. ${cfaToLocalAmount(1000, currentUser)}`}
+                        className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2 text-xs text-[#2D151E]"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <input
+              type="text"
+              required
+              value={newJob.title}
+              onChange={(e) => setNewJob({ ...newJob, title: e.target.value })}
+              placeholder="Job Title (e.g. Delivery Rider, React Developer)"
+              className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+            />
+            <textarea
+              rows={3}
+              required
+              value={newJob.description}
+              onChange={(e) => setNewJob({ ...newJob, description: e.target.value })}
+              placeholder="Role responsibilities, timeline, and requirements..."
+              className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              {(['Full-time', 'Part-time'] as const).map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => setNewJob({ ...newJob, employmentType: type })}
+                  className={`py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                    newJob.employmentType === type
+                      ? 'bg-[#FF4A70] text-white border-[#FF4A70]'
+                      : 'bg-[#FAF4F0] border-[#E5D7CE] text-[#8A767E] hover:text-[#2D151E]'
+                  }`}
+                >
+                  {type}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="number"
+                min={0}
+                step={1}
+                inputMode="numeric"
+                value={newJob.salaryInputLocal}
+                onKeyDown={(e) => {
+                  if (['e', 'E', '+', '-', '.'].includes(e.key)) {
+                    e.preventDefault();
+                  }
+                }}
+                onChange={(e) =>
+                  setNewJob({ ...newJob, salaryInputLocal: e.target.value.replace(/\D/g, '') })
+                }
+                placeholder={`Salary (${currencyMeta.label})`}
+                className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+              />
+              <select
+                value={newJob.town}
+                onChange={(e) => setNewJob({ ...newJob, town: e.target.value })}
+                className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+              >
+                <option value="All Towns">All Towns</option>
+                {CAMEROON_TOWN_NAMES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <select
+              value={newJob.category}
+              onChange={(e) => setNewJob({ ...newJob, category: e.target.value })}
+              className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+            >
+              <option value="Tech & Design">Tech & Design</option>
+              <option value="Delivery & Errands">Delivery & Errands</option>
+              <option value="Construction & Repairs">Construction & Repairs</option>
+              <option value="Events & Hospitality">Events & Hospitality</option>
+              <option value="Tutoring & Writing">Tutoring & Writing</option>
+              <option value="Sales & Marketing">Sales & Marketing</option>
+              <option value="Other">Other</option>
+            </select>
+
+            <div className="grid grid-cols-2 gap-2">
+              <label
+                className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-dashed border-[#D7C4B8] bg-[#FAF4F0] text-[11px] font-bold text-[#2D151E] ${
+                  newJob.photos.length >= 8 ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:bg-[#F2E7DF]'
+                }`}
+              >
+                <ImageIcon size={13} className="text-[#FF4A70]" />
+                <span>Photos ({newJob.photos.length}/8)</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={newJob.photos.length >= 8}
+                  onChange={handleJobPhotoUpload}
+                  className="hidden"
+                />
+              </label>
+              <label className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-dashed border-[#D7C4B8] bg-[#FAF4F0] text-[11px] font-bold text-[#2D151E] cursor-pointer hover:bg-[#F2E7DF]">
+                <FileText size={13} className="text-[#FF4A70]" />
+                <span>Add Document ({newJob.documents.length})</span>
+                <input
+                  type="file"
+                  accept=".pdf,.doc,.docx,.txt,.rtf,.csv,.xls,.xlsx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                  multiple
+                  onChange={handleJobDocumentUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {newJob.photos.length > 0 && (
+              <div className="grid grid-cols-4 gap-2">
+                {newJob.photos.map((photo, idx) => (
+                  <div key={idx} className="relative rounded-xl overflow-hidden border border-[#E5D7CE] aspect-square">
+                    <img src={photo} alt={`Job upload ${idx + 1}`} className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewJob((prev) => ({
+                          ...prev,
+                          photos: prev.photos.filter((_, i) => i !== idx)
+                        }))
+                      }
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {newJob.documents.length > 0 && (
+              <div className="space-y-1.5">
+                {newJob.documents.map((doc, idx) => (
+                  <div
+                    key={`${doc.name}_${idx}`}
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#FAF4F0] border border-[#E5D7CE] text-[11px]"
+                  >
+                    <span className="flex items-center gap-1.5 font-bold text-[#2D151E] min-w-0">
+                      <FileText size={13} className="text-[#FF4A70] shrink-0" />
+                      <span className="truncate">{doc.name}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewJob((prev) => ({
+                          ...prev,
+                          documents: prev.documents.filter((_, i) => i !== idx)
+                        }))
+                      }
+                      className="text-rose-600 font-bold cursor-pointer shrink-0"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer"
+            >
+              Publish Job Opening
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* JOB PHOTO PREVIEW LIGHTBOX */}
+      {previewPhoto && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPreviewPhoto(null)}
+        >
+          <div className="relative max-w-lg w-full" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => setPreviewPhoto(null)}
+              className="absolute -top-3 -right-3 w-8 h-8 rounded-full bg-white text-[#2D151E] flex items-center justify-center shadow-lg cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+            <img
+              src={previewPhoto}
+              alt="Attachment preview"
+              className="w-full max-h-[80vh] object-contain rounded-2xl bg-black"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CREATE WORKER SERVICE */}
+      {isCreatingService && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreateService}
+            className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-3 shadow-2xl max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
+                <Wrench size={15} className="text-[#FF4A70]" />
+                <span>Create Worker Service Profile</span>
+              </h3>
+              <button type="button" onClick={() => setIsCreatingService(false)} className="cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+
+            <input
+              type="text"
+              required
+              value={newService.jobTitle}
+              onChange={(e) => setNewService({ ...newService, jobTitle: e.target.value })}
+              placeholder="Mandatory Job Title (e.g. Licensed Electrician)"
+              className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+            />
+            <textarea
+              rows={2}
+              value={newService.description}
+              onChange={(e) => setNewService({ ...newService, description: e.target.value })}
+              placeholder="Describe your experience and work guarantee..."
+              className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+            />
+            <input
+              type="text"
+              value={newService.skillsText}
+              onChange={(e) => setNewService({ ...newService, skillsText: e.target.value })}
+              placeholder="Skills (comma separated, e.g. Solar, Wiring, Repairs)"
+              className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+            />
+
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={newService.pricingMode}
+                onChange={(e) =>
+                  setNewService({ ...newService, pricingMode: e.target.value as 'fixed' | 'per_request' })
+                }
+                className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+              >
+                <option value="fixed">Fixed Price ({currencyMeta.label})</option>
+                <option value="per_request">Per-Request Quote</option>
+              </select>
+              {newService.pricingMode === 'fixed' ? (
+                <input
+                  type="number"
+                  min={1}
+                  step="any"
+                  value={newService.priceLocal}
+                  onChange={(e) => setNewService({ ...newService, priceLocal: e.target.value })}
+                  placeholder={`Price (${currencyMeta.label})`}
+                  className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+                />
+              ) : (
+                <select
+                  value={newService.town}
+                  onChange={(e) => setNewService({ ...newService, town: e.target.value })}
+                  className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+                >
+                  {CAMEROON_TOWN_NAMES.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {newService.pricingMode === 'fixed' && (
+              <select
+                value={newService.town}
+                onChange={(e) => setNewService({ ...newService, town: e.target.value })}
+                className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+              >
+                {CAMEROON_TOWN_NAMES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {/* Preferred Escrow Option (Optional but advisable) */}
+            <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-extrabold text-emerald-900 flex items-center gap-1">
+                  <ShieldCheck size={13} className="text-emerald-600" />
+                  Preferred Escrow Protection
+                </p>
+                <span className="text-[10px] font-semibold text-emerald-700">
+                  Optional • Recommended
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                {(['full_hold', 'split_30_70', 'upfront_locked'] as EscrowPlan[]).map((plan) => (
+                  <label
+                    key={plan}
+                    className={`flex items-start gap-2 p-2 rounded-xl border text-[11px] cursor-pointer ${
+                      newService.preferredEscrowPlan === plan
+                        ? 'bg-white border-emerald-500 text-[#2D151E]'
+                        : 'bg-white/60 border-emerald-200/70 text-[#8A767E]'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="escrow_plan"
+                      checked={newService.preferredEscrowPlan === plan}
+                      onChange={() =>
+                        setNewService({ ...newService, preferredEscrowPlan: plan })
+                      }
+                      className="mt-0.5 accent-emerald-600"
+                    />
+                    <div>
+                      <p className="font-bold text-[#2D151E]">{ESCROW_LABELS[plan].label}</p>
+                      <p className="text-[10px] text-[#8A767E]">{ESCROW_LABELS[plan].desc}</p>
+                    </div>
+                  </label>
+                ))}
+                {newService.preferredEscrowPlan && (
+                  <button
+                    type="button"
+                    onClick={() => setNewService({ ...newService, preferredEscrowPlan: '' })}
+                    className="text-[10px] font-bold text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
+                  >
+                    Clear escrow choice
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-dashed border-[#D7C4B8] bg-[#FAF4F0] text-[11px] font-bold text-[#2D151E] cursor-pointer">
+                <ImageIcon size={13} className="text-[#FF4A70]" />
+                <span>Photos ({newService.portfolioPhotos.length}/12)</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={handlePortfolioPhotoUpload}
+                  className="hidden"
+                />
+              </label>
+              <label className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-dashed border-[#D7C4B8] bg-[#FAF4F0] text-[11px] font-bold text-[#2D151E] cursor-pointer">
+                <Video size={13} className="text-[#FF4A70]" />
+                <span>Videos ({newService.portfolioVideos.length}/6)</span>
+                <input
+                  type="file"
+                  accept="video/*"
+                  multiple
+                  onChange={handlePortfolioVideoUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer"
+            >
+              Publish Worker Service
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: SERVICE REVIEWS */}
+      {reviewService && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl max-h-[88vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
+              <div>
+                <h3 className="text-sm font-black text-[#2D151E]">
+                  {reviewService.jobTitle} — Reviews
+                </h3>
+                <p className="text-[11px] text-[#8A767E]">By {reviewService.workerName}</p>
+              </div>
+              <button type="button" onClick={() => setReviewService(null)} className="cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Submit Review Form */}
+            <form onSubmit={handleSubmitServiceReview} className="p-3.5 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[#2D151E]">Rate this service</span>
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3, 4, 5].map((num) => (
+                    <button
+                      key={num}
+                      type="button"
+                      onClick={() => setReviewRating(num)}
+                      className="cursor-pointer"
+                    >
+                      <Star
+                        size={18}
+                        className={
+                          num <= reviewRating
+                            ? 'fill-amber-400 text-amber-500'
+                            : 'text-[#D7C4B8]'
+                        }
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <textarea
+                rows={2}
+                required
+                value={reviewComment}
+                onChange={(e) => setReviewComment(e.target.value)}
+                placeholder="Share your experience with this provider..."
+                className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+              />
+              <button
+                type="submit"
+                className="w-full py-2 rounded-full bg-[#2D151E] text-white text-xs font-extrabold cursor-pointer"
+              >
+                {isGuest ? 'Register to Submit Review' : 'Post Review'}
+              </button>
+            </form>
+
+            {/* Reviews List */}
+            <div className="space-y-2.5">
+              {storage.getServiceReviews(reviewService.id).length === 0 ? (
+                <p className="text-center text-xs text-[#8A767E] py-4">
+                  No reviews yet. Be the first to leave feedback!
+                </p>
+              ) : (
+                storage.getServiceReviews(reviewService.id).map((rev) => (
+                  <div
+                    key={rev.id}
+                    className="p-3 rounded-2xl bg-white border border-[#EFE3DB] space-y-1"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <img
+                          src={rev.reviewerPhoto}
+                          alt={rev.reviewerName}
+                          className="w-6 h-6 rounded-full object-cover"
+                        />
+                        <span className="text-xs font-bold text-[#2D151E]">{rev.reviewerName}</span>
+                      </div>
+                      <span className="text-xs font-bold text-amber-500 flex items-center gap-0.5">
+                        <Star size={12} className="fill-amber-400" /> {rev.rating}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#2D151E]/90">{rev.comment}</p>
+                    <p className="text-[10px] text-[#8A767E]">{formatTimeAgo(rev.createdAt)}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: START ESCROW TRANSACTION */}
+      {escrowService && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitServiceEscrow}
+            className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-3.5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
+              <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
+                <ShieldCheck size={16} className="text-emerald-600" />
+                <span>Start Escrow Transaction</span>
+              </h3>
+              <button type="button" onClick={() => setEscrowService(null)} className="cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+
+            <p className="text-xs text-[#8A767E]">
+              Hiring <strong>{escrowService.workerName}</strong> • Available wallet:{' '}
+              <strong className="text-[#2D151E]">
+                {formatMoney(storage.calculateAvailableBalanceCfa(currentUser.id), currentUser)}
+              </strong>
+            </p>
+
+            <div>
+              <label className="block text-[11px] font-bold text-[#2D151E] mb-1">Work / Contract Title</label>
+              <input
+                type="text"
+                required
+                value={escrowTitle}
+                onChange={(e) => setEscrowTitle(e.target.value)}
+                className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-[#2D151E] mb-1">
+                Agreed Amount ({currencyMeta.label})
+              </label>
+              <input
+                type="number"
+                min={1}
+                step="any"
+                required
+                value={escrowAmountLocal}
+                onChange={(e) => setEscrowAmountLocal(e.target.value)}
+                className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-[#2D151E] mb-1">Escrow Plan</label>
+              <select
+                value={escrowPlanChoice}
+                onChange={(e) => setEscrowPlanChoice(e.target.value as EscrowPlan)}
+                className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+              >
+                <option value="full_hold">{ESCROW_LABELS.full_hold.label}</option>
+                <option value="split_30_70">{ESCROW_LABELS.split_30_70.label}</option>
+                <option value="upfront_locked">{ESCROW_LABELS.upfront_locked.label}</option>
+              </select>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs cursor-pointer"
+            >
+              Lock Escrow Funds & Start Work
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: PAGE JOB ALERTS SUBSCRIPTION */}
+      {alertJobTarget && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubscribePageJobAlerts}
+            className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
+              <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
+                <BellRing size={16} className="text-[#FF4A70]" />
+                <span>Subscribe to Job Alerts</span>
+              </h3>
+              <button type="button" onClick={() => setAlertJobTarget(null)} className="cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+            <p className="text-xs text-[#8A767E]">
+              Get notified whenever <strong>{alertJobTarget.pageName}</strong> posts new openings matching your skill or expertise.
+            </p>
+            <input
+              type="text"
+              value={alertExpertise}
+              onChange={(e) => setAlertExpertise(e.target.value)}
+              placeholder="Your expertise (e.g. Delivery, Tech, Plumbing, or All)"
+              className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+            />
+            <div className="p-2.5 rounded-xl bg-[#FAF4F0] border border-[#E5D7CE] text-xs flex justify-between">
+              <span className="text-[#8A767E]">Subscription Fee:</span>
+              <strong className="text-[#2D151E]">
+                {alertJobTarget.jobAlertFeeCfa && alertJobTarget.jobAlertFeeCfa > 0
+                  ? formatMoney(alertJobTarget.jobAlertFeeCfa, currentUser)
+                  : 'Free'}
+              </strong>
+            </div>
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer"
+            >
+              Activate Alert Subscription
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* SHARE MODAL */}
+      {shareItem && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
+              <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
+                <Share2 size={16} className="text-[#FF4A70]" />
+                <span>Share Listing</span>
+              </h3>
+              <button type="button" onClick={() => setShareItem(null)} className="cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+            <div>
+              <p className="text-xs font-extrabold text-[#2D151E]">{shareItem.title}</p>
+              <p className="text-[11px] text-[#8A767E]">{shareItem.subtitle}</p>
+            </div>
+            <a
+              href={`https://api.whatsapp.com/send?text=${encodeURIComponent(`${shareItem.title} (${shareItem.subtitle}) on Judmi: ${shareItem.url}`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold flex items-center justify-center gap-1.5"
+            >
+              Share on WhatsApp
+            </a>
+            <div className="flex items-center gap-2 bg-[#FAF4F0] p-1.5 rounded-xl border border-[#E5D7CE]">
+              <input
+                type="text"
+                readOnly
+                value={shareItem.url}
+                className="bg-transparent text-xs text-[#2D151E] px-2 flex-1 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(shareItem.url);
+                  setCopiedShare(true);
+                  setTimeout(() => setCopiedShare(false), 1800);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[#FF4A70] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Copy size={12} />
+                <span>{copiedShare ? 'Copied!' : 'Copy'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ISOLATED JOB INQUIRY CHAT */}
+      {activeThread && (() => {
+        const otherPartyId =
+          activeThread.ownerId === currentUser.id
+            ? activeThread.applicantId
+            : activeThread.ownerId;
+        const otherParty = storage.getUsers().find((u) => u.id === otherPartyId);
+        return (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full h-[78vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="p-4 border-b border-[#EFE3DB] flex items-center justify-between bg-[#FAF4F0]">
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-[#2D151E] truncate">
+                  {activeThread.listingTitle} ·{' '}
+                  <span className="text-[#8A767E] font-semibold">
+                    {otherParty?.displayName ||
+                      (activeThread.ownerId === currentUser.id
+                        ? activeThread.applicantName
+                        : activeThread.ownerName)}
+                  </span>
+                </p>
+                <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                  <PresenceBadge
+                    userId={otherPartyId}
+                    roomId={`job_${activeThread.id}`}
+                    fallbackLastSeen={otherParty?.lastSeenAt}
+                    currentUserId={currentUser.id}
+                  />
+                  <span className="text-[10px] text-[#8A767E] inline-flex items-center gap-1">
+                    <Lock size={10} className="text-emerald-600" /> Private Inquiry
+                  </span>
+                </div>
+              </div>
+              <button type="button" onClick={() => setActiveThread(null)} className="p-1.5 rounded-full bg-white cursor-pointer">
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[#FAF4F0]/40">
+              {threadMessages.length === 0 ? (
+                <p className="text-center text-xs text-[#8A767E] mt-8">
+                  Send your proposal, CV, or portfolio attachment securely here.
+                </p>
+              ) : (
+                threadMessages.map((m) => {
+                  const mine = m.senderId === currentUser.id;
+                  const isAttachmentImage = Boolean(m.attachmentUrl && m.attachmentUrl.startsWith('data:image/'));
+                  const quote: ChatReplyQuote = {
+                    messageId: m.id,
+                    senderName: m.senderName,
+                    textPreview: m.text || (m.isVoiceNote ? 'Voice note' : m.imageUrl ? 'Photo' : 'Attachment')
+                  };
+                  return (
+                    <SwipeToReplyBubble
+                      key={m.id}
+                      alignRight={mine}
+                      onReply={() => setReplyingTo(quote)}
+                    >
+                      <div className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
+                        <div className="flex items-center gap-1.5 mb-0.5">
+                          <span className="text-[10px] text-[#8A767E]">{m.senderName}</span>
+                          {mine && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteInquiryMessage(m.id)}
+                              title="Delete message"
+                              className="text-[#8A767E] hover:text-rose-600 transition cursor-pointer p-0.5"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          )}
+                        </div>
+                        <div
+                          className={`p-3 rounded-2xl text-xs max-w-[82%] space-y-1.5 ${
+                            mine
+                              ? 'bg-[#2D151E] text-white rounded-br-xs'
+                              : 'bg-white border border-[#EFE3DB] text-[#2D151E] rounded-bl-xs'
+                          }`}
+                        >
+                          {m.replyTo && (
+                            <ReplyQuotePreview replyTo={m.replyTo} onDarkBubble={mine} />
+                          )}
+                          {m.imageUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewPhoto(m.imageUrl || null)}
+                              className="block rounded-xl overflow-hidden cursor-pointer"
+                            >
+                              <img src={m.imageUrl} alt="Shared photo" className="max-h-44 rounded-xl object-cover" />
+                            </button>
+                          )}
+                          {(m.voiceUrl || m.isVoiceNote) && (
+                            <div className="min-w-[190px]">
+                              <AudioPlayer
+                                audioUrl={m.voiceUrl}
+                                duration={m.voiceDuration || 4}
+                                userName={mine ? 'You' : m.senderName}
+                                seed={m.id}
+                                compact={false}
+                              />
+                            </div>
+                          )}
+                          {m.text && <p>{m.text}</p>}
+                          {m.attachmentUrl && (
+                            <div className="space-y-1">
+                              {isAttachmentImage ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewPhoto(m.attachmentUrl || null)}
+                                  className="block rounded-xl overflow-hidden cursor-pointer"
+                                >
+                                  <img src={m.attachmentUrl} alt="Attachment" className="max-h-36 rounded-xl object-cover" />
+                                </button>
+                              ) : (
+                                <a
+                                  href={m.attachmentUrl}
+                                  download={m.attachmentName || 'document'}
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold ${
+                                    mine
+                                      ? 'bg-white/10 border-white/20 text-white'
+                                      : 'bg-[#FAF4F0] border-[#E5D7CE] text-[#2D151E]'
+                                  }`}
+                                >
+                                  <FileText size={13} className="shrink-0" />
+                                  <span className="truncate max-w-[150px]">{m.attachmentName || 'Download Document'}</span>
+                                  <Download size={11} className="shrink-0" />
+                                </a>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </SwipeToReplyBubble>
+                  );
+                })
+              )}
+            </div>
+
+            {replyingTo && (
+              <ReplyComposerBanner replyingTo={replyingTo} onCancel={() => setReplyingTo(null)} />
+            )}
+
+            {(msgPhotoUrl || msgAttachmentUrl) && (
+              <div className="px-4 py-2 bg-[#FAF4F0] border-t border-[#EFE3DB] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                {msgPhotoUrl && (
+                  <div className="flex items-center gap-2">
+                    <img src={msgPhotoUrl} alt="Photo preview" className="w-9 h-9 rounded-lg object-cover border border-[#FF4A70]" />
+                    <span className="font-bold text-[#2D151E]">Photo ready</span>
+                    <button type="button" onClick={() => setMsgPhotoUrl('')} className="text-rose-600 font-bold cursor-pointer">
+                      <X size={13} />
+                    </button>
+                  </div>
+                )}
+                {msgAttachmentUrl && (
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-emerald-700 flex items-center gap-1">
+                      <Upload size={12} /> {msgAttachmentName || 'Private document ready'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMsgAttachmentUrl('');
+                        setMsgAttachmentName('');
+                      }}
+                      className="text-rose-600 font-bold cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <form onSubmit={(e) => handleSendInquiryMsg(e)} className="p-3 border-t border-[#EFE3DB] flex items-center gap-1.5 bg-white">
+              <label className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] border border-[#E5D7CE] cursor-pointer shrink-0" title="Send Photo">
+                <ImageIcon size={15} />
+                <input type="file" accept="image/*" onChange={handleInquiryPhotoUpload} className="hidden" />
+              </label>
+              <button
+                type="button"
+                onClick={() => setIsInquiryVoiceOpen(true)}
+                title="Send Audio Voice Note"
+                className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#FF4A70] border border-[#E5D7CE] cursor-pointer shrink-0"
+              >
+                <Mic size={15} />
+              </button>
+              <label className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] border border-[#E5D7CE] cursor-pointer shrink-0" title="Attach Private Document">
+                <Paperclip size={15} />
+                <input
+                  type="file"
+                  accept="image/*,.pdf,.doc,.docx,.txt,.csv,.xls,.xlsx"
+                  onChange={handleAttachmentUpload}
+                  className="hidden"
+                />
+              </label>
+              <input
+                type="text"
+                value={msgText}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setMsgText(val);
+                  if (!activeThread) return;
+                  const roomId = `job_${activeThread.id}`;
+                  if (jobTypingTimerRef.current) window.clearTimeout(jobTypingTimerRef.current);
+                  if (val.trim()) {
+                    realtime.sendTyping(roomId, currentUser.id, currentUser.displayName, true);
+                    jobTypingTimerRef.current = window.setTimeout(() => {
+                      realtime.sendTyping(roomId, currentUser.id, currentUser.displayName, false);
+                    }, 2000);
+                  } else {
+                    realtime.sendTyping(roomId, currentUser.id, currentUser.displayName, false);
+                  }
+                }}
+                placeholder="Write a work message..."
+                className="flex-1 min-w-0 bg-[#FAF4F0] border border-[#E5D7CE] rounded-full px-3.5 py-2 text-xs text-[#2D151E] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!msgText.trim() && !msgPhotoUrl && !msgAttachmentUrl}
+                className="p-2.5 rounded-full bg-[#FF4A70] disabled:opacity-40 text-white cursor-pointer shrink-0"
+              >
+                <Send size={14} />
+              </button>
+            </form>
+          </div>
+        </div>
+        );
+      })()}
+
+      {/* MODAL: INQUIRY VOICE RECORDER */}
+      {isInquiryVoiceOpen && activeThread && (
+        <div className="fixed inset-0 z-60 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+          <AudioRecorder
+            isRegistration={false}
+            userName={currentUser.displayName}
+            onRecordingComplete={(voiceData) => handleSendInquiryMsg(undefined, voiceData)}
+            onCancel={() => setIsInquiryVoiceOpen(false)}
+            title="Record Work Voice Note"
+            description={`Send a private audio note for "${activeThread.listingTitle}".`}
+          />
+        </div>
+      )}
+    </div>
+  );
+};

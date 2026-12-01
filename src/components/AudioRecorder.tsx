@@ -65,7 +65,7 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
     if (!recorderRef.current) return;
 
     const data = await recorderRef.current.stopRecording(
-      isRegistration ? `Hello, my name is ${userName}. I am happy to be on JudmiSpark.` : undefined
+      isRegistration ? `Hello, my name is ${userName}. I am happy to be on Judmi.` : undefined
     );
     setRecordedData(data);
     setRecordingState('preview');
@@ -95,7 +95,7 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
         <p className="text-xs text-[#8A767E] mt-1">
           {description || (
             isRegistration 
-              ? 'Voice verification makes JudmiSpark authentic and safe.' 
+              ? 'Voice verification makes Judmi authentic and safe.' 
               : 'Speak clearly into your microphone.'
           )}
         </p>
@@ -108,7 +108,7 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
             <span>Suggested Verification Script:</span>
           </div>
           <p className="text-sm font-medium text-[#2D151E] italic bg-white p-3 rounded-xl border border-[#EFE3DB]">
-            "Hello, my name is <span className="text-[#FF4A70] font-bold underline not-italic">{userName}</span>. I am happy to be on JudmiSpark."
+            "Hello, my name is <span className="text-[#FF4A70] font-bold underline not-italic">{userName}</span>. I am happy to be on Judmi."
           </p>
           <div className="flex items-start gap-2 mt-3 text-[11px] text-amber-900 bg-amber-50 p-2.5 rounded-xl border border-amber-200">
             <ShieldAlert size={14} className="shrink-0 mt-0.5 text-amber-600" />

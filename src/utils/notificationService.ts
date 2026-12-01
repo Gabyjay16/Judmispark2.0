@@ -54,7 +54,19 @@ class NotificationService {
       if (notif.type === 'spark_received' && !settings.notifyOnGifts) return;
       if (notif.type === 'premium_unlocked' && !settings.notifyOnReferrals) return;
 
-      this.sendSystemNotification(notif.title, notif.message, { tag: notif.id });
+      const currentUser = storage.getCurrentUser();
+      const useDiscreteTalk = notif.type === 'talk_reply' && (currentUser.discreteTalkNotifications ?? true);
+      const pushTitle = useDiscreteTalk ? 'JudmiSpark Support Update' : notif.title;
+      const pushBody = useDiscreteTalk
+        ? 'You have a new private reply in your support community.'
+        : notif.message;
+      const threadTag = `thread_${notif.type}_${notif.relatedId || notif.id}`;
+
+      this.sendSystemNotification(pushTitle, pushBody, {
+        tag: threadTag,
+        icon: '/pwa-192x192.png',
+        data: { url: '/', notificationId: notif.id, type: notif.type, relatedId: notif.relatedId }
+      });
     });
   }
 

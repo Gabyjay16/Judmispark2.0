@@ -26,7 +26,9 @@ import {
   CloudRain,
   Compass,
   Sparkles,
-  Smile
+  Smile,
+  Bell,
+  Trash2
 } from 'lucide-react';
 
 interface TalkViewProps {
@@ -35,6 +37,7 @@ interface TalkViewProps {
   onClearInitialPost?: () => void;
   onOpenPrivateTalkChat: (targetUserId: string, initialMessage?: string) => void;
   onReportContent: (type: 'talk_post', id: string, name: string) => void;
+  onRefreshUser?: () => void;
 }
 
 type ActiveTalkTab = 'Depressed' | 'Lonely' | 'Need Advice';
@@ -44,7 +47,8 @@ export const TalkView: React.FC<TalkViewProps> = ({
   initialPostId,
   onClearInitialPost,
   onOpenPrivateTalkChat,
-  onReportContent
+  onReportContent,
+  onRefreshUser
 }) => {
   const [activeCategory, setActiveCategory] = useState<ActiveTalkTab>('Depressed');
   const [selectedPost, setSelectedPost] = useState<TalkPost | null>(null);
@@ -52,6 +56,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
   const [replyText, setReplyText] = useState('');
   const [isVoiceReplyOpen, setIsVoiceReplyOpen] = useState(false);
   const [showHelplineModal, setShowHelplineModal] = useState(false);
+  const [discreteEnabled, setDiscreteEnabled] = useState<boolean>(currentUser.discreteTalkNotifications ?? true);
 
   const [newPost, setNewPost] = useState({
     category: 'Depressed' as TalkCategory,
@@ -108,7 +113,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
     const post: TalkPost = {
       id: `talk_${Date.now()}`,
       userId: currentUser.id,
-      userDisplayName: newPost.isAnonymous ? 'Anonymous Spark User' : currentUser.displayName,
+      userDisplayName: newPost.isAnonymous ? 'Anonymous Member' : currentUser.displayName,
       userPhoto: newPost.isAnonymous ? '' : currentUser.profilePicture,
       isAnonymous: newPost.isAnonymous,
       category: newPost.category,
@@ -158,8 +163,28 @@ export const TalkView: React.FC<TalkViewProps> = ({
     storage.setTalkPosts(updatedPosts);
     setSelectedPost(prev => prev ? { ...prev, repliesCount: prev.repliesCount + 1 } : null);
 
+    if (selectedPost.userId !== currentUser.id) {
+      storage.addNotification({
+        id: `notif_talk_${Date.now()}`,
+        userId: selectedPost.userId,
+        title: 'New Support Activity',
+        message: 'Someone sent a supportive reply in Talk.',
+        type: 'talk_reply',
+        relatedId: selectedPost.id,
+        read: false,
+        createdAt: new Date().toISOString()
+      });
+    }
+
     setReplyText('');
     setIsVoiceReplyOpen(false);
+  };
+
+  const handleToggleDiscrete = () => {
+    const nextVal = !discreteEnabled;
+    setDiscreteEnabled(nextVal);
+    storage.updateUser({ ...currentUser, discreteTalkNotifications: nextVal });
+    onRefreshUser?.();
   };
 
   const postReplies = selectedPost 
@@ -213,7 +238,21 @@ export const TalkView: React.FC<TalkViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleToggleDiscrete}
+            title="Toggle Discrete Push Alerts (hides post details on lock screen)"
+            className={`px-2.5 py-2 rounded-xl border text-[11px] font-bold flex items-center gap-1 transition cursor-pointer ${
+              discreteEnabled
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                : 'bg-[#FAF4F0] border-[#E5D7CE] text-[#8A767E]'
+            }`}
+          >
+            <Bell size={13} />
+            <span>{discreteEnabled ? 'Discrete On' : 'Discrete Off'}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setShowHelplineModal(true)}
@@ -337,7 +376,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
             <p className="text-xs text-[#8A767E] max-w-xs mx-auto">
               {activeCategory === 'Depressed' && 'Be the first to share how you are feeling. The community is here to listen.'}
               {activeCategory === 'Lonely' && 'Reach out and break the silence. You might inspire someone else to connect.'}
-              {activeCategory === 'Need Advice' && 'Got a situation on your mind? Ask the JudmiSpark community for advice.'}
+              {activeCategory === 'Need Advice' && 'Got a situation on your mind? Ask the Judmi community for advice.'}
             </p>
             <button
               type="button"
@@ -494,7 +533,22 @@ export const TalkView: React.FC<TalkViewProps> = ({
                           <span className="text-xs font-bold text-[#2D151E]">{reply.userDisplayName}</span>
                         </div>
 
-                        {reply.userId !== currentUser.id && (
+                        {reply.userId === currentUser.id ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (storage.deleteTalkReply(reply.id, currentUser.id)) {
+                                setSelectedPost(prev =>
+                                  prev ? { ...prev, repliesCount: Math.max(0, prev.repliesCount - 1) } : null
+                                );
+                              }
+                            }}
+                            title="Delete reply"
+                            className="text-[#8A767E] hover:text-rose-600 transition cursor-pointer p-1"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        ) : (
                           <button
                             type="button"
                             onClick={() => onOpenPrivateTalkChat(reply.userId, `Saw your thoughtful reply on "${selectedPost.title}"`)}
@@ -649,7 +703,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
                   required
                   value={newPost.content}
                   onChange={(e) => setNewPost({ ...newPost, content: e.target.value })}
-                  placeholder="Write freely. JudmiSpark is a supportive community."
+                  placeholder="Write freely. Judmi is a supportive community."
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70] resize-none"
                 />
               </div>
@@ -708,7 +762,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
             </div>
 
             <p className="text-xs text-[#5C454F] leading-relaxed">
-              JudmiSpark is a peer community platform. If you are experiencing severe distress, crisis, or suicidal thoughts, please reach out to trusted professional support:
+              Judmi is a peer community platform. If you are experiencing severe distress, crisis, or suicidal thoughts, please reach out to trusted professional support:
             </p>
 
             <div className="space-y-2">
