@@ -277,7 +277,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     }
     files.slice(0, remaining).forEach((file) => {
       if (!file.type.startsWith('image/')) return;
-      void processAndUploadMediaFile(file).then((res) => {
+      void processAndUploadMediaFile(file, { publicUpload: true }).then((res) => {
         if (res) {
           setNewJob((prev) =>
             prev.photos.length < 8
@@ -381,7 +381,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     const remaining = 12 - newService.portfolioPhotos.length;
     files.slice(0, remaining).forEach((file) => {
       if (!file.type.startsWith('image/')) return;
-      void processAndUploadMediaFile(file).then((res) => {
+      void processAndUploadMediaFile(file, { publicUpload: true }).then((res) => {
         if (res) {
           setNewService((prev) =>
             prev.portfolioPhotos.length < 12
@@ -398,7 +398,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     const remaining = 6 - newService.portfolioVideos.length;
     files.slice(0, remaining).forEach((file) => {
       if (!file.type.startsWith('video/')) return;
-      void processAndUploadMediaFile(file).then((res) => {
+      void processAndUploadMediaFile(file, { publicUpload: true }).then((res) => {
         if (res) {
           setNewService((prev) =>
             prev.portfolioVideos.length < 6

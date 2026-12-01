@@ -97,7 +97,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
     setErrorMessage(null);
 
     try {
-      const mediaUrl = await processAndUploadMediaFile(file, { maxDim: 1080, quality: 0.8 });
+      const mediaUrl = await processAndUploadMediaFile(file, { maxDim: 1080, quality: 0.8, publicUpload: true });
       const updatedPhotos = [...photos, mediaUrl];
       onUpdateMedia(updatedPhotos, videos);
       setIsAddPhotoOpen(false);
@@ -193,7 +193,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
       }
 
       // Valid video! Upload to /api/media so profile storage stays compact
-      processAndUploadMediaFile(file)
+      processAndUploadMediaFile(file, { publicUpload: true })
         .then((mediaUrl) => {
           const newVideo: ProfileVideo = {
             id: `vid_${Date.now()}`,

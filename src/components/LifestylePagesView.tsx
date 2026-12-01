@@ -176,7 +176,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
   ) => {
     const file = e.target.files?.[0];
     if (!file || !file.type.startsWith('image/')) return;
-    void processAndUploadMediaFile(file).then((url) => {
+    void processAndUploadMediaFile(file, { publicUpload: true }).then((url) => {
       if (url) onResult(url);
     });
   };
@@ -193,7 +193,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
       setFeedback('Please choose a photo or video file.');
       return;
     }
-    void processAndUploadMediaFile(file).then((url) => {
+    void processAndUploadMediaFile(file, { publicUpload: true }).then((url) => {
       if (url) onResult(url, isVideo ? 'video' : 'image');
     });
   };

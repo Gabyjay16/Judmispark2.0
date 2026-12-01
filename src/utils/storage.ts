@@ -55,7 +55,6 @@ import {
   WelcomeMessageConfig,
   AdminSupportMessage
 } from '../types';
-import { uploadDataUrlToServer } from './mediaUpload';
 
 const STORAGE_KEYS = {
   CURRENT_USER: 'judmispark_current_user',
@@ -1164,35 +1163,8 @@ class StorageManager {
   }
 
   private async offloadOversizedDataUrls(value: unknown): Promise<{ changed: boolean; next: unknown }> {
-    if (typeof value === 'string') {
-      if (value.startsWith('data:') && value.length > 48_000) {
-        const uploadedUrl = await uploadDataUrlToServer(value);
-        if (uploadedUrl && uploadedUrl !== value) {
-          return { changed: true, next: uploadedUrl };
-        }
-      }
-      return { changed: false, next: value };
-    }
-    if (Array.isArray(value)) {
-      let anyChanged = false;
-      const nextArr: unknown[] = [];
-      for (const item of value) {
-        const res = await this.offloadOversizedDataUrls(item);
-        if (res.changed) anyChanged = true;
-        nextArr.push(res.next);
-      }
-      return { changed: anyChanged, next: anyChanged ? nextArr : value };
-    }
-    if (value && typeof value === 'object') {
-      let anyChanged = false;
-      const out: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-        const res = await this.offloadOversizedDataUrls(v);
-        if (res.changed) anyChanged = true;
-        out[k] = res.next;
-      }
-      return { changed: anyChanged, next: anyChanged ? out : value };
-    }
+    // Do not upload unknown nested data URLs: KYC, payment, chat, and report evidence
+    // shares this store. Public assets opt in through mediaUpload.ts at their call site.
     return { changed: false, next: value };
   }
 

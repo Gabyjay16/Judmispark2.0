@@ -849,7 +849,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                         onChange={(e) => {
                           const file = e.target.files?.[0];
                           if (!file) return;
-                          void processAndUploadMediaFile(file).then((url) => {
+                          void processAndUploadMediaFile(file, { publicUpload: true }).then((url) => {
                             if (url) {
                               setFormData(prev => ({ ...prev, profilePhotoUrl: url }));
                             }

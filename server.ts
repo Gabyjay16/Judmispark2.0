@@ -270,7 +270,7 @@ async function startServer() {
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, onlineCount: getOnlineUserIds().length });
+    res.json({ ok: true, onlineCount: getOnlineUserIds().length, realtime: true });
   });
 
   app.get('/api/presence', (_req, res) => {

@@ -312,7 +312,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
   const handleVehiclePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !file.type.startsWith('image/')) return;
-    void processAndUploadMediaFile(file).then((url) => {
+    void processAndUploadMediaFile(file, { publicUpload: true }).then((url) => {
       if (url) {
         setOfferForm((prev) => ({
           ...prev,

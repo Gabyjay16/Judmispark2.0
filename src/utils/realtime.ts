@@ -62,6 +62,7 @@ class RealtimeClient {
   private callListeners = new Set<CallSignalListener>();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private realtimeAvailable: boolean | null = null;
   private typingSendTimers: Record<string, ReturnType<typeof setTimeout>> = {};
   private lastPersistedLastSeenKey = 'judmispark_last_seen_cache';
 
@@ -117,7 +118,7 @@ class RealtimeClient {
       return;
     }
 
-    this.openSocket();
+    void this.openSocketIfAvailable();
   }
 
   disconnect() {
@@ -242,6 +243,21 @@ class RealtimeClient {
     } catch {
       // Fallback gracefully when WS unavailable
     }
+  }
+
+  private async openSocketIfAvailable() {
+    if (this.realtimeAvailable === null) {
+      try {
+        const response = await fetch('/api/health', { cache: 'no-store' });
+        const health = (await response.json()) as { realtime?: boolean };
+        this.realtimeAvailable = health?.realtime !== false;
+      } catch {
+        this.realtimeAvailable = true;
+      }
+    }
+    if (!this.currentUserId) return;
+    if (this.realtimeAvailable) this.openSocket();
+    else this.emitChange();
   }
 
   sendTyping(roomId: string, userId: string, userName: string, isTyping: boolean) {

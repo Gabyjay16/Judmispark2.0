@@ -65,9 +65,10 @@ export function readFileAsDataUrl(file: File): Promise<string> {
 
 export async function uploadDataUrlToServer(
   dataUrl: string,
-  filename?: string
+  filename?: string,
+  publicUpload = false
 ): Promise<string> {
-  if (!dataUrl || !dataUrl.startsWith('data:')) return dataUrl;
+  if (!publicUpload || !dataUrl || !dataUrl.startsWith('data:')) return dataUrl;
   try {
     const response = await fetch('/api/media', {
       method: 'POST',
@@ -88,12 +89,12 @@ export async function uploadDataUrlToServer(
 
 export async function processAndUploadMediaFile(
   file: File,
-  options?: { maxDim?: number; quality?: number }
+  options?: { maxDim?: number; quality?: number; publicUpload?: boolean }
 ): Promise<string> {
   const maxDim = options?.maxDim ?? 1024;
   const quality = options?.quality ?? 0.78;
   const dataUrl = file.type.startsWith('image/')
     ? await compressImageToDataUrl(file, maxDim, quality)
     : await readFileAsDataUrl(file);
-  return uploadDataUrlToServer(dataUrl, file.name);
+  return uploadDataUrlToServer(dataUrl, file.name, options?.publicUpload === true);
 }
