@@ -192,11 +192,12 @@ const DEFAULT_USER: UserProfile = {
   registrationVoiceUrl: '',
   registrationVoiceDuration: 4,
   registrationVoiceDate: '2026-09-10T14:30:00Z',
-  isPremium: false,
+  isPremium: true,
   referralCode: 'BRANDON92',
   walletId: 'SPK-827491',
   canSendBroadcasts: true,
   discreteTalkNotifications: true,
+  lastSeenAt: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
   createdAt: '2026-09-10T14:30:00Z'
 };
 
@@ -246,6 +247,7 @@ const INITIAL_USERS: UserProfile[] = [
     isPremium: true,
     referralCode: 'SARAH_BAM',
     walletId: 'SPK-114920',
+    lastSeenAt: new Date(Date.now() - 14 * 60 * 1000).toISOString(),
     createdAt: '2026-09-11T10:00:00Z'
   },
   {
@@ -289,9 +291,10 @@ const INITIAL_USERS: UserProfile[] = [
     registrationVoiceUrl: '',
     registrationVoiceDuration: 5,
     registrationVoiceDate: '2026-09-12T12:00:00Z',
-    isPremium: false,
+    isPremium: true,
     referralCode: 'JUNIOR_DLA',
     walletId: 'SPK-992014',
+    lastSeenAt: new Date(Date.now() - 65 * 60 * 1000).toISOString(),
     createdAt: '2026-09-12T12:00:00Z'
   },
   {
@@ -338,6 +341,7 @@ const INITIAL_USERS: UserProfile[] = [
     isPremium: true,
     referralCode: 'CHLOE_YDE',
     walletId: 'SPK-381920',
+    lastSeenAt: new Date(Date.now() - 26 * 3600 * 1000).toISOString(),
     createdAt: '2026-09-13T09:00:00Z'
   },
   {
@@ -366,9 +370,10 @@ const INITIAL_USERS: UserProfile[] = [
     registrationVoiceUrl: '',
     registrationVoiceDuration: 4,
     registrationVoiceDate: '2026-09-14T15:00:00Z',
-    isPremium: false,
+    isPremium: true,
     referralCode: 'KEVIN_BUEA',
     walletId: 'SPK-554109',
+    lastSeenAt: new Date(Date.now() - 2 * 86400 * 1000).toISOString(),
     createdAt: '2026-09-14T15:00:00Z'
   },
   {
@@ -397,12 +402,23 @@ const INITIAL_USERS: UserProfile[] = [
     registrationVoiceUrl: '',
     registrationVoiceDuration: 4,
     registrationVoiceDate: '2026-09-15T11:00:00Z',
-    isPremium: false,
+    isPremium: true,
     referralCode: 'BRENDA_LMB',
     walletId: 'SPK-771234',
+    lastSeenAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
     createdAt: '2026-09-15T11:00:00Z'
   }
 ];
+
+export function hasVipAccess(user?: Partial<UserProfile> | null): boolean {
+  if (!user) return false;
+  return Boolean(
+    user.role === 'admin' ||
+      user.email === 'gabyjay16@gmail.com' ||
+      user.registrationTier === 'full' ||
+      user.isPremium
+  );
+}
 
 const INITIAL_ADS: Advertisement[] = [
   {
@@ -570,7 +586,7 @@ const INITIAL_LINKUPS: LinkUpPost[] = [
   {
     id: 'link_1',
     userId: 'usr_sarah_bamenda',
-    userDisplayName: 'Anonymous Spark User',
+    userDisplayName: 'Anonymous Judmi User',
     userPhoto: '',
     userAge: 24,
     userGender: 'female',
@@ -604,7 +620,7 @@ const INITIAL_LINKUPS: LinkUpPost[] = [
   {
     id: 'link_3',
     userId: 'usr_kevin_buea',
-    userDisplayName: 'Anonymous Spark User',
+    userDisplayName: 'Anonymous Judmi User',
     userPhoto: '',
     userAge: 25,
     userGender: 'male',
@@ -641,7 +657,7 @@ const INITIAL_TALK_POSTS: TalkPost[] = [
   {
     id: 'talk_1',
     userId: 'usr_anon_1',
-    userDisplayName: 'Anonymous Spark User',
+    userDisplayName: 'Anonymous Judmi User',
     userPhoto: '',
     isAnonymous: true,
     category: 'Lonely',
@@ -655,7 +671,7 @@ const INITIAL_TALK_POSTS: TalkPost[] = [
   {
     id: 'talk_depressed_1',
     userId: 'usr_anon_depressed',
-    userDisplayName: 'Anonymous Spark User',
+    userDisplayName: 'Anonymous Judmi User',
     userPhoto: '',
     isAnonymous: true,
     category: 'Depressed',
@@ -683,7 +699,7 @@ const INITIAL_TALK_POSTS: TalkPost[] = [
   {
     id: 'talk_3',
     userId: 'usr_anon_3',
-    userDisplayName: 'Anonymous Spark User',
+    userDisplayName: 'Anonymous Judmi User',
     userPhoto: '',
     isAnonymous: true,
     category: 'Need Advice',
@@ -704,14 +720,14 @@ const INITIAL_TALK_REPLIES: TalkReply[] = [
     userDisplayName: 'Junior',
     userPhoto: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=500&auto=format&fit=crop&q=80',
     isAnonymous: false,
-    content: "Bro, Douala can definitely feel fast and cold initially! Check out weekend morning runs at Bonamoussadi or open community events on JudmiSpark. You're never truly alone, reach out whenever.",
+    content: "Bro, Douala can definitely feel fast and cold initially! Check out weekend morning runs at Bonamoussadi or open community events on Judmi. You're never truly alone, reach out whenever.",
     createdAt: new Date(Date.now() - 8 * 3600 * 1000).toISOString()
   },
   {
     id: 'reply_2',
     talkPostId: 'talk_1',
     userId: 'usr_chloe_yaounde',
-    userDisplayName: 'Anonymous Spark User',
+    userDisplayName: 'Anonymous Judmi User',
     userPhoto: '',
     isAnonymous: true,
     content: "Sending you warmth! Moving is one of the top emotional stressors. Be kind to yourself this month. One connection at a time.",
@@ -958,6 +974,10 @@ class StorageManager {
       void this.hydrateFromIndexedDb();
       setTimeout(() => this.sweepExistingLargeMediaKeys(), 300);
     }
+  }
+
+  hasVipAccess(user?: Partial<UserProfile> | null): boolean {
+    return hasVipAccess(user);
   }
 
   private openIdb(): Promise<IDBDatabase | null> {
@@ -1325,6 +1345,15 @@ class StorageManager {
     if (!user.username) {
       user.username = (user.displayName || user.fullName || user.id).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16);
     }
+    if (!user.registrationTier) {
+      user.registrationTier = 'full';
+    }
+    if (hasVipAccess(user)) {
+      user.isPremium = true;
+    }
+    if (!user.lastSeenAt) {
+      user.lastSeenAt = user.createdAt || new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    }
     if (!Array.isArray(user.photos) || user.photos.length === 0) {
       user.photos = user.profilePicture ? [user.profilePicture] : DEFAULT_USER.photos;
     }
@@ -1335,36 +1364,48 @@ class StorageManager {
   }
 
   setCurrentUser(user: UserProfile): void {
-    this.setItem(STORAGE_KEYS.CURRENT_USER, user);
+    const normalized: UserProfile = {
+      ...user,
+      isPremium: hasVipAccess(user) ? true : Boolean(user.isPremium)
+    };
+    this.setItem(STORAGE_KEYS.CURRENT_USER, normalized);
     const users = this.getUsers();
-    const idx = users.findIndex(u => u.id === user.id);
+    const idx = users.findIndex(u => u.id === normalized.id);
     if (idx >= 0) {
-      users[idx] = user;
+      users[idx] = normalized;
     } else {
-      users.push(user);
+      users.push(normalized);
     }
     this.setItem(STORAGE_KEYS.USERS, users);
   }
 
   getUsers(): UserProfile[] {
     const users = this.getItem<UserProfile[]>(STORAGE_KEYS.USERS, INITIAL_USERS);
-    return users.map(u => {
+    return users.map((u, idx) => {
       if (u.email === 'gabyjay16@gmail.com' || u.id === DEFAULT_USER.id) {
         if (u.fullName === 'Brandon Tabi' || !u.fullName) u.fullName = 'Gabsa Brandon';
         if (u.displayName === 'Brandon' || u.displayName === 'Brandon Tabi') u.displayName = 'Gabsa Brandon';
         if (!u.kycStatus) u.kycStatus = 'approved';
         if (!u.kycBadgeTier) u.kycBadgeTier = 'gold';
+        u.role = 'admin';
       }
       const fallbackUsername = (u.displayName || u.fullName || u.id).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16);
       const photos = Array.isArray(u.photos) && u.photos.length > 0 
         ? u.photos 
         : (u.profilePicture ? [u.profilePicture] : []);
       const videos = Array.isArray(u.videos) ? u.videos : [];
+      const registrationTier = u.registrationTier || 'full';
+      const vip = hasVipAccess({ ...u, registrationTier });
+      const fallbackLastSeen =
+        u.lastSeenAt ||
+        new Date(Date.now() - ((idx + 1) * 17 + 3) * 60 * 1000).toISOString();
       return {
         ...u,
         username: u.username || fallbackUsername,
         kycStatus: u.kycStatus || 'unverified',
-        registrationTier: u.registrationTier || 'full',
+        registrationTier,
+        isPremium: vip,
+        lastSeenAt: fallbackLastSeen,
         photos,
         videos
       };
@@ -1763,8 +1804,8 @@ class StorageManager {
     this.addNotification({
       id: `notif_premium_ref_${Date.now()}`,
       userId: referrer.id,
-      title: '👑 JudmiSpark Premium Unlocked!',
-      message: `${newUserName} just registered with your referral link! You have automatically been granted JudmiSpark Premium VIP with unlimited swipes and priority matches!`,
+      title: '👑 Judmi VIP Unlocked!',
+      message: `${newUserName} just registered with your referral link! You have automatically been granted Judmi VIP with unlimited swipes and priority matches!`,
       type: 'premium_unlocked',
       read: false,
       createdAt: new Date().toISOString()
@@ -2270,7 +2311,7 @@ class StorageManager {
     cfaAmount: number;
     feeCfa?: number;
     netCfaAmount?: number;
-    provider: 'MTN_MOMO' | 'ORANGE_MONEY' | 'FAPSHI' | 'INTL_MANUAL' | 'BITCOIN';
+    provider: 'MTN_MOMO' | 'ORANGE_MONEY' | 'FAPSHI' | 'FLUTTERWAVE' | 'INTL_MANUAL' | 'BITCOIN';
     momoNumber: string;
     momoAccountName: string;
   }): { success: boolean; message?: string; requiresKyc?: boolean; transaction?: WalletTransaction; queuedLowFloat?: boolean } {
@@ -2278,8 +2319,8 @@ class StorageManager {
     if (!user) return { success: false, message: 'User account not found.' };
 
     const grossCfa = data.cfaAmount > 0 ? Math.round(data.cfaAmount) : Math.round((data.sparks || 0) * 500);
-    if (grossCfa < 500) {
-      return { success: false, message: 'Minimum withdrawal is 500 CFA (or local equivalent).' };
+    if (grossCfa < 550) {
+      return { success: false, message: 'Minimum withdrawal is 550 CFA (or local equivalent).' };
     }
 
     const todayTotal = this.getDailyWithdrawnCfa(data.userId) + grossCfa;
@@ -2323,8 +2364,8 @@ class StorageManager {
       note: isIntl
         ? `International Manual Withdrawal: ${netCfa.toLocaleString()} CFA net (8% fee: ${feeCfa.toLocaleString()} CFA) to ${data.momoNumber} (${data.momoAccountName}) • Admin processes within 2 hours`
         : isLowFloat
-        ? `Queued Payout: ${netCfa.toLocaleString()} CFA net (8% fee: ${feeCfa.toLocaleString()} CFA) to ${data.momoNumber}`
-        : `Withdrawal: ${netCfa.toLocaleString()} CFA net (8% fee: ${feeCfa.toLocaleString()} CFA) to ${data.provider === 'ORANGE_MONEY' ? 'Orange Money' : 'MTN MoMo'} (${data.momoNumber})`
+        ? `Queued Payout (Flutterwave): ${netCfa.toLocaleString()} CFA net (8% fee: ${feeCfa.toLocaleString()} CFA) to ${data.momoNumber}`
+        : `Flutterwave Withdrawal: ${netCfa.toLocaleString()} CFA net (8% fee: ${feeCfa.toLocaleString()} CFA) to ${data.momoNumber}`
     };
 
     this.addTransaction(tx);
@@ -2597,7 +2638,7 @@ class StorageManager {
   }
 
   processInstantTopUp(userId: string, walletId: string, cfaAmount: number, channel: 'MTN_MOMO' | 'ORANGE_MONEY'): WalletTransaction {
-    const cleanCfa = Math.max(100, Math.round(cfaAmount));
+    const cleanCfa = Math.max(500, Math.round(cfaAmount));
     const tx: WalletTransaction = {
       id: `tx_topup_${Date.now()}`,
       walletId,
@@ -2624,6 +2665,57 @@ class StorageManager {
       createdAt: new Date().toISOString()
     });
     return tx;
+  }
+
+  completeFapshiTopUp(params: {
+    userId: string;
+    walletId: string;
+    cfaAmount: number;
+    transId: string;
+    medium?: string;
+    financialTransId?: string;
+  }): { transaction: WalletTransaction; alreadyCredited: boolean } {
+    const existing = this.getTransactions().find(
+      (t) => t.provider === 'FAPSHI' && t.providerReference === params.transId
+    );
+    if (existing) {
+      return { transaction: existing, alreadyCredited: true };
+    }
+
+    const cleanCfa = Math.max(500, Math.round(params.cfaAmount));
+    const mediumLabel =
+      params.medium?.toLowerCase().includes('orange')
+        ? 'Orange Money'
+        : params.medium?.toLowerCase().includes('mobile')
+          ? 'MTN MoMo'
+          : 'Fapshi Mobile Money';
+
+    const tx: WalletTransaction = {
+      id: `tx_fapshi_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      walletId: params.walletId,
+      userId: params.userId,
+      transactionType: 'DEPOSIT',
+      sparks: Math.round(cleanCfa / 500),
+      cfaAmount: cleanCfa,
+      reference: params.financialTransId || params.transId,
+      provider: 'FAPSHI',
+      providerReference: params.transId,
+      status: 'COMPLETED',
+      note: `Fapshi Topup (${mediumLabel})`,
+      createdAt: new Date().toISOString()
+    };
+    this.addTransaction(tx);
+    this.addNotification({
+      id: `notif_fapshi_${Date.now()}`,
+      userId: params.userId,
+      title: '⚡ Fapshi Topup Successful!',
+      message: `${cleanCfa.toLocaleString()} CFA credited to your wallet (${mediumLabel}).`,
+      type: 'wallet_topup',
+      relatedId: tx.id,
+      read: false,
+      createdAt: new Date().toISOString()
+    });
+    return { transaction: tx, alreadyCredited: false };
   }
 
   // Legacy wrapper for any caller
@@ -3108,6 +3200,250 @@ class StorageManager {
     return { success: true, message: 'Approval recorded. Waiting for partner agreement before withdrawal.' };
   }
 
+  getJointVaultTotalCfa(vault: JointSavingsVault): number {
+    const map = vault.contributionsByUserCfa || {
+      [vault.creatorId]: (vault.creatorContributedSparks || 0) * 500,
+      [vault.partnerId]: (vault.partnerContributedSparks || 0) * 500
+    };
+    const members = vault.memberIds && vault.memberIds.length >= 2 ? vault.memberIds : [vault.creatorId, vault.partnerId];
+    const uniqueIds = Array.from(new Set(members));
+    return uniqueIds.reduce((sum, id) => sum + Math.max(0, map[id] || 0), 0);
+  }
+
+  getMemberWithdrawnTodayCfa(vault: JointSavingsVault, userId: string): number {
+    const today = new Date();
+    const y = today.getFullYear();
+    const m = today.getMonth();
+    const d = today.getDate();
+    return (vault.transactions || [])
+      .filter((t) => {
+        if (t.type !== 'withdrawal' || t.userId !== userId) return false;
+        const dt = new Date(t.createdAt);
+        return dt.getFullYear() === y && dt.getMonth() === m && dt.getDate() === d;
+      })
+      .reduce((sum, t) => sum + Math.max(0, t.cfaAmount || 0), 0);
+  }
+
+  getMemberRemainingDailyAllowanceCfa(vault: JointSavingsVault, userId: string): number {
+    const totalBalance = this.getJointVaultTotalCfa(vault);
+    if (userId === vault.creatorId) return totalBalance;
+    const pct = Math.max(0, Math.min(100, vault.memberDailyPercentLimits?.[userId] ?? 0));
+    if (pct <= 0) return 0;
+    const withdrawnToday = this.getMemberWithdrawnTodayCfa(vault, userId);
+    const dailyCapPool = totalBalance + withdrawnToday;
+    const maxToday = Math.floor((dailyCapPool * pct) / 100);
+    return Math.max(0, Math.min(totalBalance, maxToday - withdrawnToday));
+  }
+
+  addMemberToJointVault(
+    creatorId: string,
+    vaultId: string,
+    newMemberId: string,
+    dailyPercentLimit = 5
+  ): { success: boolean; message: string } {
+    const list = this.getJointSavingsVaults();
+    const idx = list.findIndex((v) => v.id === vaultId);
+    if (idx < 0) return { success: false, message: 'Joint savings vault not found.' };
+    const v = list[idx];
+    if (v.creatorId !== creatorId) {
+      return { success: false, message: 'Only the contract creator can add members.' };
+    }
+    const members = Array.from(
+      new Set(v.memberIds && v.memberIds.length >= 2 ? v.memberIds : [v.creatorId, v.partnerId])
+    );
+    if (!members.includes(newMemberId)) {
+      members.push(newMemberId);
+    }
+    const cleanPct = Math.max(0, Math.min(100, Number(dailyPercentLimit) || 0));
+    v.memberIds = members;
+    v.memberDailyPercentLimits = {
+      ...(v.memberDailyPercentLimits || {}),
+      [newMemberId]: cleanPct
+    };
+    v.contributionsByUserCfa = {
+      ...(v.contributionsByUserCfa || {}),
+      [newMemberId]: v.contributionsByUserCfa?.[newMemberId] || 0
+    };
+    list[idx] = v;
+    this.setJointSavingsVaults(list);
+
+    this.addNotification({
+      id: `notif_jsav_add_${Date.now()}`,
+      userId: newMemberId,
+      title: '🤝 Added to Joint Savings Contract',
+      message: `${v.creatorName} added you to "${v.title}" (${cleanPct}% daily withdrawal limit).`,
+      type: 'wallet_update',
+      relatedId: v.id,
+      read: false,
+      createdAt: new Date().toISOString()
+    });
+    return { success: true, message: 'Member added to joint savings contract.' };
+  }
+
+  updateControlledJointVaultSettings(
+    creatorId: string,
+    vaultId: string,
+    updates: {
+      title?: string;
+      targetCfa?: number;
+      targetDate?: string;
+      contractMode?: 'all_agree' | 'controlled_percentage';
+      memberDailyPercentLimits?: Record<string, number>;
+    }
+  ): { success: boolean; message: string } {
+    const list = this.getJointSavingsVaults();
+    const idx = list.findIndex((v) => v.id === vaultId);
+    if (idx < 0) return { success: false, message: 'Joint savings vault not found.' };
+    const v = list[idx];
+    if (v.creatorId !== creatorId) {
+      return { success: false, message: 'Only the contract creator can modify settings or limits.' };
+    }
+    if (updates.title && updates.title.trim()) v.title = updates.title.trim();
+    if (updates.targetCfa && updates.targetCfa >= 500) {
+      v.targetCfa = Math.round(updates.targetCfa);
+      v.targetSparks = Math.round(updates.targetCfa / 500);
+    }
+    if (updates.targetDate) v.targetDate = updates.targetDate;
+    if (updates.contractMode) v.contractMode = updates.contractMode;
+    if (updates.memberDailyPercentLimits) {
+      const cleaned: Record<string, number> = {};
+      for (const [uid, pct] of Object.entries(updates.memberDailyPercentLimits)) {
+        cleaned[uid] = Math.max(0, Math.min(100, Number(pct) || 0));
+      }
+      v.memberDailyPercentLimits = { ...(v.memberDailyPercentLimits || {}), ...cleaned };
+    }
+    list[idx] = v;
+    this.setJointSavingsVaults(list);
+    return { success: true, message: 'Contract settings updated!' };
+  }
+
+  withdrawControlledJointSavings(
+    user: UserProfile,
+    vaultId: string,
+    cfaAmount: number,
+    reason: string
+  ): { success: boolean; message: string } {
+    const list = this.getJointSavingsVaults();
+    const idx = list.findIndex((v) => v.id === vaultId);
+    if (idx < 0) return { success: false, message: 'Joint savings vault not found.' };
+    const v = list[idx];
+
+    const amt = Math.round(cfaAmount);
+    if (!amt || amt <= 0) {
+      return { success: false, message: 'Enter a valid withdrawal amount.' };
+    }
+    const cleanReason = reason.trim();
+    if (!cleanReason) {
+      return { success: false, message: 'Please state a mandatory reason for this withdrawal.' };
+    }
+
+    const totalBalance = this.getJointVaultTotalCfa(v);
+    if (totalBalance <= 0) {
+      return { success: false, message: 'Joint vault balance is currently 0.' };
+    }
+    if (amt > totalBalance) {
+      return {
+        success: false,
+        message: `Requested amount exceeds joint vault balance (${totalBalance.toLocaleString()} CFA).`
+      };
+    }
+
+    const isCreator = user.id === v.creatorId;
+    if (!isCreator) {
+      const remainingDaily = this.getMemberRemainingDailyAllowanceCfa(v, user.id);
+      const pct = v.memberDailyPercentLimits?.[user.id] ?? 0;
+      if (pct <= 0) {
+        return { success: false, message: 'Your daily withdrawal limit is currently 0%.' };
+      }
+      if (amt > remainingDaily) {
+        return {
+          success: false,
+          message: `Daily limit (${pct}%): you can withdraw up to ${remainingDaily.toLocaleString()} CFA today.`
+        };
+      }
+    }
+
+    const map = {
+      ...(v.contributionsByUserCfa || {
+        [v.creatorId]: (v.creatorContributedSparks || 0) * 500,
+        [v.partnerId]: (v.partnerContributedSparks || 0) * 500
+      })
+    };
+    const keys = Object.keys(map).filter((k) => (map[k] || 0) > 0);
+    let remainingToDeduct = amt;
+    keys.forEach((k, i) => {
+      if (remainingToDeduct <= 0) return;
+      if (i === keys.length - 1) {
+        const take = Math.min(map[k] || 0, remainingToDeduct);
+        map[k] = Math.max(0, (map[k] || 0) - take);
+        remainingToDeduct -= take;
+      } else {
+        const share = Math.min(map[k] || 0, Math.round(((map[k] || 0) / totalBalance) * amt));
+        map[k] = Math.max(0, (map[k] || 0) - share);
+        remainingToDeduct -= share;
+      }
+    });
+    if (remainingToDeduct > 0) {
+      for (const k of keys) {
+        if (remainingToDeduct <= 0) break;
+        const avail = map[k] || 0;
+        const take = Math.min(avail, remainingToDeduct);
+        map[k] = avail - take;
+        remainingToDeduct -= take;
+      }
+    }
+
+    const now = new Date().toISOString();
+    v.contributionsByUserCfa = map;
+    v.creatorContributedSparks = Math.round((map[v.creatorId] || 0) / 500);
+    v.partnerContributedSparks = Math.round((map[v.partnerId] || 0) / 500);
+    const jTx: JointSavingsTransaction = {
+      id: `js_wth_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      vaultId: v.id,
+      userId: user.id,
+      userName: user.fullName || user.displayName,
+      type: 'withdrawal',
+      cfaAmount: amt,
+      reason: cleanReason,
+      createdAt: now
+    };
+    v.transactions = [jTx, ...(v.transactions || [])];
+    list[idx] = v;
+    this.setJointSavingsVaults(list);
+
+    this.addTransaction({
+      id: `tx_jsav_ctrl_${Date.now()}`,
+      walletId: user.walletId,
+      userId: user.id,
+      transactionType: 'SAVINGS_WITHDRAWAL',
+      sparks: Math.round(amt / 500),
+      cfaAmount: amt,
+      reference: `JSAV-C-${Date.now().toString().slice(-5)}`,
+      provider: 'INTERNAL',
+      status: 'COMPLETED',
+      note: `Joint Savings ("${v.title}"): ${cleanReason}`,
+      createdAt: now
+    });
+
+    if (!isCreator) {
+      this.addNotification({
+        id: `notif_jsav_ctrl_${Date.now()}`,
+        userId: v.creatorId,
+        title: `💸 Joint Savings Withdrawal (${v.title})`,
+        message: `${user.fullName || user.displayName} withdrew ${amt.toLocaleString()} CFA. Reason: "${cleanReason}"`,
+        type: 'wallet_update',
+        relatedId: v.id,
+        read: false,
+        createdAt: now
+      });
+    }
+
+    return {
+      success: true,
+      message: `${amt.toLocaleString()} CFA withdrawn to your wallet (${cleanReason}).`
+    };
+  }
+
   // ======================== 5B. SCHEDULED ALLOWANCE GIFTS ========================
   getAllowanceGifts(): ScheduledAllowanceGift[] {
     return this.getItem<ScheduledAllowanceGift[]>(STORAGE_KEYS.SCHEDULED_ALLOWANCES, []);
@@ -3558,7 +3894,7 @@ class StorageManager {
         ...u,
         isVerified: approved ? true : u.isVerified,
         kycStatus: approved ? ('approved' as const) : ('rejected' as const),
-        kycBadgeTier: approved ? (u.isPremium ? ('gold' as const) : ('blue' as const)) : u.kycBadgeTier
+        kycBadgeTier: approved ? (this.hasVipAccess(u) ? ('gold' as const) : ('blue' as const)) : u.kycBadgeTier
       };
     });
     this.setItem(STORAGE_KEYS.USERS, users);
@@ -3569,7 +3905,7 @@ class StorageManager {
         ...curr,
         isVerified: approved ? true : curr.isVerified,
         kycStatus: approved ? 'approved' : 'rejected',
-        kycBadgeTier: approved ? (curr.isPremium ? 'gold' : 'blue') : curr.kycBadgeTier
+        kycBadgeTier: approved ? (this.hasVipAccess(curr) ? 'gold' : 'blue') : curr.kycBadgeTier
       });
     }
 
@@ -4756,6 +5092,107 @@ class StorageManager {
     };
   }
 
+  getHoursUntilRideDeparture(ride: TravelRide): number {
+    try {
+      const timeStr = (ride.departureTime || '08:00').trim();
+      const dt = new Date(`${ride.departureDate}T${timeStr.length === 5 ? timeStr : '08:00'}:00`);
+      if (Number.isNaN(dt.getTime())) return 48;
+      return (dt.getTime() - Date.now()) / (3600 * 1000);
+    } catch {
+      return 48;
+    }
+  }
+
+  cancelRideBookingByPassenger(
+    bookingId: string,
+    passengerId: string
+  ): { success: boolean; message: string; refundedCfa?: number } {
+    const bookings = this.getRideBookings();
+    const bIdx = bookings.findIndex(b => b.id === bookingId && b.passengerId === passengerId);
+    if (bIdx < 0) return { success: false, message: 'Booking not found.' };
+    const bk = bookings[bIdx];
+    if (bk.status === 'refunded') {
+      return { success: false, message: 'This booking has already been refunded.' };
+    }
+    if (bk.status === 'completed') {
+      return { success: false, message: 'Completed trips cannot be cancelled.' };
+    }
+
+    const rides = this.getTravelRides();
+    const rIdx = rides.findIndex(r => r.id === bk.rideId);
+    const ride = rIdx >= 0 ? rides[rIdx] : undefined;
+    const hoursRemaining = ride ? this.getHoursUntilRideDeparture(ride) : 48;
+
+    if (hoursRemaining < 24) {
+      return {
+        success: false,
+        message: 'Free automatic refund requires cancelling at least 24 hours before departure. Use Dispute or message the driver.'
+      };
+    }
+
+    const escrowCfa = bk.escrowCfa ?? bk.escrowSparks * 500;
+    const paidCfa = bk.paidCfa ?? (bk.paidSparks || 0) * 500;
+    const refundCfa = Math.max(0, escrowCfa - paidCfa);
+    const now = new Date().toISOString();
+
+    bookings[bIdx] = { ...bk, status: 'refunded', completedAt: now };
+    this.setRideBookings(bookings);
+
+    if (rIdx >= 0 && rides[rIdx]) {
+      rides[rIdx].availableSeats = Math.min(
+        rides[rIdx].totalSeats,
+        rides[rIdx].availableSeats + bk.seatsBooked
+      );
+      this.setTravelRides(rides);
+    }
+
+    const passenger = this.getUsers().find(u => u.id === passengerId);
+    if (passenger && refundCfa > 0) {
+      this.addTransaction({
+        id: `tx_pax_ref_${Date.now()}`,
+        walletId: passenger.walletId,
+        userId: passenger.id,
+        transactionType: 'REFUND',
+        sparks: Math.round(refundCfa / 500),
+        cfaAmount: refundCfa,
+        reference: `REF24-${bk.boardingCode}`,
+        provider: 'INTERNAL',
+        status: 'COMPLETED',
+        note: `24h+ Auto-Refund: cancelled trip ${ride ? `${ride.fromTown} → ${ride.toTown}` : bk.rideId}`,
+        createdAt: now
+      });
+      this.addNotification({
+        id: `notif_pax_ref_${Date.now()}`,
+        userId: passenger.id,
+        title: '↩️ 24h+ Cancellation Refund Processed',
+        message: `${refundCfa.toLocaleString()} CFA was automatically refunded to your wallet.`,
+        type: 'travel_update',
+        relatedId: bk.rideId,
+        read: false,
+        createdAt: now
+      });
+    }
+
+    if (ride) {
+      this.addNotification({
+        id: `notif_drv_pax_cxl_${Date.now()}`,
+        userId: ride.driverId,
+        title: 'Passenger Cancelled (24h+ Before Departure)',
+        message: `${bk.passengerName} cancelled ${bk.seatsBooked} seat(s) for ${ride.fromTown} → ${ride.toTown}. Seats restored.`,
+        type: 'travel_update',
+        relatedId: ride.id,
+        read: false,
+        createdAt: now
+      });
+    }
+
+    return {
+      success: true,
+      refundedCfa: refundCfa,
+      message: `Cancelled 24h+ before departure — ${refundCfa.toLocaleString()} CFA automatically refunded to your wallet!`
+    };
+  }
+
   cancelRideAndRefund(rideId: string): { success: boolean; message: string } {
     const rides = this.getTravelRides();
     const rIdx = rides.findIndex(r => r.id === rideId);
@@ -4784,14 +5221,14 @@ class StorageManager {
           reference: `REF-${b.boardingCode}`,
           provider: 'INTERNAL',
           status: 'COMPLETED',
-          note: `Auto-refund: driver cancelled ride ${rides[rIdx].fromTown} → ${rides[rIdx].toTown}`,
+          note: `Auto-refund: trip cancelled (${rides[rIdx].fromTown} → ${rides[rIdx].toTown})`,
           createdAt: now
         });
         this.addNotification({
           id: `notif_ride_ref_${Date.now()}_${p.id}`,
           userId: p.id,
-          title: '↩️ Ride Cancelled & Refunded',
-          message: `${refundCfa.toLocaleString()} CFA refunded to your wallet because the driver cancelled the trip.`,
+          title: '↩️ Ride Cancelled & Full Escrow Refunded',
+          message: `${refundCfa.toLocaleString()} CFA automatically refunded to your wallet.`,
           type: 'travel_update',
           relatedId: rideId,
           read: false,
@@ -4802,7 +5239,7 @@ class StorageManager {
     });
 
     this.setRideBookings(updatedBookings);
-    return { success: true, message: 'Ride cancelled and all held passenger bookings refunded.' };
+    return { success: true, message: 'Ride cancelled and all escrowed passenger funds automatically refunded.' };
   }
 
   disputeRideBooking(bookingId: string, reason: string): void {

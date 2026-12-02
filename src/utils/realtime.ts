@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { getStoredLanguage, useTranslation, SupportedLanguage } from './i18n';
 
 export interface TypingUserInfo {
   userId: string;
@@ -338,23 +339,46 @@ class RealtimeClient {
 
 export const realtime = new RealtimeClient();
 
-export function formatLastSeenLabel(lastSeenIso?: string): string {
-  if (!lastSeenIso) return 'Last seen recently';
+export function formatLastSeenLabel(
+  lastSeenIso?: string,
+  lang: SupportedLanguage = getStoredLanguage()
+): string {
+  const isFr = lang === 'fr';
+  if (!lastSeenIso) {
+    return isFr ? "Vu il y a 5 minutes" : 'Last seen 5 minutes ago';
+  }
   const date = new Date(lastSeenIso);
-  if (Number.isNaN(date.getTime())) return 'Last seen recently';
+  if (Number.isNaN(date.getTime())) {
+    return isFr ? "Vu il y a 5 minutes" : 'Last seen 5 minutes ago';
+  }
   const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
-  if (diffSec < 60) return 'Last seen just now';
+  if (diffSec < 60) {
+    return isFr ? "Vu à l'instant" : 'Last seen just now';
+  }
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `Last seen ${diffMin}m ago`;
+  if (diffMin < 60) {
+    return isFr
+      ? `Vu il y a ${diffMin} minute${diffMin > 1 ? 's' : ''}`
+      : `Last seen ${diffMin} minute${diffMin > 1 ? 's' : ''} ago`;
+  }
   const diffHr = Math.floor(diffMin / 60);
   if (diffHr < 24) {
-    return `Last seen today at ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    return isFr
+      ? `Vu il y a ${diffHr} heure${diffHr > 1 ? 's' : ''}`
+      : `Last seen ${diffHr} hour${diffHr > 1 ? 's' : ''} ago`;
   }
   const diffDays = Math.floor(diffHr / 24);
   if (diffDays === 1) {
-    return `Last seen yesterday at ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    return isFr ? 'Vu hier' : 'Last seen yesterday';
   }
-  return `Last seen ${date.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  if (diffDays < 30) {
+    return isFr
+      ? `Vu il y a ${diffDays} jour${diffDays > 1 ? 's' : ''}`
+      : `Last seen ${diffDays} days ago`;
+  }
+  return isFr
+    ? `Vu le ${date.toLocaleDateString('fr-FR', { month: 'short', day: 'numeric' })}`
+    : `Last seen on ${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
 }
 
 export function useUserPresence(
@@ -363,11 +387,13 @@ export function useUserPresence(
   fallbackLastSeen?: string,
   currentUserId?: string
 ) {
+  const { lang } = useTranslation();
+  const isFr = lang === 'fr';
   const [, setTick] = useState(0);
 
   useEffect(() => {
     const unsub = realtime.subscribe(() => setTick((n) => n + 1));
-    const timer = setInterval(() => setTick((n) => n + 1), 30000);
+    const timer = setInterval(() => setTick((n) => n + 1), 15000);
     return () => {
       unsub();
       clearInterval(timer);
@@ -383,16 +409,20 @@ export function useUserPresence(
 
   let statusText: string;
   if (isTargetTyping) {
-    statusText = 'typing...';
+    statusText = isFr ? 'écrit...' : 'typing...';
   } else if (typingUsers.length > 0 && !targetUserId) {
     statusText =
       typingUsers.length === 1
-        ? `${typingUsers[0].userName} is typing...`
+        ? isFr
+          ? `${typingUsers[0].userName} écrit...`
+          : `${typingUsers[0].userName} is typing...`
+        : isFr
+        ? `${typingUsers.length} personnes écrivent...`
         : `${typingUsers.length} people typing...`;
   } else if (isOnline) {
-    statusText = 'Online';
+    statusText = isFr ? 'En ligne' : 'Online';
   } else {
-    statusText = formatLastSeenLabel(lastSeenAt);
+    statusText = formatLastSeenLabel(lastSeenAt, lang);
   }
 
   return {

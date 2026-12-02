@@ -25,6 +25,9 @@ import {
 import { AudioPlayer } from './AudioPlayer';
 import { AudioRecorder } from './AudioRecorder';
 import { RecordedAudioData } from '../utils/audio';
+import { StarRatingDisplay } from './StarRatingDisplay';
+import { EscrowConfirmModal } from './EscrowConfirmModal';
+import { useTranslation } from '../utils/i18n';
 import {
   SwipeToReplyBubble,
   ReplyQuotePreview,
@@ -144,6 +147,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   const [escrowTitle, setEscrowTitle] = useState('');
   const [escrowAmountLocal, setEscrowAmountLocal] = useState('');
   const [escrowPlanChoice, setEscrowPlanChoice] = useState<EscrowPlan>('full_hold');
+  const [pendingServiceEscrowConfirm, setPendingServiceEscrowConfirm] = useState(false);
 
   // Job Alert Subscription Modal
   const [alertJobTarget, setAlertJobTarget] = useState<JobListing | null>(null);
@@ -164,6 +168,30 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   const [isInquiryVoiceOpen, setIsInquiryVoiceOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const jobTypingTimerRef = React.useRef<number | null>(null);
+
+  const { lang } = useTranslation();
+  const isFr = lang === 'fr';
+  const txText = (en: string, fr: string) => (isFr ? fr : en);
+
+  const ESCROW_LABELS_LOC = isFr
+    ? {
+        full_hold: {
+          label: '100% Bloqué jusqu’à la fin',
+          short: 'Séquestre : 100% Bloqué',
+          desc: 'Le paiement complet reste bloqué en toute sécurité jusqu’à validation finale.'
+        },
+        split_30_70: {
+          label: '30% Avance / 70% À la fin',
+          short: 'Séquestre : 30% / 70%',
+          desc: '30% libérés immédiatement pour démarrer ; 70% à la livraison.'
+        },
+        upfront_locked: {
+          label: 'Verrouillage par Jalon',
+          short: 'Séquestre : Par Jalon',
+          desc: 'Fonds réservés en séquestre et débloqués selon l’accord.'
+        }
+      }
+    : ESCROW_LABELS;
 
   React.useEffect(() => {
     const tId = activeThread?.id;
@@ -254,7 +282,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     });
     storage.setSocialPages(updated);
     setPages(updated);
-    setFeedback('Page follow status updated! Full job details unlocked.');
+    setFeedback(txText('Page follow status updated! Full job details unlocked.', 'Abonnement mis à jour ! Détails de l’offre débloqués.'));
   };
 
   const handleStatusChange = (
@@ -264,14 +292,19 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   ) => {
     storage.updateListingStatusWithAlerts(type, listingId, status);
     refreshAll();
-    setFeedback(`Listing marked "${status}". Saved-list alerts sent automatically.`);
+    setFeedback(
+      txText(
+        `Listing marked "${status}". Saved-list alerts sent automatically.`,
+        `Annonce marquée "${status}". Alertes envoyées aux favoris.`
+      )
+    );
   };
 
   const handleJobPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     const remaining = 8 - newJob.photos.length;
     if (remaining <= 0) {
-      setFeedback('Maximum 8 photos allowed per job listing.');
+      setFeedback(txText('Maximum 8 photos allowed per job listing.', 'Maximum 8 photos autorisées par offre.'));
       e.target.value = '';
       return;
     }
@@ -311,13 +344,13 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   const handleCreateJob = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newJob.title.trim() || !newJob.description.trim()) {
-      setFeedback('Title and description are required.');
+      setFeedback(txText('Title and description are required.', 'Le titre et la description sont requis.'));
       return;
     }
     const cleanSalaryDigits = newJob.salaryInputLocal.replace(/[^\d.]/g, '');
     const numericLocal = Number(cleanSalaryDigits) || 0;
     const salaryCfa = numericLocal > 0 ? localToCfaAmount(numericLocal, currentUser) : 0;
-    const formattedSalary = salaryCfa > 0 ? formatMoney(salaryCfa, currentUser) : 'Negotiable';
+    const formattedSalary = salaryCfa > 0 ? formatMoney(salaryCfa, currentUser) : txText('Negotiable', 'Négociable');
 
     const postingAsPage =
       newJob.authorType === 'page'
@@ -373,7 +406,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     });
     setIsCreatingJob(false);
     refreshAll();
-    setFeedback('Job published!');
+    setFeedback(txText('Job published!', 'Offre publiée !'));
   };
 
   const handlePortfolioPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -413,7 +446,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   const handleCreateService = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newService.jobTitle.trim()) {
-      setFeedback('Job Title is mandatory for Worker Service profiles.');
+      setFeedback(txText('Job Title is mandatory for Worker Service profiles.', 'Le titre du métier est obligatoire pour un profil prestataire.'));
       return;
     }
     const skills = newService.skillsText
@@ -456,7 +489,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     });
     setIsCreatingService(false);
     refreshAll();
-    setFeedback('Service profile published!');
+    setFeedback(txText('Service profile published!', 'Profil de service publié !'));
   };
 
   const handleStartInquiry = (
@@ -524,7 +557,24 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     if (!escrowService) return;
     const worker = storage.getUsers().find((u) => u.id === escrowService.workerId);
     if (!worker) {
-      setFeedback('Service provider profile not found.');
+      setFeedback(txText('Service provider profile not found.', 'Prestataire introuvable.'));
+      return;
+    }
+    const localVal = Number(escrowAmountLocal) || 0;
+    const cfaVal = localToCfaAmount(localVal, currentUser);
+    if (cfaVal <= 0) {
+      setFeedback(txText('Please enter a valid escrow amount.', 'Veuillez saisir un montant valide.'));
+      return;
+    }
+    setPendingServiceEscrowConfirm(true);
+  };
+
+  const handleConfirmServiceEscrow = () => {
+    if (!escrowService) return;
+    const worker = storage.getUsers().find((u) => u.id === escrowService.workerId);
+    if (!worker) {
+      setPendingServiceEscrowConfirm(false);
+      setFeedback(txText('Service provider profile not found.', 'Prestataire introuvable.'));
       return;
     }
     const localVal = Number(escrowAmountLocal) || 0;
@@ -536,6 +586,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       totalCfa: cfaVal,
       plan: escrowPlanChoice
     });
+    setPendingServiceEscrowConfirm(false);
     setFeedback(res.message);
     if (res.success) {
       setEscrowService(null);
@@ -566,7 +617,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     });
     setReviewComment('');
     refreshAll();
-    setFeedback('Thank you! Your service review has been saved.');
+    setFeedback(txText('Thank you! Your service review has been saved.', 'Merci ! Votre avis sur ce service a été enregistré.'));
   };
 
   const handleSubscribePageJobAlerts = (e: React.FormEvent) => {
@@ -723,12 +774,18 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
         <div>
           <h2 className="text-lg font-black text-[#2D151E] flex items-center gap-2">
             <Briefcase size={18} className="text-[#FF4A70]" />
-            <span>Jobs & Services</span>
+            <span>{txText('Jobs & Services', 'Emplois & Services')}</span>
           </h2>
           <p className="text-[11px] text-[#8A767E]">
             {isGuest
-              ? 'Public job & artisan marketplace • Register to apply, save, or hire'
-              : 'Escrow-protected work & isolated job inquiries'}
+              ? txText(
+                  'Public job & artisan marketplace • Register to apply, save, or hire',
+                  'Marché public d’emplois & artisans • Inscrivez-vous pour postuler, sauvegarder ou engager'
+                )
+              : txText(
+                  'Escrow-protected work & isolated job inquiries',
+                  'Missions protégées par séquestre & discussions pro séparées'
+                )}
           </p>
         </div>
         <button
@@ -737,7 +794,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
           className="py-2 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white text-xs font-extrabold flex items-center gap-1 shadow-md shadow-rose-500/20 cursor-pointer shrink-0"
         >
           <Plus size={14} />
-          <span>{activeTab === 'services' ? 'Add Service' : 'Post Job'}</span>
+          <span>{activeTab === 'services' ? txText('Add Service', 'Ajouter Service') : txText('Post Job', 'Publier Offre')}</span>
         </button>
       </div>
 
@@ -760,7 +817,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search jobs, skills, artisans..."
+            placeholder={txText('Search jobs, skills, artisans...', 'Rechercher emplois, compétences, artisans...')}
             className="w-full pl-9 pr-3 py-2 bg-white border border-[#E5D7CE] rounded-xl text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
           />
         </div>
@@ -769,7 +826,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
           onChange={(e) => setTownFilter(e.target.value)}
           className="bg-white border border-[#E5D7CE] rounded-xl px-3 py-2 text-xs text-[#2D151E]"
         >
-          <option value="All">All Towns</option>
+          <option value="All">{txText('All Towns', 'Toutes les Villes')}</option>
           {CAMEROON_TOWN_NAMES.map((t) => (
             <option key={t} value={t}>
               {t}
@@ -781,10 +838,10 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       {/* Tabs */}
       <div className="grid grid-cols-4 gap-1 p-1 bg-[#F2E7DF] border border-[#E5D7CE] rounded-2xl text-[11px] font-bold">
         {[
-          { id: 'jobs', label: `Jobs (${filteredJobs.length})` },
-          { id: 'services', label: `Services (${filteredServices.length})` },
-          { id: 'saved', label: `Saved (${isGuest ? 0 : savedJobs.length + savedServices.length})` },
-          { id: 'inquiries', label: `Inquiries (${isGuest ? 0 : myInquiries.length})` }
+          { id: 'jobs', label: `${txText('Jobs', 'Emplois')} (${filteredJobs.length})` },
+          { id: 'services', label: `${txText('Services', 'Services')} (${filteredServices.length})` },
+          { id: 'saved', label: `${txText('Saved', 'Favoris')} (${isGuest ? 0 : savedJobs.length + savedServices.length})` },
+          { id: 'inquiries', label: `${txText('Inquiries', 'Messages')} (${isGuest ? 0 : myInquiries.length})` }
         ].map((t) => (
           <button
             key={t.id}
@@ -847,7 +904,11 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                             : 'bg-amber-50 text-amber-700 border border-amber-200'
                         }`}
                       >
-                        {job.status}
+                        {job.status === 'active'
+                          ? txText('active', 'actif')
+                          : job.status === 'taken'
+                          ? txText('taken', 'pourvu')
+                          : txText('inactive', 'inactif')}
                       </span>
                     </div>
                     <div className="flex items-center gap-2 flex-wrap mt-0.5">
@@ -857,7 +918,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                         </p>
                       )}
                       <span className="text-[10px] text-[#8A767E] inline-flex items-center gap-1">
-                        <Clock size={10} /> {formatTimeAgo(job.createdAt)}
+                        <Clock size={10} /> {formatTimeAgo(job.createdAt, lang)}
                       </span>
                     </div>
                   </div>
@@ -869,7 +930,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                         handleShareListing(job.title, `${salaryDisplay} • ${job.town}`, job.id)
                       }
                       className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
-                      title="Share Job"
+                      title={txText('Share Job', 'Partager l’offre')}
                     >
                       <Share2 size={14} />
                     </button>
@@ -877,7 +938,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                       type="button"
                       onClick={() => handleToggleFavJob(job.id)}
                       className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] cursor-pointer"
-                      title="Save to Favorites"
+                      title={txText('Save to Favorites', 'Ajouter aux favoris')}
                     >
                       <Heart
                         size={15}
@@ -892,10 +953,11 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                     <div className="space-y-0.5">
                       <p className="text-xs font-extrabold text-[#2D151E] flex items-center gap-1.5">
                         <Lock size={13} className="text-[#FF4A70]" />
-                        Full job details locked to page followers
+                        {txText('Full job details locked to page followers', 'Détails complets réservés aux abonnés de la page')}
                       </p>
                       <p className="text-[11px] text-[#8A767E]">
-                        Follow <strong>{jobPage.name}</strong> to read full responsibilities, pay & apply.
+                        {txText('Follow', 'Suivez')} <strong>{jobPage.name}</strong>{' '}
+                        {txText('to read full responsibilities, pay & apply.', 'pour lire les missions, le salaire et postuler.')}
                       </p>
                     </div>
                     <button
@@ -903,7 +965,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                       onClick={() => handleFollowPageForJob(jobPage.id)}
                       className="py-2 px-4 rounded-full bg-[#FF4A70] text-white text-xs font-extrabold cursor-pointer shrink-0"
                     >
-                      Follow {jobPage.name}
+                      {txText('Follow', 'Suivre')} {jobPage.name}
                     </button>
                   </div>
                 ) : (
@@ -918,7 +980,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                             type="button"
                             onClick={() => setPreviewPhoto(photoUrl)}
                             className="shrink-0 rounded-xl overflow-hidden border border-[#E5D7CE] cursor-pointer hover:opacity-90 transition"
-                            title="View photo"
+                            title={txText('View photo', 'Voir la photo')}
                           >
                             <img
                               src={photoUrl}
@@ -951,7 +1013,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
                 <div className="flex items-center justify-between gap-2 text-[11px] text-[#8A767E] pt-1.5 border-t border-[#F2E7DF] flex-wrap">
                   <span className="flex items-center gap-1">
-                    <MapPin size={11} /> {job.town} • Posted by {job.ownerName}
+                    <MapPin size={11} /> {job.town} • {txText('Posted by', 'Publié par')} {job.ownerName}
                   </span>
 
                   <div className="flex items-center gap-1.5 ml-auto">
@@ -967,10 +1029,10 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                       >
                         <BellRing size={12} className="text-[#FF4A70]" />
                         <span>
-                          Job Alerts{' '}
+                          {txText('Job Alerts', 'Alertes Emploi')}{' '}
                           {job.jobAlertFeeCfa && job.jobAlertFeeCfa > 0
                             ? `(${formatMoney(job.jobAlertFeeCfa, currentUser)})`
-                            : '(Free)'}
+                            : txText('(Free)', '(Gratuit)')}
                         </span>
                       </button>
                     )}
@@ -983,9 +1045,9 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                         }
                         className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-full px-2.5 py-1 text-[11px] font-bold text-[#2D151E]"
                       >
-                        <option value="active">Active</option>
-                        <option value="taken">Taken</option>
-                        <option value="inactive">Inactive</option>
+                        <option value="active">{txText('Active', 'Actif')}</option>
+                        <option value="taken">{txText('Taken', 'Pourvu')}</option>
+                        <option value="inactive">{txText('Inactive', 'Inactif')}</option>
                       </select>
                     ) : (
                       !isLockedByPage && (
@@ -997,7 +1059,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                           }
                           className="py-1.5 px-3.5 rounded-full bg-[#2D151E] hover:bg-black text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
                         >
-                          Apply / Inquire
+                          {txText('Apply / Inquire', 'Postuler / Contacter')}
                         </button>
                       )
                     )}
@@ -1040,7 +1102,11 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                               : 'bg-amber-50 text-amber-700 border border-amber-200'
                           }`}
                         >
-                          {svc.status}
+                          {svc.status === 'active'
+                            ? txText('active', 'actif')
+                            : svc.status === 'taken'
+                            ? txText('taken', 'réservé')
+                            : txText('inactive', 'inactif')}
                         </span>
                       </div>
                       <p className="text-[11px] text-[#8A767E]">
@@ -1048,22 +1114,25 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                         <strong className="text-[#FF4A70]">
                           {svc.pricingMode === 'fixed' && serviceCfa
                             ? formatMoney(serviceCfa, currentUser)
-                            : 'Per-Request Quote'}
+                            : txText('Per-Request Quote', 'Sur Devis')}
                         </strong>
                       </p>
                       <div className="flex items-center gap-2 flex-wrap mt-1">
                         <button
                           type="button"
                           onClick={() => handleOpenServiceReviews(svc)}
-                          className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 hover:underline cursor-pointer"
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 hover:underline cursor-pointer"
                         >
-                          <Star size={12} className="fill-amber-400 text-amber-500" />
-                          <span>{rating.count > 0 ? `${rating.average} (${rating.count})` : 'No reviews yet'}</span>
+                          <StarRatingDisplay
+                            rating={rating.average}
+                            count={rating.count}
+                            size={12}
+                          />
                         </button>
                         {svc.preferredEscrowPlan && (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                             <ShieldCheck size={10} />
-                            {ESCROW_LABELS[svc.preferredEscrowPlan].short}
+                            {ESCROW_LABELS_LOC[svc.preferredEscrowPlan].short}
                           </span>
                         )}
                       </div>
@@ -1075,12 +1144,12 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                       onClick={() =>
                         handleShareListing(
                           svc.jobTitle,
-                          `${svc.workerName} in ${svc.town}`,
+                          `${svc.workerName} • ${svc.town}`,
                           svc.id
                         )
                       }
                       className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
-                      title="Share Service"
+                      title={txText('Share Service', 'Partager le service')}
                     >
                       <Share2 size={14} />
                     </button>
@@ -1088,7 +1157,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                       type="button"
                       onClick={() => handleToggleFavService(svc.id)}
                       className="p-2 rounded-full bg-[#FAF4F0] cursor-pointer"
-                      title="Save Service"
+                      title={txText('Save Service', 'Sauvegarder')}
                     >
                       <Heart
                         size={15}
@@ -1147,7 +1216,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                     className="py-1.5 px-3 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[11px] font-bold text-[#2D151E] inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Star size={12} className="text-amber-500" />
-                    <span>Reviews ({rating.count})</span>
+                    <span>{txText('Reviews', 'Avis')} ({rating.count})</span>
                   </button>
 
                   <div className="flex items-center gap-1.5 ml-auto flex-wrap">
@@ -1155,11 +1224,15 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                       type="button"
                       onClick={() => handleOpenEscrowForService(svc)}
                       disabled={isOwner || svc.status !== 'active'}
-                      title={isOwner ? 'Clients use this button to start an escrow with you' : 'Start Escrow Transaction'}
+                      title={
+                        isOwner
+                          ? txText('Clients use this button to start an escrow with you', 'Les clients utilisent ce bouton pour démarrer un séquestre')
+                          : txText('Start Escrow Transaction', 'Démarrer Transaction Séquestre')
+                      }
                       className="py-1.5 px-3 rounded-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                     >
                       <ShieldCheck size={12} />
-                      <span>Start Escrow Transaction</span>
+                      <span>{txText('Start Escrow Transaction', 'Démarrer Séquestre')}</span>
                     </button>
 
                     {isOwner ? (
@@ -1174,9 +1247,9 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                         }
                         className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-full px-2.5 py-1 text-[11px] font-bold text-[#2D151E]"
                       >
-                        <option value="active">Active</option>
-                        <option value="taken">Booked / Taken</option>
-                        <option value="inactive">Inactive</option>
+                        <option value="active">{txText('Active', 'Actif')}</option>
+                        <option value="taken">{txText('Booked / Taken', 'Réservé')}</option>
+                        <option value="inactive">{txText('Inactive', 'Inactif')}</option>
                       </select>
                     ) : (
                       <button
@@ -1193,7 +1266,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                         }
                         className="py-1.5 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
                       >
-                        Hire / Inquire
+                        {txText('Hire / Inquire', 'Contacter / Engager')}
                       </button>
                     )}
                   </div>
@@ -1210,9 +1283,12 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
           {savedJobs.length === 0 && savedServices.length === 0 ? (
             <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center space-y-2">
               <Heart size={24} className="mx-auto text-[#FF4A70]" />
-              <p className="text-sm font-bold text-[#2D151E]">No Saved Listings Yet</p>
+              <p className="text-sm font-bold text-[#2D151E]">{txText('No Saved Listings Yet', 'Aucun favori pour l’instant')}</p>
               <p className="text-xs text-[#8A767E]">
-                Tap the heart on any job or service profile to receive automatic alerts if its status changes.
+                {txText(
+                  'Tap the heart on any job or service profile to receive automatic alerts if its status changes.',
+                  'Appuyez sur le cœur d’une offre ou d’un service pour recevoir une alerte si son statut change.'
+                )}
               </p>
             </div>
           ) : (
@@ -1221,14 +1297,16 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                 <div key={j.id} className="bg-white border border-[#EFE3DB] rounded-2xl p-3.5 flex items-center justify-between">
                   <div>
                     <p className="text-xs font-extrabold text-[#2D151E]">{j.title}</p>
-                    <p className="text-[11px] text-[#8A767E]">Job • {j.town} • Status: <strong>{j.status}</strong></p>
+                    <p className="text-[11px] text-[#8A767E]">
+                      {txText('Job', 'Emploi')} • {j.town} • {txText('Status:', 'Statut :')} <strong>{j.status}</strong>
+                    </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => handleToggleFavJob(j.id)}
                     className="text-[11px] font-bold text-rose-600 cursor-pointer"
                   >
-                    Remove
+                    {txText('Remove', 'Retirer')}
                   </button>
                 </div>
               ))}
@@ -1236,14 +1314,16 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                 <div key={s.id} className="bg-white border border-[#EFE3DB] rounded-2xl p-3.5 flex items-center justify-between">
                   <div>
                     <p className="text-xs font-extrabold text-[#2D151E]">{s.jobTitle}</p>
-                    <p className="text-[11px] text-[#8A767E]">Service ({s.workerName}) • {s.town} • Status: <strong>{s.status}</strong></p>
+                    <p className="text-[11px] text-[#8A767E]">
+                      {txText('Service', 'Service')} ({s.workerName}) • {s.town} • {txText('Status:', 'Statut :')} <strong>{s.status}</strong>
+                    </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => handleToggleFavService(s.id)}
                     className="text-[11px] font-bold text-rose-600 cursor-pointer"
                   >
-                    Remove
+                    {txText('Remove', 'Retirer')}
                   </button>
                 </div>
               ))}
@@ -1258,9 +1338,12 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
           {myInquiries.length === 0 ? (
             <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center space-y-2">
               <Lock size={24} className="mx-auto text-[#FF4A70]" />
-              <p className="text-sm font-bold text-[#2D151E]">No Work Inquiries Yet</p>
+              <p className="text-sm font-bold text-[#2D151E]">{txText('No Work Inquiries Yet', 'Aucun message professionnel')}</p>
               <p className="text-xs text-[#8A767E]">
-                Work inquiries live in private threads separate from personal dating chats.
+                {txText(
+                  'Work inquiries live in private threads separate from personal dating chats.',
+                  'Les discussions professionnelles restent dans des fils privés séparés des rencontres.'
+                )}
               </p>
             </div>
           ) : (
@@ -1312,7 +1395,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-3.5 shadow-2xl max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-[#2D151E]">Post Job / Gig</h3>
+              <h3 className="text-sm font-extrabold text-[#2D151E]">{txText('Post Job / Gig', 'Publier une Offre / Mission')}</h3>
               <button type="button" onClick={() => setIsCreatingJob(false)} className="cursor-pointer">
                 <X size={16} />
               </button>
@@ -1321,7 +1404,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             {/* Post As Self vs Social Page */}
             {myOwnedPages.length > 0 && (
               <div className="p-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] space-y-2">
-                <p className="text-[11px] font-bold text-[#2D151E]">Publish Job As:</p>
+                <p className="text-[11px] font-bold text-[#2D151E]">{txText('Publish Job As:', 'Publier en tant que :')}</p>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -1332,7 +1415,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                         : 'bg-white text-[#8A767E] border-[#E5D7CE]'
                     }`}
                   >
-                    Myself ({currentUser.displayName})
+                    {txText('Myself', 'Moi-même')} ({currentUser.displayName})
                   </button>
                   <button
                     type="button"
@@ -1343,7 +1426,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                         : 'bg-white text-[#8A767E] border-[#E5D7CE]'
                     }`}
                   >
-                    My Page
+                    {txText('My Page', 'Ma Page')}
                   </button>
                 </div>
 
@@ -1371,13 +1454,19 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                         className="mt-0.5 accent-[#FF4A70]"
                       />
                       <span>
-                        Show only job title until user follows page (full details unlock after following)
+                        {txText(
+                          'Show only job title until user follows page (full details unlock after following)',
+                          'Afficher uniquement le titre jusqu’à ce que le membre suive la page'
+                        )}
                       </span>
                     </label>
 
                     <div>
                       <label className="block text-[10px] font-bold text-[#8A767E] mb-1">
-                        Paid Job Alert Subscription Fee ({currencyMeta.label}, optional 0 = free)
+                        {txText(
+                          `Paid Job Alert Subscription Fee (${currencyMeta.label}, optional 0 = free)`,
+                          `Frais d’abonnement aux alertes (${currencyMeta.label}, 0 = gratuit)`
+                        )}
                       </label>
                       <input
                         type="number"
@@ -1386,7 +1475,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                         onChange={(e) =>
                           setNewJob({ ...newJob, jobAlertFeeLocal: e.target.value })
                         }
-                        placeholder={`e.g. ${cfaToLocalAmount(1000, currentUser)}`}
+                        placeholder={`${txText('e.g.', 'ex.')} ${cfaToLocalAmount(1000, currentUser)}`}
                         className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2 text-xs text-[#2D151E]"
                       />
                     </div>
@@ -1400,7 +1489,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
               required
               value={newJob.title}
               onChange={(e) => setNewJob({ ...newJob, title: e.target.value })}
-              placeholder="Job Title (e.g. Delivery Rider, React Developer)"
+              placeholder={txText('Job Title (e.g. Delivery Rider, React Developer)', 'Titre du poste (ex. Livreur, Développeur)')}
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
             />
             <textarea
@@ -1408,7 +1497,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
               required
               value={newJob.description}
               onChange={(e) => setNewJob({ ...newJob, description: e.target.value })}
-              placeholder="Role responsibilities, timeline, and requirements..."
+              placeholder={txText('Role responsibilities, timeline, and requirements...', 'Missions, délais et compétences requises...')}
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
             />
             <div className="grid grid-cols-2 gap-2">
@@ -1423,7 +1512,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                       : 'bg-[#FAF4F0] border-[#E5D7CE] text-[#8A767E] hover:text-[#2D151E]'
                   }`}
                 >
-                  {type}
+                  {type === 'Full-time' ? txText('Full-time', 'Temps plein') : txText('Part-time', 'Temps partiel')}
                 </button>
               ))}
             </div>
@@ -1443,7 +1532,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                 onChange={(e) =>
                   setNewJob({ ...newJob, salaryInputLocal: e.target.value.replace(/\D/g, '') })
                 }
-                placeholder={`Salary (${currencyMeta.label})`}
+                placeholder={`${txText('Salary', 'Salaire')} (${currencyMeta.label})`}
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
               />
               <select
@@ -1451,7 +1540,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                 onChange={(e) => setNewJob({ ...newJob, town: e.target.value })}
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
               >
-                <option value="All Towns">All Towns</option>
+                <option value="All Towns">{txText('All Towns', 'Toutes les Villes')}</option>
                 {CAMEROON_TOWN_NAMES.map((t) => (
                   <option key={t} value={t}>
                     {t}
@@ -1465,13 +1554,13 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
               onChange={(e) => setNewJob({ ...newJob, category: e.target.value })}
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
             >
-              <option value="Tech & Design">Tech & Design</option>
-              <option value="Delivery & Errands">Delivery & Errands</option>
-              <option value="Construction & Repairs">Construction & Repairs</option>
-              <option value="Events & Hospitality">Events & Hospitality</option>
-              <option value="Tutoring & Writing">Tutoring & Writing</option>
-              <option value="Sales & Marketing">Sales & Marketing</option>
-              <option value="Other">Other</option>
+              <option value="Tech & Design">{txText('Tech & Design', 'Tech & Design')}</option>
+              <option value="Delivery & Errands">{txText('Delivery & Errands', 'Livraison & Courses')}</option>
+              <option value="Construction & Repairs">{txText('Construction & Repairs', 'Bâtiment & Réparations')}</option>
+              <option value="Events & Hospitality">{txText('Events & Hospitality', 'Événements & Hôtellerie')}</option>
+              <option value="Tutoring & Writing">{txText('Tutoring & Writing', 'Cours & Rédaction')}</option>
+              <option value="Sales & Marketing">{txText('Sales & Marketing', 'Vente & Marketing')}</option>
+              <option value="Other">{txText('Other', 'Autre')}</option>
             </select>
 
             <div className="grid grid-cols-2 gap-2">
@@ -1493,7 +1582,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
               </label>
               <label className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-dashed border-[#D7C4B8] bg-[#FAF4F0] text-[11px] font-bold text-[#2D151E] cursor-pointer hover:bg-[#F2E7DF]">
                 <FileText size={13} className="text-[#FF4A70]" />
-                <span>Add Document ({newJob.documents.length})</span>
+                <span>{txText('Add Document', 'Ajouter Document')} ({newJob.documents.length})</span>
                 <input
                   type="file"
                   accept=".pdf,.doc,.docx,.txt,.rtf,.csv,.xls,.xlsx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
@@ -1558,7 +1647,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
               type="submit"
               className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer"
             >
-              Publish Job Opening
+              {txText('Publish Job Opening', 'Publier l’Offre d’Emploi')}
             </button>
           </form>
         </div>
@@ -1597,7 +1686,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
                 <Wrench size={15} className="text-[#FF4A70]" />
-                <span>Create Worker Service Profile</span>
+                <span>{txText('Create Worker Service Profile', 'Créer un Profil Prestataire')}</span>
               </h3>
               <button type="button" onClick={() => setIsCreatingService(false)} className="cursor-pointer">
                 <X size={16} />
@@ -1609,21 +1698,21 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
               required
               value={newService.jobTitle}
               onChange={(e) => setNewService({ ...newService, jobTitle: e.target.value })}
-              placeholder="Mandatory Job Title (e.g. Licensed Electrician)"
+              placeholder={txText('Mandatory Job Title (e.g. Licensed Electrician)', 'Métier / Titre (ex. Électricien agréé)')}
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
             />
             <textarea
               rows={2}
               value={newService.description}
               onChange={(e) => setNewService({ ...newService, description: e.target.value })}
-              placeholder="Describe your experience and work guarantee..."
+              placeholder={txText('Describe your experience and work guarantee...', 'Décrivez votre expérience et vos garanties...')}
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
             />
             <input
               type="text"
               value={newService.skillsText}
               onChange={(e) => setNewService({ ...newService, skillsText: e.target.value })}
-              placeholder="Skills (comma separated, e.g. Solar, Wiring, Repairs)"
+              placeholder={txText('Skills (comma separated, e.g. Solar, Wiring, Repairs)', 'Compétences (séparées par des virgules)')}
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
             />
 
@@ -1635,8 +1724,8 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                 }
                 className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
               >
-                <option value="fixed">Fixed Price ({currencyMeta.label})</option>
-                <option value="per_request">Per-Request Quote</option>
+                <option value="fixed">{txText('Fixed Price', 'Tarif Fixe')} ({currencyMeta.label})</option>
+                <option value="per_request">{txText('Per-Request Quote', 'Sur Devis')}</option>
               </select>
               {newService.pricingMode === 'fixed' ? (
                 <input
@@ -1645,7 +1734,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                   step="any"
                   value={newService.priceLocal}
                   onChange={(e) => setNewService({ ...newService, priceLocal: e.target.value })}
-                  placeholder={`Price (${currencyMeta.label})`}
+                  placeholder={`${txText('Price', 'Prix')} (${currencyMeta.label})`}
                   className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
                 />
               ) : (
@@ -1682,10 +1771,10 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[11px] font-extrabold text-emerald-900 flex items-center gap-1">
                   <ShieldCheck size={13} className="text-emerald-600" />
-                  Preferred Escrow Protection
+                  {txText('Preferred Escrow Protection', 'Option de Séquestre Préférée')}
                 </p>
                 <span className="text-[10px] font-semibold text-emerald-700">
-                  Optional • Recommended
+                  {txText('Optional • Recommended', 'Optionnel • Conseillé')}
                 </span>
               </div>
               <div className="space-y-1.5">
@@ -1708,8 +1797,8 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                       className="mt-0.5 accent-emerald-600"
                     />
                     <div>
-                      <p className="font-bold text-[#2D151E]">{ESCROW_LABELS[plan].label}</p>
-                      <p className="text-[10px] text-[#8A767E]">{ESCROW_LABELS[plan].desc}</p>
+                      <p className="font-bold text-[#2D151E]">{ESCROW_LABELS_LOC[plan].label}</p>
+                      <p className="text-[10px] text-[#8A767E]">{ESCROW_LABELS_LOC[plan].desc}</p>
                     </div>
                   </label>
                 ))}
@@ -1719,7 +1808,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                     onClick={() => setNewService({ ...newService, preferredEscrowPlan: '' })}
                     className="text-[10px] font-bold text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
                   >
-                    Clear escrow choice
+                    {txText('Clear escrow choice', 'Effacer le choix séquestre')}
                   </button>
                 )}
               </div>
@@ -1739,7 +1828,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
               </label>
               <label className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-dashed border-[#D7C4B8] bg-[#FAF4F0] text-[11px] font-bold text-[#2D151E] cursor-pointer">
                 <Video size={13} className="text-[#FF4A70]" />
-                <span>Videos ({newService.portfolioVideos.length}/6)</span>
+                <span>{txText('Videos', 'Vidéos')} ({newService.portfolioVideos.length}/6)</span>
                 <input
                   type="file"
                   accept="video/*"
@@ -1754,7 +1843,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
               type="submit"
               className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer"
             >
-              Publish Worker Service
+              {txText('Publish Worker Service', 'Publier le Service')}
             </button>
           </form>
         </div>
@@ -1767,9 +1856,9 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <div>
                 <h3 className="text-sm font-black text-[#2D151E]">
-                  {reviewService.jobTitle} — Reviews
+                  {reviewService.jobTitle} — {txText('Reviews', 'Avis')}
                 </h3>
-                <p className="text-[11px] text-[#8A767E]">By {reviewService.workerName}</p>
+                <p className="text-[11px] text-[#8A767E]">{txText('By', 'Par')} {reviewService.workerName}</p>
               </div>
               <button type="button" onClick={() => setReviewService(null)} className="cursor-pointer">
                 <X size={16} />
@@ -1779,7 +1868,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             {/* Submit Review Form */}
             <form onSubmit={handleSubmitServiceReview} className="p-3.5 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[#2D151E]">Rate this service</span>
+                <span className="text-xs font-bold text-[#2D151E]">{txText('Rate this service', 'Noter ce service')}</span>
                 <div className="flex items-center gap-1">
                   {[1, 2, 3, 4, 5].map((num) => (
                     <button
@@ -1805,14 +1894,14 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                 required
                 value={reviewComment}
                 onChange={(e) => setReviewComment(e.target.value)}
-                placeholder="Share your experience with this provider..."
+                placeholder={txText('Share your experience with this provider...', 'Partagez votre expérience avec ce prestataire...')}
                 className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
               />
               <button
                 type="submit"
                 className="w-full py-2 rounded-full bg-[#2D151E] text-white text-xs font-extrabold cursor-pointer"
               >
-                {isGuest ? 'Register to Submit Review' : 'Post Review'}
+                {isGuest ? txText('Register to Submit Review', 'Inscrivez-vous pour noter') : txText('Post Review', 'Publier l’Avis')}
               </button>
             </form>
 
@@ -1820,7 +1909,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             <div className="space-y-2.5">
               {storage.getServiceReviews(reviewService.id).length === 0 ? (
                 <p className="text-center text-xs text-[#8A767E] py-4">
-                  No reviews yet. Be the first to leave feedback!
+                  {txText('No reviews yet. Be the first to leave feedback!', 'Aucun avis pour le moment. Soyez le premier !')}
                 </p>
               ) : (
                 storage.getServiceReviews(reviewService.id).map((rev) => (
@@ -1837,12 +1926,10 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                         />
                         <span className="text-xs font-bold text-[#2D151E]">{rev.reviewerName}</span>
                       </div>
-                      <span className="text-xs font-bold text-amber-500 flex items-center gap-0.5">
-                        <Star size={12} className="fill-amber-400" /> {rev.rating}
-                      </span>
+                      <StarRatingDisplay rating={rev.rating} showCount={false} size={11} />
                     </div>
                     <p className="text-xs text-[#2D151E]/90">{rev.comment}</p>
-                    <p className="text-[10px] text-[#8A767E]">{formatTimeAgo(rev.createdAt)}</p>
+                    <p className="text-[10px] text-[#8A767E]">{formatTimeAgo(rev.createdAt, lang)}</p>
                   </div>
                 ))
               )}
@@ -1861,7 +1948,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
                 <ShieldCheck size={16} className="text-emerald-600" />
-                <span>Start Escrow Transaction</span>
+                <span>{txText('Start Escrow Transaction', 'Démarrer Transaction Séquestre')}</span>
               </h3>
               <button type="button" onClick={() => setEscrowService(null)} className="cursor-pointer">
                 <X size={16} />
@@ -1869,14 +1956,16 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             </div>
 
             <p className="text-xs text-[#8A767E]">
-              Hiring <strong>{escrowService.workerName}</strong> • Available wallet:{' '}
+              {txText('Hiring', 'Recrutement de')} <strong>{escrowService.workerName}</strong> • {txText('Available wallet:', 'Solde disponible :')}{' '}
               <strong className="text-[#2D151E]">
                 {formatMoney(storage.calculateAvailableBalanceCfa(currentUser.id), currentUser)}
               </strong>
             </p>
 
             <div>
-              <label className="block text-[11px] font-bold text-[#2D151E] mb-1">Work / Contract Title</label>
+              <label className="block text-[11px] font-bold text-[#2D151E] mb-1">
+                {txText('Work / Contract Title', 'Titre de la mission / contrat')}
+              </label>
               <input
                 type="text"
                 required
@@ -1888,7 +1977,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
             <div>
               <label className="block text-[11px] font-bold text-[#2D151E] mb-1">
-                Agreed Amount ({currencyMeta.label})
+                {txText('Agreed Amount', 'Montant Convenu')} ({currencyMeta.label})
               </label>
               <input
                 type="number"
@@ -1902,15 +1991,17 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-[#2D151E] mb-1">Escrow Plan</label>
+              <label className="block text-[11px] font-bold text-[#2D151E] mb-1">
+                {txText('Escrow Plan', 'Option de Séquestre')}
+              </label>
               <select
                 value={escrowPlanChoice}
                 onChange={(e) => setEscrowPlanChoice(e.target.value as EscrowPlan)}
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
               >
-                <option value="full_hold">{ESCROW_LABELS.full_hold.label}</option>
-                <option value="split_30_70">{ESCROW_LABELS.split_30_70.label}</option>
-                <option value="upfront_locked">{ESCROW_LABELS.upfront_locked.label}</option>
+                <option value="full_hold">{ESCROW_LABELS_LOC.full_hold.label}</option>
+                <option value="split_30_70">{ESCROW_LABELS_LOC.split_30_70.label}</option>
+                <option value="upfront_locked">{ESCROW_LABELS_LOC.upfront_locked.label}</option>
               </select>
             </div>
 
@@ -1918,11 +2009,24 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
               type="submit"
               className="w-full py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs cursor-pointer"
             >
-              Lock Escrow Funds & Start Work
+              {txText('Lock Escrow Funds & Start Work', 'Bloquer les Fonds & Démarrer')}
             </button>
           </form>
         </div>
       )}
+
+      <EscrowConfirmModal
+        isOpen={pendingServiceEscrowConfirm && Boolean(escrowService)}
+        title={escrowTitle.trim() || escrowService?.jobTitle}
+        amountLabel={formatMoney(
+          localToCfaAmount(Number(escrowAmountLocal) || 0, currentUser),
+          currentUser
+        )}
+        recipientLabel={escrowService?.workerName}
+        details={ESCROW_LABELS_LOC[escrowPlanChoice].label}
+        onConfirm={handleConfirmServiceEscrow}
+        onCancel={() => setPendingServiceEscrowConfirm(false)}
+      />
 
       {/* MODAL: PAGE JOB ALERTS SUBSCRIPTION */}
       {alertJobTarget && (
@@ -1934,35 +2038,36 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
                 <BellRing size={16} className="text-[#FF4A70]" />
-                <span>Subscribe to Job Alerts</span>
+                <span>{txText('Subscribe to Job Alerts', 'S’abonner aux Alertes Emploi')}</span>
               </h3>
               <button type="button" onClick={() => setAlertJobTarget(null)} className="cursor-pointer">
                 <X size={16} />
               </button>
             </div>
             <p className="text-xs text-[#8A767E]">
-              Get notified whenever <strong>{alertJobTarget.pageName}</strong> posts new openings matching your skill or expertise.
+              {txText('Get notified whenever', 'Recevez une alerte dès que')} <strong>{alertJobTarget.pageName}</strong>{' '}
+              {txText('posts new openings matching your skill or expertise.', 'publie de nouvelles offres correspondant à votre profil.')}
             </p>
             <input
               type="text"
               value={alertExpertise}
               onChange={(e) => setAlertExpertise(e.target.value)}
-              placeholder="Your expertise (e.g. Delivery, Tech, Plumbing, or All)"
+              placeholder={txText('Your expertise (e.g. Delivery, Tech, Plumbing, or All)', 'Votre domaine (ex. Livraison, Tech, Plomberie, ou Tout)')}
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
             />
             <div className="p-2.5 rounded-xl bg-[#FAF4F0] border border-[#E5D7CE] text-xs flex justify-between">
-              <span className="text-[#8A767E]">Subscription Fee:</span>
+              <span className="text-[#8A767E]">{txText('Subscription Fee:', 'Frais d’abonnement :')}</span>
               <strong className="text-[#2D151E]">
                 {alertJobTarget.jobAlertFeeCfa && alertJobTarget.jobAlertFeeCfa > 0
                   ? formatMoney(alertJobTarget.jobAlertFeeCfa, currentUser)
-                  : 'Free'}
+                  : txText('Free', 'Gratuit')}
               </strong>
             </div>
             <button
               type="submit"
               className="w-full py-2.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer"
             >
-              Activate Alert Subscription
+              {txText('Activate Alert Subscription', 'Activer l’Abonnement')}
             </button>
           </form>
         </div>
@@ -1975,7 +2080,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
                 <Share2 size={16} className="text-[#FF4A70]" />
-                <span>Share Listing</span>
+                <span>{txText('Share Listing', 'Partager l’Annonce')}</span>
               </h3>
               <button type="button" onClick={() => setShareItem(null)} className="cursor-pointer">
                 <X size={16} />
@@ -1991,7 +2096,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
               rel="noopener noreferrer"
               className="w-full py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold flex items-center justify-center gap-1.5"
             >
-              Share on WhatsApp
+              {txText('Share on WhatsApp', 'Partager sur WhatsApp')}
             </a>
             <div className="flex items-center gap-2 bg-[#FAF4F0] p-1.5 rounded-xl border border-[#E5D7CE]">
               <input
@@ -2010,7 +2115,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                 className="px-3 py-1.5 rounded-lg bg-[#FF4A70] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
               >
                 <Copy size={12} />
-                <span>{copiedShare ? 'Copied!' : 'Copy'}</span>
+                <span>{copiedShare ? txText('Copied!', 'Copié !') : txText('Copy', 'Copier')}</span>
               </button>
             </div>
           </div>
@@ -2046,7 +2151,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                     currentUserId={currentUser.id}
                   />
                   <span className="text-[10px] text-[#8A767E] inline-flex items-center gap-1">
-                    <Lock size={10} className="text-emerald-600" /> Private Inquiry
+                    <Lock size={10} className="text-emerald-600" /> {txText('Private Inquiry', 'Discussion Privée')}
                   </span>
                 </div>
               </div>
@@ -2058,7 +2163,10 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[#FAF4F0]/40">
               {threadMessages.length === 0 ? (
                 <p className="text-center text-xs text-[#8A767E] mt-8">
-                  Send your proposal, CV, or portfolio attachment securely here.
+                  {txText(
+                    'Send your proposal, CV, or portfolio attachment securely here.',
+                    'Envoyez votre proposition, CV ou portfolio en toute sécurité ici.'
+                  )}
                 </p>
               ) : (
                 threadMessages.map((m) => {
@@ -2067,7 +2175,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                   const quote: ChatReplyQuote = {
                     messageId: m.id,
                     senderName: m.senderName,
-                    textPreview: m.text || (m.isVoiceNote ? 'Voice note' : m.imageUrl ? 'Photo' : 'Attachment')
+                    textPreview: m.text || (m.isVoiceNote ? txText('Voice note', 'Note vocale') : m.imageUrl ? 'Photo' : txText('Attachment', 'Pièce jointe'))
                   };
                   return (
                     <SwipeToReplyBubble
@@ -2082,7 +2190,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                             <button
                               type="button"
                               onClick={() => handleDeleteInquiryMessage(m.id)}
-                              title="Delete message"
+                              title={txText('Delete message', 'Supprimer')}
                               className="text-[#8A767E] hover:text-rose-600 transition cursor-pointer p-0.5"
                             >
                               <Trash2 size={11} />
@@ -2113,7 +2221,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                               <AudioPlayer
                                 audioUrl={m.voiceUrl}
                                 duration={m.voiceDuration || 4}
-                                userName={mine ? 'You' : m.senderName}
+                                userName={mine ? txText('You', 'Vous') : m.senderName}
                                 seed={m.id}
                                 compact={false}
                               />
@@ -2141,7 +2249,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                                   }`}
                                 >
                                   <FileText size={13} className="shrink-0" />
-                                  <span className="truncate max-w-[150px]">{m.attachmentName || 'Download Document'}</span>
+                                  <span className="truncate max-w-[150px]">{m.attachmentName || txText('Download Document', 'Télécharger')}</span>
                                   <Download size={11} className="shrink-0" />
                                 </a>
                               )}
@@ -2164,7 +2272,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                 {msgPhotoUrl && (
                   <div className="flex items-center gap-2">
                     <img src={msgPhotoUrl} alt="Photo preview" className="w-9 h-9 rounded-lg object-cover border border-[#FF4A70]" />
-                    <span className="font-bold text-[#2D151E]">Photo ready</span>
+                    <span className="font-bold text-[#2D151E]">{txText('Photo ready', 'Photo prête')}</span>
                     <button type="button" onClick={() => setMsgPhotoUrl('')} className="text-rose-600 font-bold cursor-pointer">
                       <X size={13} />
                     </button>
@@ -2173,7 +2281,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                 {msgAttachmentUrl && (
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-emerald-700 flex items-center gap-1">
-                      <Upload size={12} /> {msgAttachmentName || 'Private document ready'}
+                      <Upload size={12} /> {msgAttachmentName || txText('Private document ready', 'Document privé prêt')}
                     </span>
                     <button
                       type="button"
@@ -2183,7 +2291,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                       }}
                       className="text-rose-600 font-bold cursor-pointer"
                     >
-                      Remove
+                      {txText('Remove', 'Retirer')}
                     </button>
                   </div>
                 )}
@@ -2191,19 +2299,19 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             )}
 
             <form onSubmit={(e) => handleSendInquiryMsg(e)} className="p-3 border-t border-[#EFE3DB] flex items-center gap-1.5 bg-white">
-              <label className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] border border-[#E5D7CE] cursor-pointer shrink-0" title="Send Photo">
+              <label className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] border border-[#E5D7CE] cursor-pointer shrink-0" title={txText('Send Photo', 'Envoyer Photo')}>
                 <ImageIcon size={15} />
                 <input type="file" accept="image/*" onChange={handleInquiryPhotoUpload} className="hidden" />
               </label>
               <button
                 type="button"
                 onClick={() => setIsInquiryVoiceOpen(true)}
-                title="Send Audio Voice Note"
+                title={txText('Send Audio Voice Note', 'Envoyer Note Vocale')}
                 className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#FF4A70] border border-[#E5D7CE] cursor-pointer shrink-0"
               >
                 <Mic size={15} />
               </button>
-              <label className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] border border-[#E5D7CE] cursor-pointer shrink-0" title="Attach Private Document">
+              <label className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] border border-[#E5D7CE] cursor-pointer shrink-0" title={txText('Attach Private Document', 'Joindre Document Privé')}>
                 <Paperclip size={15} />
                 <input
                   type="file"
@@ -2230,7 +2338,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                     realtime.sendTyping(roomId, currentUser.id, currentUser.displayName, false);
                   }
                 }}
-                placeholder="Write a work message..."
+                placeholder={txText('Write a work message...', 'Écrire un message professionnel...')}
                 className="flex-1 min-w-0 bg-[#FAF4F0] border border-[#E5D7CE] rounded-full px-3.5 py-2 text-xs text-[#2D151E] focus:outline-none"
               />
               <button
@@ -2254,8 +2362,11 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             userName={currentUser.displayName}
             onRecordingComplete={(voiceData) => handleSendInquiryMsg(undefined, voiceData)}
             onCancel={() => setIsInquiryVoiceOpen(false)}
-            title="Record Work Voice Note"
-            description={`Send a private audio note for "${activeThread.listingTitle}".`}
+            title={txText('Record Work Voice Note', 'Enregistrer Note Vocale Pro')}
+            description={txText(
+              `Send a private audio note for "${activeThread.listingTitle}".`,
+              `Envoyez une note vocale privée pour "${activeThread.listingTitle}".`
+            )}
           />
         </div>
       )}

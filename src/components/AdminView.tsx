@@ -19,6 +19,7 @@ import { storage, playChimeSound, triggerBrowserNotification } from '../utils/st
 import { CAMEROON_TOWN_NAMES } from '../utils/cameroonTowns';
 import { AudioPlayer } from './AudioPlayer';
 import { PlatformSupportChatModal } from './PlatformSupportChatModal';
+import { useTranslation } from '../utils/i18n';
 import {
   ShieldAlert,
   Users,
@@ -77,7 +78,13 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
   const [activeSupportThread, setActiveSupportThread] = useState<{ userId: string; userName: string } | null>(null);
   const [evidencePhotoPreview, setEvidencePhotoPreview] = useState<string | null>(null);
 
+  const { lang } = useTranslation();
+  const isFr = lang === 'fr';
+  const txText = (en: string, fr: string) => (isFr ? fr : en);
+
   const [manualAdjUserId, setManualAdjUserId] = useState<string>(() => storage.getUsers()[0]?.id || '');
+  const [manualAdjSearch, setManualAdjSearch] = useState('');
+  const [manualAdjDropdownOpen, setManualAdjDropdownOpen] = useState(false);
   const [manualAdjDirection, setManualAdjDirection] = useState<'add' | 'deduct'>('add');
   const [manualAdjAmount, setManualAdjAmount] = useState('');
   const [manualAdjReason, setManualAdjReason] = useState('');
@@ -159,20 +166,29 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
 
   const handleRequestNotificationPermission = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
-      setBanner({ type: 'error', message: 'Browser notifications are not supported in this browser.' });
+      setBanner({
+        type: 'error',
+        message: txText('Browser notifications are not supported in this browser.', 'Les notifications du navigateur ne sont pas prises en charge.')
+      });
       return;
     }
     const perm = await Notification.requestPermission();
     setNotifPermission(perm);
     if (perm === 'granted') {
-      triggerBrowserNotification('🔔 Notifications Active', 'Desktop admin alerts enabled.');
+      triggerBrowserNotification(
+        txText('🔔 Notifications Active', '🔔 Notifications Activées'),
+        txText('Desktop admin alerts enabled.', 'Alertes administrateur activées.')
+      );
     }
   };
 
   const handleSavePaymentInfo = (e: React.FormEvent) => {
     e.preventDefault();
     storage.setPaymentInfo(paymentInfo);
-    setBanner({ type: 'success', message: 'Platform MoMo payment details saved.' });
+    setBanner({
+      type: 'success',
+      message: txText('Platform MoMo payment details saved.', 'Informations MoMo enregistrées.')
+    });
     refreshAll();
   };
 
@@ -183,7 +199,13 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
       updatedAt: new Date().toISOString()
     };
     storage.setGatewayConfig(next);
-    setBanner({ type: 'success', message: `Gateway payout float updated to ${next.fapshiFloatCfa.toLocaleString()} CFA.` });
+    setBanner({
+      type: 'success',
+      message: txText(
+        `Gateway payout float updated to ${next.fapshiFloatCfa.toLocaleString()} CFA.`,
+        `Réserve de paiement mise à jour à ${next.fapshiFloatCfa.toLocaleString()} CFA.`
+      )
+    });
     refreshAll();
   };
 
@@ -225,13 +247,21 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
 
   const handleReviewKYC = (subId: string, approved: boolean) => {
     if (!approved && !kycRejectReason.trim()) {
-      setBanner({ type: 'error', message: 'Please enter a rejection reason before rejecting KYC.' });
+      setBanner({
+        type: 'error',
+        message: txText('Please enter a rejection reason before rejecting KYC.', 'Veuillez saisir un motif avant de rejeter le KYC.')
+      });
       return;
     }
     storage.reviewKYC(subId, approved, currentUser.displayName, kycRejectReason.trim() || undefined);
     setInspectingKYC(null);
     setKycRejectReason('');
-    setBanner({ type: 'success', message: approved ? 'KYC approved & badge granted!' : 'KYC submission rejected.' });
+    setBanner({
+      type: 'success',
+      message: approved
+        ? txText('KYC approved & badge granted!', 'KYC approuvé et badge accordé !')
+        : txText('KYC submission rejected.', 'Demande KYC rejetée.')
+    });
     refreshAll();
   };
 
@@ -261,7 +291,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
       updatedAt: new Date().toISOString(),
       updatedBy: currentUser.displayName
     });
-    setBanner({ type: 'success', message: 'International payment & Bitcoin instructions saved.' });
+    setBanner({
+      type: 'success',
+      message: txText('International payment & Bitcoin instructions saved.', 'Instructions internationales et Bitcoin enregistrées.')
+    });
     refreshAll();
   };
 
@@ -269,14 +302,17 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
     e.preventDefault();
     const amt = parseInt(manualAdjAmount, 10);
     if (!manualAdjUserId || isNaN(amt) || amt <= 0) {
-      setBanner({ type: 'error', message: 'Select a user and enter a valid CFA amount.' });
+      setBanner({
+        type: 'error',
+        message: txText('Select a user and enter a valid CFA amount.', 'Sélectionnez un utilisateur et saisissez un montant CFA valide.')
+      });
       return;
     }
     const res = storage.adminManualWalletAdjust({
       targetUserId: manualAdjUserId,
       direction: manualAdjDirection,
       cfaAmount: amt,
-      reason: manualAdjReason.trim() || 'Manual admin adjustment',
+      reason: manualAdjReason.trim() || txText('Manual admin adjustment', 'Ajustement manuel admin'),
       adminUser: currentUser
     });
     setBanner({ type: res.success ? 'success' : 'error', message: res.message });
@@ -295,7 +331,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
       updatedAt: new Date().toISOString(),
       updatedBy: currentUser.displayName
     });
-    setBanner({ type: 'success', message: 'First-time customer welcome message updated.' });
+    setBanner({
+      type: 'success',
+      message: txText('First-time customer welcome message updated.', 'Message de bienvenue mis à jour.')
+    });
     refreshAll();
   };
 
@@ -316,7 +355,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
     };
     storage.setBroadcasts([item, ...broadcasts]);
     setBroadcastForm({ title: '', message: '', targetTown: 'All', expiresHours: 24 });
-    setBanner({ type: 'success', message: `Broadcast "${item.title}" published!` });
+    setBanner({
+      type: 'success',
+      message: txText(`Broadcast "${item.title}" published!`, `Annonce "${item.title}" publiée !`)
+    });
     refreshAll();
   };
 
@@ -345,7 +387,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
     };
     storage.setAds([ad, ...ads]);
     setIsCreatingAd(false);
-    setBanner({ type: 'success', message: 'Local sponsored advertisement scheduled!' });
+    setBanner({
+      type: 'success',
+      message: txText('Local sponsored advertisement scheduled!', 'Publicité locale programmée !')
+    });
     refreshAll();
   };
 
@@ -373,9 +418,15 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
       } else {
         storage.setUserAccountStatus(report.targetUserId, 'banned', currentUser, 'Voice/community moderation ban');
       }
-      setBanner({ type: 'success', message: `Banned ${report.targetUserName}.` });
+      setBanner({
+        type: 'success',
+        message: txText(`Banned ${report.targetUserName}.`, `${report.targetUserName} banni.`)
+      });
     } else {
-      setBanner({ type: 'success', message: `Report dismissed.` });
+      setBanner({
+        type: 'success',
+        message: txText('Report dismissed.', 'Signalement classé sans suite.')
+      });
     }
     refreshAll();
   };
@@ -416,10 +467,14 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-base font-extrabold text-[#2D151E]">
-                Judmi Admin & Moderation Hub
+                {txText('Judmi Admin & Moderation Hub', 'Centre Admin & Modération Judmi')}
               </h2>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/20">
-                {isSuperAdmin ? 'Super Admin' : canApprove ? 'Wallet Approver' : 'Broadcast Delegate'}
+                {isSuperAdmin
+                  ? txText('Super Admin', 'Super Admin')
+                  : canApprove
+                  ? txText('Wallet Approver', 'Validateur Portefeuille')
+                  : txText('Broadcast Delegate', 'Délégué Annonces')}
               </span>
             </div>
             <p className="text-xs text-[#8A767E] mt-0.5">
@@ -435,7 +490,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
               onClick={handleRequestNotificationPermission}
               className="py-1.5 px-3 rounded-full bg-[#FF4A70] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
             >
-              <Bell size={13} /> Enable Alerts
+              <Bell size={13} /> {txText('Enable Alerts', 'Activer Alertes')}
             </button>
           )}
           <button
@@ -443,7 +498,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             onClick={onExitAdmin}
             className="py-1.5 px-3 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] text-xs font-semibold border border-[#E5D7CE] cursor-pointer"
           >
-            ← Back to App
+            ← {txText('Back to App', "Retour à l'App")}
           </button>
         </div>
       </div>
@@ -474,7 +529,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             }`}
           >
             <CreditCard size={13} />
-            <span>Finances ({pendingTopUps.length + pendingWithdrawals.length})</span>
+            <span>{txText('Finances', 'Finances')} ({pendingTopUps.length + pendingWithdrawals.length})</span>
           </button>
         )}
         {canApprove && (
@@ -498,7 +553,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             }`}
           >
             <Scale size={13} />
-            <span>Disputes ({disputedEscrows.length + disputedRides.length})</span>
+            <span>{txText('Disputes', 'Litiges')} ({disputedEscrows.length + disputedRides.length})</span>
           </button>
         )}
         {canApprove && (
@@ -510,7 +565,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             }`}
           >
             <Users size={13} />
-            <span>Users ({users.length})</span>
+            <span>{txText('Users', 'Membres')} ({users.length})</span>
           </button>
         )}
         {canBroadcast && (
@@ -522,7 +577,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             }`}
           >
             <Radio size={13} />
-            <span>Broadcasts ({broadcasts.length})</span>
+            <span>{txText('Broadcasts', 'Annonces')} ({broadcasts.length})</span>
           </button>
         )}
         {canApprove && (
@@ -534,7 +589,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             }`}
           >
             <Megaphone size={13} />
-            <span>Ads ({ads.length})</span>
+            <span>{txText('Ads', 'Pubs')} ({ads.length})</span>
           </button>
         )}
         {canApprove && (
@@ -547,8 +602,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
           >
             <ShieldAlert size={13} />
             <span>
-              Reports ({reports.filter((r) => r.status === 'pending').length}
-              {totalSuspendedCount > 0 ? ` · ${totalSuspendedCount} Suspended` : ''})
+              {txText('Reports', 'Signalements')} ({reports.filter((r) => r.status === 'pending').length}
+              {totalSuspendedCount > 0 ? ` · ${totalSuspendedCount} ${txText('Suspended', 'Suspendus')}` : ''})
             </span>
           </button>
         )}
@@ -561,7 +616,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             }`}
           >
             <MessageSquare size={13} />
-            <span>Support Inbox ({supportThreads.length})</span>
+            <span>{txText('Support Inbox', 'Support')} ({supportThreads.length})</span>
           </button>
         )}
         {canApprove && (
@@ -573,7 +628,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             }`}
           >
             <Activity size={13} />
-            <span>Live ({analytics.activeUsersLast90s.length})</span>
+            <span>{txText('Live', 'En direct')} ({analytics.activeUsersLast90s.length})</span>
           </button>
         )}
         {canApprove && (
@@ -585,7 +640,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             }`}
           >
             <FileText size={13} />
-            <span>Audit</span>
+            <span>{txText('Audit', 'Audit')}</span>
           </button>
         )}
       </div>
@@ -597,11 +652,14 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
           <div className="bg-white border border-[#EFE3DB] rounded-3xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <p className="text-xs font-extrabold text-[#2D151E]">
-                Instant Payout Gateway Float:{' '}
+                {txText('Instant Payout Gateway Float:', 'Réserve Passerelle Paiement :')}{' '}
                 <span className="text-[#FF4A70]">{gatewayConfig.fapshiFloatCfa.toLocaleString()} CFA</span>
               </p>
               <p className="text-[11px] text-[#8A767E]">
-                Withdrawals exceeding available float automatically queue as `QUEUED_LOW_FLOAT`.
+                {txText(
+                  'Withdrawals exceeding available float automatically queue as QUEUED_LOW_FLOAT.',
+                  'Les retraits dépassant la réserve sont mis en attente (QUEUED_LOW_FLOAT).'
+                )}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -610,26 +668,26 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                 onClick={() => handleTopUpGatewayFloat(50000)}
                 className="py-1.5 px-3 rounded-full bg-emerald-600 text-white text-xs font-bold cursor-pointer"
               >
-                +50,000 CFA Float
+                +50,000 CFA {txText('Float', 'Réserve')}
               </button>
               <button
                 type="button"
                 onClick={() => handleTopUpGatewayFloat(-gatewayConfig.fapshiFloatCfa)}
                 className="py-1.5 px-3 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#8A767E] text-xs font-bold cursor-pointer"
-                title="Test low-float queue trigger"
+                title={txText('Test low-float queue trigger', 'Tester file faible réserve')}
               >
-                Set 0 Float
+                {txText('Set 0 Float', 'Mettre à 0')}
               </button>
             </div>
           </div>
 
           <div className="flex flex-wrap gap-2">
             {[
-              { id: 'topups', label: `Top-Ups (${pendingTopUps.length})` },
-              { id: 'withdrawals', label: `Cashouts & Queue (${pendingWithdrawals.length})` },
-              { id: 'intl_manual', label: 'Intl & Manual Wallet' },
-              { id: 'payment_info', label: 'Payment Info' },
-              { id: 'ledger', label: `Ledger (${transactions.length})` }
+              { id: 'topups', label: `${txText('Top-Ups', 'Dépôts')} (${pendingTopUps.length})` },
+              { id: 'withdrawals', label: `${txText('Cashouts & Queue', 'Retraits')} (${pendingWithdrawals.length})` },
+              { id: 'intl_manual', label: txText('Intl & Manual Wallet', 'Intl & Portefeuille Manuel') },
+              { id: 'payment_info', label: txText('Payment Info', 'Infos Paiement') },
+              { id: 'ledger', label: `${txText('Ledger', 'Registre')} (${transactions.length})` }
             ].map((st) => (
               <button
                 key={st.id}
@@ -650,7 +708,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             <div className="space-y-2.5">
               {pendingTopUps.length === 0 ? (
                 <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
-                  No pending top-up screenshots.
+                  {txText('No pending top-up screenshots.', 'Aucune capture de dépôt en attente.')}
                 </div>
               ) : (
                 pendingTopUps.map((tx) => {
@@ -687,17 +745,17 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setRejectingTx({ tx, reason: 'Receipt not verified.' })}
+                          onClick={() => setRejectingTx({ tx, reason: txText('Receipt not verified.', 'Reçu non vérifié.') })}
                           className="py-1.5 px-3 rounded-full bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer"
                         >
-                          Reject
+                          {txText('Reject', 'Rejeter')}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleApproveTopUp(tx.id)}
                           className="py-1.5 px-3.5 rounded-full bg-emerald-600 text-white text-xs font-bold cursor-pointer"
                         >
-                          Approve
+                          {txText('Approve', 'Approuver')}
                         </button>
                       </div>
                     </div>
@@ -711,7 +769,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             <div className="space-y-2.5">
               {pendingWithdrawals.length === 0 ? (
                 <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
-                  No pending or low-float queued withdrawals.
+                  {txText('No pending or low-float queued withdrawals.', 'Aucun retrait en attente ou en file faible réserve.')}
                 </div>
               ) : (
                 pendingWithdrawals.map((tx) => {
@@ -727,7 +785,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-xs font-extrabold text-[#2D151E]">
-                            {tx.cfaAmount.toLocaleString()} CFA Net
+                            {tx.cfaAmount.toLocaleString()} CFA {txText('Net', 'Net')}
                           </span>
                           <span
                             className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
@@ -736,16 +794,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                                 : 'bg-amber-100 text-amber-700'
                             }`}
                           >
-                            {isQueued ? 'QUEUED LOW FLOAT' : 'PENDING'}
+                            {isQueued ? txText('QUEUED LOW FLOAT', 'FILE FAIBLE RÉSERVE') : txText('PENDING', 'EN ATTENTE')}
                           </span>
                           {isIntl && (
                             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-                              Intl Manual Payout
+                              {txText('Intl Manual Payout', 'Paiement Manuel Intl')}
                             </span>
                           )}
                         </div>
                         <p className="text-[11px] text-[#8A767E] mt-0.5">
-                          To: <strong>{tx.momoNumber}</strong> ({tx.momoAccountName}) • {tx.provider}
+                          {txText('To:', 'À :')} <strong>{tx.momoNumber}</strong> ({tx.momoAccountName}) • {tx.provider}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -754,12 +812,14 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                           onClick={() =>
                             setRejectingTx({
                               tx,
-                              reason: isQueued ? 'Refunded from low-float queue.' : 'Payout details mismatch.'
+                              reason: isQueued
+                                ? txText('Refunded from low-float queue.', 'Remboursé depuis la file.')
+                                : txText('Payout details mismatch.', 'Détails de paiement incorrects.')
                             })
                           }
                           className="py-1.5 px-3 rounded-full bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer"
                         >
-                          {isQueued ? 'Refund to Wallet' : 'Reject'}
+                          {isQueued ? txText('Refund to Wallet', 'Rembourser') : txText('Reject', 'Rejeter')}
                         </button>
                         <button
                           type="button"
@@ -771,7 +831,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                           }
                           className="py-1.5 px-3.5 rounded-full bg-emerald-600 text-white text-xs font-bold cursor-pointer"
                         >
-                          {isQueued ? 'Retry Payout' : 'Approve & Send'}
+                          {isQueued ? txText('Retry Payout', 'Réessayer') : txText('Approve & Send', 'Approuver & Envoyer')}
                         </button>
                       </div>
                     </div>
@@ -786,14 +846,20 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
               {/* International Bitcoin / Manual Payment Instructions */}
               <form onSubmit={handleSaveIntlConfig} className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-3">
                 <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
-                  <Globe size={15} className="text-[#FF4A70]" /> International Deposits & Bitcoin Instructions
+                  <Globe size={15} className="text-[#FF4A70]" />{' '}
+                  {txText('International Deposits & Bitcoin Instructions', 'Dépôts Internationaux & Instructions Bitcoin')}
                 </h3>
                 <p className="text-[11px] text-[#8A767E]">
-                  Shown to users outside Cameroon so they can deposit/withdraw via admin or Bitcoin (processed within ~2 hours).
+                  {txText(
+                    'Shown to users outside Cameroon so they can deposit/withdraw via admin or Bitcoin (processed within ~2 hours).',
+                    'Affiché hors Cameroun pour déposer/retirer via admin ou Bitcoin (traité sous ~2 heures).'
+                  )}
                 </p>
                 <div className="space-y-2.5">
                   <div>
-                    <label className="block text-[11px] font-bold text-[#8A767E] mb-1">Bitcoin / Payment Link or Address</label>
+                    <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
+                      {txText('Bitcoin / Payment Link or Address', 'Adresse Bitcoin / Lien de paiement')}
+                    </label>
                     <input
                       type="text"
                       value={intlConfig.bitcoinAddressOrLink}
@@ -803,7 +869,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-[#8A767E] mb-1">Processing ETA Label</label>
+                    <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
+                      {txText('Processing ETA Label', 'Délai de traitement estimé')}
+                    </label>
                     <input
                       type="text"
                       value={intlConfig.processingEtaText}
@@ -832,34 +900,160 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                   </div>
                 </div>
                 <button type="submit" className="py-2.5 px-5 rounded-full bg-[#FF4A70] text-white text-xs font-bold cursor-pointer flex items-center gap-1.5">
-                  <Save size={13} /> Save International Payment Instructions
+                  <Save size={13} /> {txText('Save International Payment Instructions', 'Enregistrer Infos Internationales')}
                 </button>
               </form>
 
-              {/* Manual Wallet Credit / Deduct */}
+              {/* Manual Wallet Credit / Deduct (Searchable by Name or Wallet ID) */}
               <form onSubmit={handleManualWalletAdjustment} className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-3">
                 <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
-                  <CreditCard size={15} className="text-emerald-600" /> Manual User Wallet Add / Deduct
+                  <CreditCard size={15} className="text-emerald-600" />
+                  <span>{txText('Manual User Wallet Add / Deduct', 'Crédit / Débit Manuel Portefeuille')}</span>
                 </h3>
                 <p className="text-[11px] text-[#8A767E]">
-                  Manually credit deposits or deduct manual withdrawals for international & support users.
+                  {txText(
+                    'Search any member by typing their name, @username, email, phone, or pasting their Wallet ID.',
+                    'Recherchez un membre par nom, @pseudo, e-mail, téléphone ou ID Portefeuille.'
+                  )}
                 </p>
 
                 <div className="space-y-2.5">
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#8A767E] mb-1">Select User</label>
-                    <select
-                      value={manualAdjUserId}
-                      onChange={(e) => setManualAdjUserId(e.target.value)}
-                      className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-semibold text-[#2D151E]"
-                    >
-                      {users.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.displayName} ({u.nationality || 'Cameroon'}) — {storage.calculateAvailableBalanceCfa(u.id).toLocaleString()} CFA
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  {(() => {
+                    const selectedAdjUser = users.find((u) => u.id === manualAdjUserId) || null;
+                    const q = manualAdjSearch.trim().toLowerCase().replace(/^@/, '');
+                    const matchedUsers = !q
+                      ? users
+                      : users.filter((u) => {
+                          const name = (u.fullName || '').toLowerCase();
+                          const dname = (u.displayName || '').toLowerCase();
+                          const uname = (u.username || '').toLowerCase();
+                          const wid = (u.walletId || '').toLowerCase();
+                          const email = (u.email || '').toLowerCase();
+                          const phone = (u.phoneNumber || '').toLowerCase();
+                          return (
+                            name.includes(q) ||
+                            dname.includes(q) ||
+                            uname.includes(q) ||
+                            wid.includes(q) ||
+                            email.includes(q) ||
+                            phone.includes(q)
+                          );
+                        });
+                    return (
+                      <div className="relative space-y-2">
+                        <label className="block text-[11px] font-bold text-[#8A767E]">
+                          {txText('Search & Select User (Name or Wallet ID)', 'Rechercher Utilisateur (Nom ou ID Portefeuille)')}
+                        </label>
+                        <div className="relative">
+                          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A767E] pointer-events-none" />
+                          <input
+                            type="text"
+                            value={manualAdjSearch}
+                            onFocus={() => setManualAdjDropdownOpen(true)}
+                            onChange={(e) => {
+                              setManualAdjSearch(e.target.value);
+                              setManualAdjDropdownOpen(true);
+                            }}
+                            placeholder={txText('Type name, @username, or paste Wallet ID (e.g. SPK-...)', 'Tapez nom, @pseudo ou collez ID Portefeuille...')}
+                            className="w-full bg-[#FAF4F0] border border-[#E5D7CE] focus:border-[#FF4A70] focus:outline-none rounded-xl pl-9 pr-8 py-2.5 text-xs font-semibold text-[#2D151E]"
+                          />
+                          {manualAdjSearch && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setManualAdjSearch('');
+                                setManualAdjDropdownOpen(true);
+                              }}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
+                            >
+                              <X size={13} />
+                            </button>
+                          )}
+                        </div>
+
+                        {manualAdjDropdownOpen && (
+                          <div className="max-h-56 overflow-y-auto bg-white border border-[#E5D7CE] rounded-2xl shadow-xl divide-y divide-[#F5EAE3]">
+                            <div className="px-3 py-1.5 bg-[#FAF4F0] flex items-center justify-between text-[10px] font-bold text-[#8A767E] uppercase">
+                              <span>{txText(`Matching Users (${matchedUsers.length})`, `Résultats (${matchedUsers.length})`)}</span>
+                              <button
+                                type="button"
+                                onClick={() => setManualAdjDropdownOpen(false)}
+                                className="cursor-pointer hover:text-[#2D151E]"
+                              >
+                                {txText('Close', 'Fermer')}
+                              </button>
+                            </div>
+                            {matchedUsers.length === 0 ? (
+                              <div className="p-3 text-center text-xs text-[#8A767E]">
+                                {txText('No users found matching that name or Wallet ID.', 'Aucun utilisateur trouvé.')}
+                              </div>
+                            ) : (
+                              matchedUsers.map((u) => {
+                                const isChosen = u.id === manualAdjUserId;
+                                const avail = storage.calculateAvailableBalanceCfa(u.id);
+                                return (
+                                  <button
+                                    key={u.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setManualAdjUserId(u.id);
+                                      setManualAdjSearch(`${u.displayName} (${u.walletId})`);
+                                      setManualAdjDropdownOpen(false);
+                                    }}
+                                    className={`w-full text-left px-3 py-2 flex items-center justify-between gap-2 text-xs cursor-pointer ${
+                                      isChosen ? 'bg-[#FF4A70]/10' : 'hover:bg-[#FAF4F0]'
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <img
+                                        src={u.profilePicture}
+                                        alt={u.displayName}
+                                        className="w-7 h-7 rounded-full object-cover border border-[#E5D7CE] shrink-0"
+                                      />
+                                      <div className="min-w-0">
+                                        <p className="font-bold text-[#2D151E] truncate">
+                                          {u.fullName || u.displayName} {u.username ? `(@${u.username})` : ''}
+                                        </p>
+                                        <p className="text-[10px] font-mono text-[#8A767E] truncate">
+                                          {u.walletId} • {u.nationality || 'Cameroon'}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <span className="text-[11px] font-extrabold text-[#FF4A70] shrink-0">
+                                      {avail.toLocaleString()} CFA
+                                    </span>
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        )}
+
+                        {selectedAdjUser && (
+                          <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <img
+                                src={selectedAdjUser.profilePicture}
+                                alt={selectedAdjUser.displayName}
+                                className="w-7 h-7 rounded-full object-cover shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <p className="font-extrabold text-[#2D151E] truncate">
+                                  {selectedAdjUser.fullName || selectedAdjUser.displayName}
+                                </p>
+                                <p className="text-[10px] font-mono text-emerald-700 truncate">
+                                  {selectedAdjUser.walletId} • {selectedAdjUser.nationality || 'Cameroon'}
+                                </p>
+                              </div>
+                            </div>
+                            <span className="font-black text-emerald-700 shrink-0">
+                              {storage.calculateAvailableBalanceCfa(selectedAdjUser.id).toLocaleString()} CFA
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -871,7 +1065,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                           : 'bg-[#FAF4F0] text-[#2D151E] border-[#E5D7CE]'
                       }`}
                     >
-                      <PlusCircle size={14} /> Credit / Add (+)
+                      <PlusCircle size={14} /> {txText('Credit / Add (+)', 'Créditer (+)')}
                     </button>
                     <button
                       type="button"
@@ -882,7 +1076,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                           : 'bg-[#FAF4F0] text-[#2D151E] border-[#E5D7CE]'
                       }`}
                     >
-                      <MinusCircle size={14} /> Withdraw / Deduct (-)
+                      <MinusCircle size={14} /> {txText('Withdraw / Deduct (-)', 'Débiter (-)')}
                     </button>
                   </div>
 
@@ -893,14 +1087,14 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                       required
                       value={manualAdjAmount}
                       onChange={(e) => setManualAdjAmount(e.target.value)}
-                      placeholder="Amount in CFA (e.g. 10000)"
+                      placeholder={txText('Amount in CFA (e.g. 10000)', 'Montant en CFA (ex. 10000)')}
                       className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
                     />
                     <input
                       type="text"
                       value={manualAdjReason}
                       onChange={(e) => setManualAdjReason(e.target.value)}
-                      placeholder="Reason / Bitcoin TX ID / Note"
+                      placeholder={txText('Reason / Bitcoin TX ID / Note', 'Motif / Référence / Note')}
                       className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
                     />
                   </div>
@@ -912,7 +1106,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                     manualAdjDirection === 'add' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
                   }`}
                 >
-                  {manualAdjDirection === 'add' ? 'Credit User Wallet' : 'Deduct From User Wallet'}
+                  {manualAdjDirection === 'add'
+                    ? txText('Credit User Wallet', 'Créditer le Portefeuille')
+                    : txText('Deduct From User Wallet', 'Débiter le Portefeuille')}
                 </button>
               </form>
             </div>
@@ -921,40 +1117,40 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
           {financeSubTab === 'payment_info' && (
             <form onSubmit={handleSavePaymentInfo} className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-3">
               <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
-                <Smartphone size={15} className="text-[#FF4A70]" /> Platform MoMo Payment Info
+                <Smartphone size={15} className="text-[#FF4A70]" /> {txText('Platform MoMo Payment Info', 'Infos Paiement MoMo Plateforme')}
               </h3>
               <div className="grid grid-cols-2 gap-2">
                 <input
                   type="text"
                   value={paymentInfo.mtnMomoNumber}
                   onChange={(e) => setPaymentInfoState({ ...paymentInfo, mtnMomoNumber: e.target.value })}
-                  placeholder="MTN Number"
+                  placeholder={txText('MTN Number', 'Numéro MTN')}
                   className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
                 />
                 <input
                   type="text"
                   value={paymentInfo.mtnMomoName}
                   onChange={(e) => setPaymentInfoState({ ...paymentInfo, mtnMomoName: e.target.value })}
-                  placeholder="MTN Account Name"
+                  placeholder={txText('MTN Account Name', 'Nom du compte MTN')}
                   className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
                 />
                 <input
                   type="text"
                   value={paymentInfo.orangeMoneyNumber}
                   onChange={(e) => setPaymentInfoState({ ...paymentInfo, orangeMoneyNumber: e.target.value })}
-                  placeholder="Orange Number"
+                  placeholder={txText('Orange Number', 'Numéro Orange')}
                   className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
                 />
                 <input
                   type="text"
                   value={paymentInfo.orangeMoneyName}
                   onChange={(e) => setPaymentInfoState({ ...paymentInfo, orangeMoneyName: e.target.value })}
-                  placeholder="Orange Account Name"
+                  placeholder={txText('Orange Account Name', 'Nom du compte Orange')}
                   className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
                 />
               </div>
               <button type="submit" className="py-2.5 px-5 rounded-full bg-[#FF4A70] text-white text-xs font-bold cursor-pointer flex items-center gap-1.5">
-                <Save size={13} /> Save Payment Info
+                <Save size={13} /> {txText('Save Payment Info', 'Enregistrer Infos Paiement')}
               </button>
             </form>
           )}
@@ -985,7 +1181,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
         <div className="space-y-3">
           {kycSubmissions.length === 0 ? (
             <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
-              No KYC submissions found.
+              {txText('No KYC submissions found.', 'Aucune demande KYC trouvée.')}
             </div>
           ) : (
             kycSubmissions.map((sub) => (
@@ -994,7 +1190,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                   <div>
                     <h4 className="text-sm font-extrabold text-[#2D151E]">{sub.userName}</h4>
                     <p className="text-[11px] text-[#8A767E]">
-                      Document: {sub.documentType.replace('_', ' ')} • Submitted {new Date(sub.submittedAt).toLocaleString()}
+                      {txText('Document:', 'Document :')} {sub.documentType.replace('_', ' ')} • {txText('Submitted', 'Soumis le')} {new Date(sub.submittedAt).toLocaleString()}
                     </p>
                   </div>
                   <span
@@ -1012,15 +1208,15 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
 
                 <div className="grid grid-cols-3 gap-2">
                   <div>
-                    <span className="text-[10px] font-bold text-[#8A767E] block mb-1">1. Front ID</span>
+                    <span className="text-[10px] font-bold text-[#8A767E] block mb-1">{txText('1. Front ID', '1. Recto ID')}</span>
                     <img src={sub.frontPhotoUrl} alt="Front" className="w-full h-24 object-cover rounded-xl border border-[#E5D7CE]" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold text-[#8A767E] block mb-1">2. Back ID</span>
+                    <span className="text-[10px] font-bold text-[#8A767E] block mb-1">{txText('2. Back ID', '2. Verso ID')}</span>
                     <img src={sub.backPhotoUrl} alt="Back" className="w-full h-24 object-cover rounded-xl border border-[#E5D7CE]" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold text-[#8A767E] block mb-1">3. Selfie + ID</span>
+                    <span className="text-[10px] font-bold text-[#8A767E] block mb-1">{txText('3. Selfie + ID', '3. Selfie + ID')}</span>
                     <img src={sub.selfieWithDocUrl} alt="Selfie" className="w-full h-24 object-cover rounded-xl border border-[#E5D7CE]" />
                   </div>
                 </div>
@@ -1032,14 +1228,14 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                       onClick={() => setInspectingKYC(sub)}
                       className="py-1.5 px-3 rounded-full bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer"
                     >
-                      Reject
+                      {txText('Reject', 'Rejeter')}
                     </button>
                     <button
                       type="button"
                       onClick={() => handleReviewKYC(sub.id, true)}
                       className="py-1.5 px-4 rounded-full bg-emerald-600 text-white text-xs font-bold cursor-pointer"
                     >
-                      Approve & Verify
+                      {txText('Approve & Verify', 'Approuver & Vérifier')}
                     </button>
                   </div>
                 )}
@@ -1054,7 +1250,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
         <div className="space-y-3">
           {disputedEscrows.length === 0 && disputedRides.length === 0 ? (
             <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
-              No active Escrow or Travel disputes awaiting arbitration.
+              {txText('No active Escrow or Travel disputes awaiting arbitration.', 'Aucun litige de séquestre ou de trajet en attente.')}
             </div>
           ) : (
             <>
@@ -1065,21 +1261,21 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                     <div className="flex justify-between">
                       <div>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700">
-                          ESCROW DISPUTE
+                          {txText('ESCROW DISPUTE', 'LITIGE SÉQUESTRE')}
                         </span>
                         <h4 className="text-sm font-extrabold text-[#2D151E] mt-1">{esc.title}</h4>
                         <p className="text-[11px] text-[#8A767E]">
-                          {esc.clientName} (Client) vs {esc.workerName} (Worker) • {(esc.lockedCfa ?? (esc.lockedSparks || 0) * 500).toLocaleString()} CFA at stake
+                          {esc.clientName} ({txText('Client', 'Client')}) vs {esc.workerName} ({txText('Worker', 'Prestataire')}) • {(esc.lockedCfa ?? (esc.lockedSparks || 0) * 500).toLocaleString()} CFA
                         </p>
                         {esc.disputeReason && (
-                          <p className="text-xs text-rose-700 mt-1">Reason: {esc.disputeReason}</p>
+                          <p className="text-xs text-rose-700 mt-1">{txText('Reason:', 'Motif :')} {esc.disputeReason}</p>
                         )}
                       </div>
                     </div>
                     <div className="space-y-1">
                       <div className="flex justify-between text-xs font-bold">
-                        <span>Worker Share: {pct}%</span>
-                        <span>Client Refund: {100 - pct}%</span>
+                        <span>{txText('Worker Share:', 'Part Prestataire :')} {pct}%</span>
+                        <span>{txText('Client Refund:', 'Remboursement Client :')} {100 - pct}%</span>
                       </div>
                       <input
                         type="range"
@@ -1097,7 +1293,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                       onClick={() => handleResolveEscrowDispute(esc)}
                       className="py-2 px-4 rounded-full bg-[#2D151E] text-white text-xs font-bold cursor-pointer"
                     >
-                      Settle Split & Close Dispute
+                      {txText('Settle Split & Close Dispute', 'Régler & Clôturer')}
                     </button>
                   </div>
                 );
@@ -1108,16 +1304,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                 return (
                   <div key={bk.id} className="bg-white border border-[#EFE3DB] rounded-3xl p-4 space-y-3">
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">
-                      TRAVEL DISPUTE
+                      {txText('TRAVEL DISPUTE', 'LITIGE TRAJET')}
                     </span>
                     <h4 className="text-sm font-extrabold text-[#2D151E]">
-                      Booking {bk.boardingCode} • {(bk.escrowCfa ?? (bk.escrowSparks || 0) * 500).toLocaleString()} CFA
+                      {txText('Booking', 'Réservation')} {bk.boardingCode} • {(bk.escrowCfa ?? (bk.escrowSparks || 0) * 500).toLocaleString()} CFA
                     </h4>
-                    <p className="text-xs text-rose-700">Reason: {bk.disputeReason || 'Disputed trip'}</p>
+                    <p className="text-xs text-rose-700">{txText('Reason:', 'Motif :')} {bk.disputeReason || txText('Disputed trip', 'Trajet contesté')}</p>
                     <div className="space-y-1">
                       <div className="flex justify-between text-xs font-bold">
-                        <span>Driver Share: {pct}%</span>
-                        <span>Passenger Refund: {100 - pct}%</span>
+                        <span>{txText('Driver Share:', 'Part Chauffeur :')} {pct}%</span>
+                        <span>{txText('Passenger Refund:', 'Remboursement Passager :')} {100 - pct}%</span>
                       </div>
                       <input
                         type="range"
@@ -1135,7 +1331,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                       onClick={() => handleResolveRideDispute(bk)}
                       className="py-2 px-4 rounded-full bg-[#2D151E] text-white text-xs font-bold cursor-pointer"
                     >
-                      Settle Travel Dispute
+                      {txText('Settle Travel Dispute', 'Régler le Litige')}
                     </button>
                   </div>
                 );
@@ -1153,18 +1349,21 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-black text-amber-900 flex items-center gap-1.5">
                   <AlertTriangle size={14} className="text-amber-600" />
-                  <span>Suspended — Awaiting Admin Action ({totalSuspendedCount})</span>
+                  <span>{txText('Suspended — Awaiting Admin Action', 'Suspendu — En attente d’action admin')} ({totalSuspendedCount})</span>
                 </p>
                 <button
                   type="button"
                   onClick={() => setActiveTab('voice_reports')}
                   className="text-[11px] font-bold text-[#FF4A70] hover:underline cursor-pointer"
                 >
-                  Open Suspension Queue →
+                  {txText('Open Suspension Queue →', 'Ouvrir File Suspensions →')}
                 </button>
               </div>
               <p className="text-[11px] text-amber-800">
-                {suspendedUsers.length} user(s) and {suspendedPages.length} social page(s) are suspended and awaiting reinstate or permanent ban.
+                {txText(
+                  `${suspendedUsers.length} user(s) and ${suspendedPages.length} social page(s) are suspended and awaiting reinstate or permanent ban.`,
+                  `${suspendedUsers.length} membre(s) et ${suspendedPages.length} page(s) suspendus en attente de réactivation ou bannissement.`
+                )}
               </p>
             </div>
           )}
@@ -1175,7 +1374,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
               type="text"
               value={userSearch}
               onChange={(e) => setUserSearch(e.target.value)}
-              placeholder="Search users by name, @username, email, or Wallet ID..."
+              placeholder={txText('Search users by name, @username, email, or Wallet ID...', 'Rechercher par nom, @pseudo, e-mail ou ID Portefeuille...')}
               className="w-full pl-9 pr-3 py-2.5 bg-white border border-[#E5D7CE] rounded-2xl text-xs text-[#2D151E]"
             />
           </div>
@@ -1208,7 +1407,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                       onClick={() => setActiveSupportThread({ userId: u.id, userName: u.displayName })}
                       className="py-1 px-2.5 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/25 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                     >
-                      <MessageSquare size={11} /> Message
+                      <MessageSquare size={11} /> {txText('Message', 'Message')}
                     </button>
                     {uKyc && (
                       <button
@@ -1224,7 +1423,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                       onClick={() => setHistoryUser(u)}
                       className="py-1 px-2.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[11px] font-bold cursor-pointer"
                     >
-                      Reports ({reports.filter((r) => r.targetUserId === u.id).length})
+                      {txText('Reports', 'Signalements')} ({reports.filter((r) => r.targetUserId === u.id).length})
                     </button>
                     {isSuperAdmin && u.id !== currentUser.id && (
                       <>
@@ -1238,7 +1437,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                             u.canApproveWallets ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-[#FAF4F0] border-[#E5D7CE]'
                           }`}
                         >
-                          {u.canApproveWallets ? 'Approver ✓' : 'Make Approver'}
+                          {u.canApproveWallets ? txText('Approver ✓', 'Validateur ✓') : txText('Make Approver', 'Nommer Validateur')}
                         </button>
                         <button
                           type="button"
@@ -1250,7 +1449,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                             u.canSendBroadcasts ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-[#FAF4F0] border-[#E5D7CE]'
                           }`}
                         >
-                          {u.canSendBroadcasts ? 'Broadcast ✓' : 'Delegate Broadcast'}
+                          {u.canSendBroadcasts ? txText('Broadcast ✓', 'Annonce ✓') : txText('Delegate Broadcast', 'Déléguer Annonces')}
                         </button>
                         <button
                           type="button"
@@ -1265,7 +1464,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                           }}
                           className="py-1 px-2.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-bold cursor-pointer"
                         >
-                          {u.status === 'active' ? 'Suspend' : 'Reinstate'}
+                          {u.status === 'active' ? txText('Suspend', 'Suspendre') : txText('Reinstate', 'Réactiver')}
                         </button>
                         <button
                           type="button"
@@ -1279,7 +1478,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                           }}
                           className="py-1 px-2.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer"
                         >
-                          {u.status === 'banned' ? 'Unban' : 'Ban'}
+                          {u.status === 'banned' ? txText('Unban', 'Débannir') : txText('Ban', 'Bannir')}
                         </button>
                       </>
                     )}
@@ -1299,10 +1498,13 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
-                  <MessageSquare size={15} className="text-[#FF4A70]" /> First-Time Customer Welcome Message
+                  <MessageSquare size={15} className="text-[#FF4A70]" /> {txText('First-Time Customer Welcome Message', 'Message de Bienvenue Nouveau Membre')}
                 </h3>
                 <p className="text-[11px] text-[#8A767E]">
-                  Automatically sent to every newly registered user in their Support Chat & Notifications.
+                  {txText(
+                    'Automatically sent to every newly registered user in their Support Chat & Notifications.',
+                    'Envoyé automatiquement à chaque nouvel inscrit dans son Chat Support & Notifications.'
+                  )}
                 </p>
               </div>
               <label className="flex items-center gap-2 text-xs font-bold text-[#2D151E] cursor-pointer">
@@ -1312,13 +1514,13 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                   onChange={(e) => setWelcomeConfigState({ ...welcomeConfig, enabled: e.target.checked })}
                   className="w-4 h-4 accent-[#FF4A70]"
                 />
-                <span>Active</span>
+                <span>{txText('Active', 'Actif')}</span>
               </label>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label className="text-[10px] font-bold uppercase text-[#8A767E]">English Welcome Title & Body</label>
+                <label className="text-[10px] font-bold uppercase text-[#8A767E]">{txText('English Welcome Title & Body', 'Titre & Texte Anglais')}</label>
                 <input
                   type="text"
                   value={welcomeConfig.titleEn}
@@ -1333,7 +1535,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-[10px] font-bold uppercase text-[#8A767E]">French Welcome Title & Body</label>
+                <label className="text-[10px] font-bold uppercase text-[#8A767E]">{txText('French Welcome Title & Body', 'Titre & Texte Français')}</label>
                 <input
                   type="text"
                   value={welcomeConfig.titleFr}
@@ -1350,20 +1552,20 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             </div>
 
             <button type="submit" className="py-2 px-4 rounded-full bg-[#2D151E] text-white text-xs font-bold cursor-pointer flex items-center gap-1.5">
-              <Save size={13} /> Save First-Time Welcome Message
+              <Save size={13} /> {txText('Save First-Time Welcome Message', 'Enregistrer Message de Bienvenue')}
             </button>
           </form>
 
           <form onSubmit={handleSendBroadcast} className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-3">
             <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
-              <Radio size={15} className="text-[#FF4A70]" /> Send Pop-Up Broadcast Announcement
+              <Radio size={15} className="text-[#FF4A70]" /> {txText('Send Pop-Up Broadcast Announcement', 'Envoyer une Annonce Pop-Up')}
             </h3>
             <input
               type="text"
               required
               value={broadcastForm.title}
               onChange={(e) => setBroadcastForm({ ...broadcastForm, title: e.target.value })}
-              placeholder="Announcement Title"
+              placeholder={txText('Announcement Title', 'Titre de l’annonce')}
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
             />
             <textarea
@@ -1371,7 +1573,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
               required
               value={broadcastForm.message}
               onChange={(e) => setBroadcastForm({ ...broadcastForm, message: e.target.value })}
-              placeholder="System-wide or town-targeted announcement message..."
+              placeholder={txText('System-wide or town-targeted announcement message...', 'Message d’annonce global ou ciblé par ville...')}
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
             />
             <div className="grid grid-cols-2 gap-2">
@@ -1380,7 +1582,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                 onChange={(e) => setBroadcastForm({ ...broadcastForm, targetTown: e.target.value })}
                 className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
               >
-                <option value="All">All Towns (System-Wide)</option>
+                <option value="All">{txText('All Towns (System-Wide)', 'Toutes les Villes (Global)')}</option>
                 {CAMEROON_TOWN_NAMES.map((t) => (
                   <option key={t} value={t}>
                     {t}
@@ -1394,13 +1596,13 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                 }
                 className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
               >
-                <option value={6}>Expires in 6 hours</option>
-                <option value={24}>Expires in 24 hours</option>
-                <option value={72}>Expires in 3 days</option>
+                <option value={6}>{txText('Expires in 6 hours', 'Expire dans 6 heures')}</option>
+                <option value={24}>{txText('Expires in 24 hours', 'Expire dans 24 heures')}</option>
+                <option value={72}>{txText('Expires in 3 days', 'Expire dans 3 jours')}</option>
               </select>
             </div>
             <button type="submit" className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-xs font-extrabold cursor-pointer">
-              Publish Pop-Up Broadcast
+              {txText('Publish Pop-Up Broadcast', 'Publier l’Annonce Pop-Up')}
             </button>
           </form>
 
@@ -1411,12 +1613,12 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-extrabold text-[#2D151E]">{b.title}</h4>
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${expired ? 'bg-gray-100 text-gray-500' : 'bg-emerald-100 text-emerald-700'}`}>
-                    {expired ? 'Expired' : 'Active'} • {b.readByUserIds.length} read
+                    {expired ? txText('Expired', 'Expiré') : txText('Active', 'Actif')} • {b.readByUserIds.length} {txText('read', 'lus')}
                   </span>
                 </div>
                 <p className="text-xs text-[#8A767E]">{b.message}</p>
                 <p className="text-[10px] text-[#8A767E]">
-                  Target: {b.targetTown} • By {b.senderName} • Expires {new Date(b.expiresAt).toLocaleString()}
+                  {txText('Target:', 'Cible :')} {b.targetTown} • {txText('By', 'Par')} {b.senderName} • {txText('Expires', 'Expire')} {new Date(b.expiresAt).toLocaleString()}
                 </p>
               </div>
             );
@@ -1428,13 +1630,13 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
       {activeTab === 'ads' && (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-[#8A767E]">Targeted Local Sponsored Ads</span>
+            <span className="text-xs text-[#8A767E]">{txText('Targeted Local Sponsored Ads', 'Publicités Locales Ciblées')}</span>
             <button
               type="button"
               onClick={() => setIsCreatingAd(true)}
               className="py-1.5 px-3.5 rounded-full bg-[#FF4A70] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
             >
-              <Plus size={13} /> Create Ad
+              <Plus size={13} /> {txText('Create Ad', 'Créer Pub')}
             </button>
           </div>
 
@@ -1445,14 +1647,14 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                 required
                 value={newAd.title}
                 onChange={(e) => setNewAd({ ...newAd, title: e.target.value })}
-                placeholder="Ad Title"
+                placeholder={txText('Ad Title', 'Titre de la publicité')}
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs"
               />
               <textarea
                 rows={2}
                 value={newAd.description}
                 onChange={(e) => setNewAd({ ...newAd, description: e.target.value })}
-                placeholder="Ad Description"
+                placeholder={txText('Ad Description', 'Description de la publicité')}
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs"
               />
               <div className="grid grid-cols-2 gap-2">
@@ -1495,10 +1697,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
               </div>
               <div className="flex gap-2">
                 <button type="button" onClick={() => setIsCreatingAd(false)} className="flex-1 py-2 rounded-full bg-[#FAF4F0] text-xs font-bold cursor-pointer">
-                  Cancel
+                  {txText('Cancel', 'Annuler')}
                 </button>
                 <button type="submit" className="flex-1 py-2 rounded-full bg-[#FF4A70] text-white text-xs font-bold cursor-pointer">
-                  Schedule Ad
+                  {txText('Schedule Ad', 'Programmer Pub')}
                 </button>
               </div>
             </form>
@@ -1509,7 +1711,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
               <div>
                 <h4 className="text-xs font-extrabold text-[#2D151E]">{ad.title}</h4>
                 <p className="text-[11px] text-[#8A767E]">
-                  Towns: {ad.targetTowns.join(', ')} • {ad.impressions} views • {ad.clicks} clicks
+                  {txText('Towns:', 'Villes :')} {ad.targetTowns.join(', ')} • {ad.impressions} {txText('views', 'vues')} • {ad.clicks} {txText('clicks', 'clics')}
                 </p>
               </div>
               <button
@@ -1520,7 +1722,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                 }}
                 className="py-1 px-3 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-xs font-bold cursor-pointer"
               >
-                {ad.active ? 'Pause' : 'Activate'}
+                {ad.active ? txText('Pause', 'Mettre en pause') : txText('Activate', 'Activer')}
               </button>
             </div>
           ))}
@@ -1533,13 +1735,13 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
           {/* Suspended — Awaiting Admin Action Queue */}
           {totalSuspendedCount > 0 && (
             <div className="bg-amber-50 border border-amber-300 rounded-3xl p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <h3 className="text-xs font-black text-amber-900 flex items-center gap-1.5 uppercase tracking-wide">
                   <AlertTriangle size={14} className="text-amber-600" />
-                  <span>Suspended — Awaiting Admin Action ({totalSuspendedCount})</span>
+                  <span>{txText('Suspended — Awaiting Admin Action', 'Suspendu — En attente d’action')} ({totalSuspendedCount})</span>
                 </h3>
                 <span className="text-[10px] font-bold text-amber-800">
-                  Auto-triggered after &gt;8 unique reports or manual suspension
+                  {txText('Auto-triggered after >8 unique reports or manual suspension', 'Déclenchement auto après >8 signalements uniques ou suspension manuelle')}
                 </span>
               </div>
 
@@ -1562,11 +1764,11 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                       />
                       <div className="min-w-0">
                         <p className="text-xs font-extrabold text-[#2D151E] truncate">
-                          User: {su.displayName} {su.username && `(@${su.username})`}
+                          {txText('User:', 'Membre :')} {su.displayName} {su.username && `(@${su.username})`}
                         </p>
                         <p className="text-[10px] text-[#8A767E]">
-                          {distinctReporters} distinct reporter(s) ·{' '}
-                          {su.suspensionReason || 'Suspended awaiting admin action'}
+                          {distinctReporters} {txText('distinct reporter(s)', 'signaleur(s) unique(s)')} ·{' '}
+                          {su.suspensionReason || txText('Suspended awaiting admin action', 'Suspendu en attente admin')}
                         </p>
                       </div>
                     </div>
@@ -1575,23 +1777,23 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                         type="button"
                         onClick={() => {
                           storage.setUserAccountStatus(su.id, 'active', currentUser, 'Reinstated by admin after review');
-                          setBanner({ type: 'success', message: `Reinstated user ${su.displayName}.` });
+                          setBanner({ type: 'success', message: txText(`Reinstated user ${su.displayName}.`, `${su.displayName} réactivé.`) });
                           refreshAll();
                         }}
                         className="py-1.5 px-3 rounded-full bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
                       >
-                        Reinstate
+                        {txText('Reinstate', 'Réactiver')}
                       </button>
                       <button
                         type="button"
                         onClick={() => {
                           storage.setUserAccountStatus(su.id, 'banned', currentUser, 'Permanently banned by admin after review');
-                          setBanner({ type: 'success', message: `Permanently banned ${su.displayName}.` });
+                          setBanner({ type: 'success', message: txText(`Permanently banned ${su.displayName}.`, `${su.displayName} banni définitivement.`) });
                           refreshAll();
                         }}
                         className="py-1.5 px-3 rounded-full bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
                       >
-                        Ban Permanently
+                        {txText('Ban Permanently', 'Bannir définitivement')}
                       </button>
                     </div>
                   </div>
@@ -1617,11 +1819,11 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                       />
                       <div className="min-w-0">
                         <p className="text-xs font-extrabold text-[#2D151E] truncate">
-                          Social Page: {sp.name} (@{sp.handle})
+                          {txText('Social Page:', 'Page Sociale :')} {sp.name} (@{sp.handle})
                         </p>
                         <p className="text-[10px] text-[#8A767E]">
-                          {distinctReporters} distinct reporter(s) · Owner: {sp.ownerName} ·{' '}
-                          {sp.suspensionReason || 'Suspended awaiting admin action'}
+                          {distinctReporters} {txText('distinct reporter(s)', 'signaleur(s)')} · {txText('Owner:', 'Propriétaire :')} {sp.ownerName} ·{' '}
+                          {sp.suspensionReason || txText('Suspended awaiting admin action', 'Suspendue en attente')}
                         </p>
                       </div>
                     </div>
@@ -1630,23 +1832,23 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                         type="button"
                         onClick={() => {
                           storage.setSocialPageStatus(sp.id, 'active', currentUser, 'Page reinstated by admin after review');
-                          setBanner({ type: 'success', message: `Reinstated page ${sp.name}.` });
+                          setBanner({ type: 'success', message: txText(`Reinstated page ${sp.name}.`, `Page ${sp.name} réactivée.`) });
                           refreshAll();
                         }}
                         className="py-1.5 px-3 rounded-full bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
                       >
-                        Reinstate Page
+                        {txText('Reinstate Page', 'Réactiver Page')}
                       </button>
                       <button
                         type="button"
                         onClick={() => {
                           storage.setSocialPageStatus(sp.id, 'banned', currentUser, 'Page permanently banned by admin');
-                          setBanner({ type: 'success', message: `Permanently banned page ${sp.name}.` });
+                          setBanner({ type: 'success', message: txText(`Permanently banned page ${sp.name}.`, `Page ${sp.name} bannie définitivement.`) });
                           refreshAll();
                         }}
                         className="py-1.5 px-3 rounded-full bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
                       >
-                        Ban Page
+                        {txText('Ban Page', 'Bannir Page')}
                       </button>
                     </div>
                   </div>
@@ -1657,7 +1859,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
 
           {reports.length === 0 ? (
             <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
-              No moderation reports submitted.
+              {txText('No moderation reports submitted.', 'Aucun signalement soumis.')}
             </div>
           ) : (
             reports.map((report) => {
@@ -1674,7 +1876,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                               : 'bg-amber-50 text-amber-700 border border-amber-200'
                           }`}
                         >
-                          {isPageReport ? 'Social Page Report' : 'User / Voice Report'}
+                          {isPageReport ? txText('Social Page Report', 'Signalement Page') : txText('User / Voice Report', 'Signalement Membre / Audio')}
                         </span>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FAF4F0] text-[#8A767E] border border-[#E5D7CE]">
                           {report.category}
@@ -1683,7 +1885,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                       <h4 className="text-sm font-bold text-[#2D151E]">{report.targetUserName}</h4>
                       <p className="text-xs text-[#8A767E] mt-0.5">{report.details || report.reason}</p>
                       <p className="text-[10px] text-[#8A767E] mt-1">
-                        Reported by: {report.reporterName || report.reporterId} • {new Date(report.createdAt).toLocaleString()}
+                        {txText('Reported by:', 'Signalé par :')} {report.reporterName || report.reporterId} • {new Date(report.createdAt).toLocaleString()}
                       </p>
                     </div>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] uppercase">
@@ -1694,7 +1896,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                   {report.evidencePhotos && report.evidencePhotos.length > 0 && (
                     <div>
                       <span className="text-[10px] font-bold text-[#8A767E] block mb-1.5">
-                        Uploaded Evidence ({report.evidencePhotos.length})
+                        {txText('Uploaded Evidence', 'Preuves jointes')} ({report.evidencePhotos.length})
                       </span>
                       <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                         {report.evidencePhotos.map((img, i) => (
@@ -1724,14 +1926,14 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                         onClick={() => handleResolveReport(report, 'dismissed')}
                         className="py-1.5 px-3 rounded-full bg-[#FAF4F0] text-xs font-bold cursor-pointer"
                       >
-                        Dismiss
+                        {txText('Dismiss', 'Rejeter')}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleResolveReport(report, 'resolved_ban')}
                         className="py-1.5 px-3.5 rounded-full bg-rose-600 text-white text-xs font-bold cursor-pointer"
                       >
-                        {isPageReport ? 'Ban Page' : 'Ban User'}
+                        {isPageReport ? txText('Ban Page', 'Bannir Page') : txText('Ban User', 'Bannir Membre')}
                       </button>
                     </div>
                   )}
@@ -1747,16 +1949,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
         <div className="space-y-3">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl p-4 flex items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-extrabold text-[#2D151E]">User Support Inbox</h3>
+              <h3 className="text-sm font-extrabold text-[#2D151E]">{txText('User Support Inbox', 'Boîte Support Membres')}</h3>
               <p className="text-[11px] text-[#8A767E]">
-                Reply with text, pictures, or voice notes directly to members.
+                {txText('Reply with text, pictures, or voice notes directly to members.', 'Répondez par texte, photo ou note vocale directement aux membres.')}
               </p>
             </div>
           </div>
 
           {supportThreads.length === 0 ? (
             <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
-              No support conversations yet. You can also click Message on any user in the Users tab.
+              {txText('No support conversations yet. You can also click Message on any user in the Users tab.', 'Aucune conversation support pour l’instant.')}
             </div>
           ) : (
             supportThreads.map((thread) => {
@@ -1771,7 +1973,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                       </p>
                       <p className="text-[11px] text-[#8A767E] truncate">
                         {thread.lastMessage.senderRole === 'admin' ? 'Admin: ' : ''}
-                        {thread.lastMessage.text || (thread.lastMessage.isVoiceNote ? 'Voice note' : 'Photo message')}
+                        {thread.lastMessage.text || (thread.lastMessage.isVoiceNote ? txText('Voice note', 'Note vocale') : txText('Photo message', 'Photo'))}
                       </p>
                       <p className="text-[10px] text-[#A8969E]">
                         {new Date(thread.lastMessage.createdAt).toLocaleString()}
@@ -1783,7 +1985,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                     onClick={() => setActiveSupportThread({ userId: thread.userId, userName: thread.userName })}
                     className="py-2 px-4 rounded-full bg-[#FF4A70] text-white text-xs font-bold shrink-0 cursor-pointer flex items-center gap-1.5"
                   >
-                    <MessageSquare size={13} /> Reply
+                    <MessageSquare size={13} /> {txText('Reply', 'Répondre')}
                   </button>
                 </div>
               );
@@ -1798,7 +2000,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
           <div className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-2">
             <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-2">
               <Activity size={16} className="text-emerald-600" />
-              <span>Real-Time Active Users (90s Heartbeat): {analytics.activeUsersLast90s.length}</span>
+              <span>{txText('Real-Time Active Users (90s Heartbeat):', 'Membres Actifs en Temps Réel (90s) :')} {analytics.activeUsersLast90s.length}</span>
             </h3>
             <div className="space-y-1.5">
               {analytics.activeUsersLast90s.map((beat) => {
@@ -1814,7 +2016,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
           </div>
 
           <div className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-2">
-            <h3 className="text-sm font-extrabold text-[#2D151E]">Page Traffic & Visit Duration</h3>
+            <h3 className="text-sm font-extrabold text-[#2D151E]">{txText('Page Traffic & Visit Duration', 'Trafic & Durée par Page')}</h3>
             <div className="space-y-2">
               {analytics.pageTraffic.map((stat) => {
                 const avg = stat.visits > 0 ? Math.round(stat.totalDurationSeconds / stat.visits) : 0;
@@ -1822,7 +2024,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                   <div key={stat.page} className="flex items-center justify-between p-2.5 rounded-xl bg-[#FAF4F0] text-xs">
                     <span className="font-bold text-[#2D151E] uppercase">{stat.page}</span>
                     <span className="text-[#8A767E]">
-                      {stat.visits} visits • Avg {avg}s / visit
+                      {stat.visits} {txText('visits', 'visites')} • {txText('Avg', 'Moy')} {avg}s / {txText('visit', 'visite')}
                     </span>
                   </div>
                 );
@@ -1849,13 +2051,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
         </div>
       )}
 
-      {/* MODAL: WITHDRAWAL PAYOUT CONFIRMATION (replaces prompt) */}
+      {/* MODAL: WITHDRAWAL PAYOUT CONFIRMATION */}
       {approvingWithdrawalModal && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
           <form onSubmit={handleConfirmApproveWithdrawal} className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3 shadow-2xl">
-            <h3 className="text-sm font-extrabold text-[#2D151E]">Confirm Payout Dispatch</h3>
+            <h3 className="text-sm font-extrabold text-[#2D151E]">{txText('Confirm Payout Dispatch', 'Confirmer le Paiement')}</h3>
             <p className="text-xs text-[#8A767E]">
-              Enter MoMo Transfer Reference for {approvingWithdrawalModal.tx.cfaAmount.toLocaleString()} CFA to {approvingWithdrawalModal.tx.momoNumber}:
+              {txText(
+                `Enter Transfer Reference for ${approvingWithdrawalModal.tx.cfaAmount.toLocaleString()} CFA to ${approvingWithdrawalModal.tx.momoNumber}:`,
+                `Saisissez la référence de transfert pour ${approvingWithdrawalModal.tx.cfaAmount.toLocaleString()} CFA vers ${approvingWithdrawalModal.tx.momoNumber} :`
+              )}
             </p>
             <input
               type="text"
@@ -1867,10 +2072,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             />
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setApprovingWithdrawalModal(null)} className="py-2 px-3 rounded-full bg-[#FAF4F0] text-xs font-bold cursor-pointer">
-                Cancel
+                {txText('Cancel', 'Annuler')}
               </button>
               <button type="submit" className="py-2 px-4 rounded-full bg-emerald-600 text-white text-xs font-bold cursor-pointer">
-                Confirm & Mark Sent
+                {txText('Confirm & Mark Sent', 'Confirmer l’Envoi')}
               </button>
             </div>
           </form>
@@ -1882,7 +2087,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-3 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-[#2D151E]">KYC Inspection: {inspectingKYC.userName}</h3>
+              <h3 className="text-sm font-extrabold text-[#2D151E]">{txText('KYC Inspection:', 'Inspection KYC :')} {inspectingKYC.userName}</h3>
               <button type="button" onClick={() => setInspectingKYC(null)} className="cursor-pointer">
                 <X size={16} />
               </button>
@@ -1898,7 +2103,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                   type="text"
                   value={kycRejectReason}
                   onChange={(e) => setKycRejectReason(e.target.value)}
-                  placeholder="Rejection reason (if rejecting)..."
+                  placeholder={txText('Rejection reason (if rejecting)...', 'Motif du rejet (si rejet)...')}
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
                 />
                 <div className="flex justify-end gap-2">
@@ -1907,14 +2112,14 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                     onClick={() => handleReviewKYC(inspectingKYC.id, false)}
                     className="py-2 px-3.5 rounded-full bg-rose-600 text-white text-xs font-bold cursor-pointer"
                   >
-                    Confirm Reject
+                    {txText('Confirm Reject', 'Confirmer le Rejet')}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleReviewKYC(inspectingKYC.id, true)}
                     className="py-2 px-3.5 rounded-full bg-emerald-600 text-white text-xs font-bold cursor-pointer"
                   >
-                    Approve KYC
+                    {txText('Approve KYC', 'Approuver KYC')}
                   </button>
                 </div>
               </>
@@ -1929,7 +2134,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-3 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-extrabold text-[#2D151E]">
-                Report History: {historyUser.displayName}
+                {txText('Report History:', 'Historique des Signalements :')} {historyUser.displayName}
               </h3>
               <button type="button" onClick={() => setHistoryUser(null)} className="cursor-pointer">
                 <X size={16} />
@@ -1937,7 +2142,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             </div>
             <div className="max-h-60 overflow-y-auto space-y-2">
               {reports.filter((r) => r.targetUserId === historyUser.id).length === 0 ? (
-                <p className="text-xs text-[#8A767E]">Clean record — 0 moderation reports.</p>
+                <p className="text-xs text-[#8A767E]">{txText('Clean record — 0 moderation reports.', 'Dossier propre — 0 signalement.')}</p>
               ) : (
                 reports
                   .filter((r) => r.targetUserId === historyUser.id)
@@ -1958,7 +2163,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full overflow-hidden">
             <div className="p-3.5 flex justify-between items-center border-b border-[#EFE3DB]">
-              <span className="text-xs font-bold">Screenshot Proof</span>
+              <span className="text-xs font-bold">{txText('Screenshot Proof', 'Preuve de paiement')}</span>
               <button type="button" onClick={() => setSelectedScreenshot(null)} className="cursor-pointer">
                 <X size={16} />
               </button>
@@ -1973,7 +2178,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
           <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-3 shadow-2xl">
             <div className="flex items-center gap-2">
               <AlertTriangle size={16} className="text-rose-500" />
-              <h3 className="text-sm font-bold text-[#2D151E]">Provide Rejection / Refund Reason</h3>
+              <h3 className="text-sm font-bold text-[#2D151E]">{txText('Provide Rejection / Refund Reason', 'Motif du rejet / remboursement')}</h3>
             </div>
             <textarea
               rows={3}
@@ -1983,7 +2188,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             />
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setRejectingTx(null)} className="py-2 px-3 rounded-full bg-[#FAF4F0] text-xs font-bold cursor-pointer">
-                Cancel
+                {txText('Cancel', 'Annuler')}
               </button>
               <button
                 type="button"
@@ -1994,7 +2199,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                 }
                 className="py-2 px-4 rounded-full bg-rose-600 text-white text-xs font-bold cursor-pointer"
               >
-                Confirm
+                {txText('Confirm', 'Confirmer')}
               </button>
             </div>
           </div>
@@ -2005,7 +2210,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setEvidencePhotoPreview(null)}>
           <div className="bg-white rounded-3xl max-w-md w-full overflow-hidden" onClick={(e) => e.stopPropagation()}>
             <div className="p-3.5 flex justify-between items-center border-b border-[#EFE3DB]">
-              <span className="text-xs font-bold text-[#2D151E]">Report Evidence</span>
+              <span className="text-xs font-bold text-[#2D151E]">{txText('Report Evidence', 'Preuve du Signalement')}</span>
               <button type="button" onClick={() => setEvidencePhotoPreview(null)} className="cursor-pointer">
                 <X size={16} />
               </button>

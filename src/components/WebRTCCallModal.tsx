@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { UserProfile } from '../types';
 import { realtime } from '../utils/realtime';
+import { useTranslation } from '../utils/i18n';
 import {
   Mic,
   MicOff,
@@ -41,13 +42,20 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   initialOffer,
   onClose
 }) => {
+  const { lang } = useTranslation();
+  const isFr = lang === 'fr';
+  const txText = (en: string, fr: string) => (isFr ? fr : en);
+
   const [status, setStatus] = useState<'ringing' | 'connecting' | 'connected' | 'ended' | 'error'>(
     mode === 'incoming' ? 'ringing' : 'ringing'
   );
   const [statusNote, setStatusNote] = useState<string>(
     mode === 'incoming'
-      ? `Incoming ${callType === 'video' ? 'Video' : 'Voice'} Call...`
-      : `Calling ${peerUser.displayName}...`
+      ? txText(
+          `Incoming ${callType === 'video' ? 'Video' : 'Voice'} Call...`,
+          `Appel ${callType === 'video' ? 'vidéo' : 'audio'} entrant...`
+        )
+      : txText(`Calling ${peerUser.displayName}...`, `Appel de ${peerUser.displayName}...`)
   );
   const [isMuted, setIsMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(callType === 'audio');
@@ -114,9 +122,9 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'connected') {
         setStatus('connected');
-        setStatusNote('Connected');
+        setStatusNote(txText('Connected', 'Connecté'));
       } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
-        setStatusNote('Connection lost');
+        setStatusNote(txText('Connection lost', 'Connexion perdue'));
       }
     };
 
@@ -136,7 +144,6 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
     }
   };
 
-  // Start outgoing call immediately on mount
   useEffect(() => {
     if (mode !== 'outgoing') return;
     let cancelled = false;
@@ -144,7 +151,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
     const startOutgoing = async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
         setStatus('error');
-        setStatusNote('Your browser does not support WebRTC audio/video calling.');
+        setStatusNote(txText('Your browser does not support WebRTC audio/video calling.', 'Votre navigateur ne prend pas en charge les appels audio/vidéo.'));
         return;
       }
       try {
@@ -177,17 +184,17 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
 
         if (!sent) {
           setStatus('error');
-          setStatusNote('Realtime server connection unavailable. Please wait a moment and retry.');
+          setStatusNote(txText('Realtime server connection unavailable. Please wait a moment and retry.', 'Connexion temps réel indisponible. Réessayez dans un instant.'));
           return;
         }
         setStatus('ringing');
-        setStatusNote(`Ringing ${peerUser.displayName}...`);
+        setStatusNote(txText(`Ringing ${peerUser.displayName}...`, `Sonnerie chez ${peerUser.displayName}...`));
       } catch (err: any) {
         setStatus('error');
         setStatusNote(
           err?.name === 'NotAllowedError'
-            ? 'Microphone/camera permission denied. Allow access in your browser to call.'
-            : 'Unable to access microphone or camera on this device.'
+            ? txText('Microphone/camera permission denied. Allow access in your browser to call.', 'Autorisation micro/caméra refusée. Autorisez l’accès dans votre navigateur.')
+            : txText('Unable to access microphone or camera on this device.', 'Impossible d’accéder au micro ou à la caméra.')
         );
       }
     };
@@ -199,7 +206,6 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
     };
   }, [mode, callId]);
 
-  // Listen for call signals from peer
   useEffect(() => {
     const unsub = realtime.subscribeCallSignals(async (signal) => {
       if (signal.callId !== callId) return;
@@ -211,10 +217,10 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
             await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
             await flushPendingIce(pc);
             setStatus('connected');
-            setStatusNote('Connected');
+            setStatusNote(txText('Connected', 'Connecté'));
           } catch {
             setStatus('error');
-            setStatusNote('Failed to negotiate WebRTC call.');
+            setStatusNote(txText('Failed to negotiate WebRTC call.', 'Échec de connexion à l’appel.'));
           }
         }
       } else if (signal.type === 'call:ice') {
@@ -230,17 +236,17 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
         }
       } else if (signal.type === 'call:reject') {
         setStatus('ended');
-        setStatusNote(`${peerUser.displayName} declined the call.`);
+        setStatusNote(txText(`${peerUser.displayName} declined the call.`, `${peerUser.displayName} a refusé l’appel.`));
         cleanupMediaAndPc();
         setTimeout(onClose, 1400);
       } else if (signal.type === 'call:end') {
         setStatus('ended');
-        setStatusNote('Call ended');
+        setStatusNote(txText('Call ended', 'Appel terminé'));
         cleanupMediaAndPc();
         setTimeout(onClose, 900);
       } else if (signal.type === 'call:unavailable') {
         setStatus('error');
-        setStatusNote(`${peerUser.displayName} is currently offline / not connected to chat.`);
+        setStatusNote(txText(`${peerUser.displayName} is currently offline / not connected to chat.`, `${peerUser.displayName} est actuellement hors ligne.`));
         cleanupMediaAndPc();
       }
     });
@@ -250,7 +256,6 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
     };
   }, [callId, peerUser.displayName]);
 
-  // Call duration timer while connected
   useEffect(() => {
     if (status !== 'connected') return;
     const timer = setInterval(() => setElapsedSeconds((s) => s + 1), 1000);
@@ -268,11 +273,11 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
     if (!initialOffer) return;
     if (!navigator.mediaDevices?.getUserMedia) {
       setStatus('error');
-      setStatusNote('Browser does not support audio/video calling.');
+      setStatusNote(txText('Browser does not support audio/video calling.', 'Votre navigateur ne prend pas en charge les appels audio/vidéo.'));
       return;
     }
     setStatus('connecting');
-    setStatusNote('Connecting...');
+    setStatusNote(txText('Connecting...', 'Connexion...'));
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: true,
@@ -296,13 +301,13 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
         sdp: answer
       });
       setStatus('connected');
-      setStatusNote('Connected');
+      setStatusNote(txText('Connected', 'Connecté'));
     } catch (err: any) {
       setStatus('error');
       setStatusNote(
         err?.name === 'NotAllowedError'
-          ? 'Microphone/camera permission denied.'
-          : 'Could not start call media.'
+          ? txText('Microphone/camera permission denied.', 'Autorisation micro/caméra refusée.')
+          : txText('Could not start call media.', 'Impossible de démarrer l’appel.')
       );
     }
   };
@@ -361,14 +366,16 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
             <span className="text-xs font-extrabold uppercase tracking-wider text-white/80">
-              {callType === 'video' ? 'Match Video Call' : 'Match Voice Call'}
+              {callType === 'video'
+                ? txText('Match Video Call', 'Appel Vidéo Match')
+                : txText('Match Voice Call', 'Appel Audio Match')}
             </span>
           </div>
           <button
             type="button"
             onClick={mode === 'incoming' && status === 'ringing' ? handleRejectIncoming : handleHangUp}
             className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-            aria-label="Close call"
+            aria-label={txText('Close call', 'Fermer l’appel')}
           >
             <X size={16} />
           </button>
@@ -470,7 +477,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
                 type="button"
                 onClick={handleRejectIncoming}
                 className="w-14 h-14 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center shadow-lg cursor-pointer transition"
-                title="Decline Call"
+                title={txText('Decline Call', 'Refuser l’appel')}
               >
                 <PhoneOff size={22} />
               </button>
@@ -478,7 +485,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
                 type="button"
                 onClick={handleAcceptIncoming}
                 className="w-14 h-14 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white flex items-center justify-center shadow-lg cursor-pointer transition animate-bounce"
-                title="Answer Call"
+                title={txText('Answer Call', 'Répondre à l’appel')}
               >
                 {callType === 'video' ? <Video size={22} /> : <Phone size={22} />}
               </button>
@@ -493,7 +500,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
                     ? 'bg-amber-500 text-white border-amber-400'
                     : 'bg-white/10 hover:bg-white/20 text-white border-white/15'
                 }`}
-                title={isMuted ? 'Unmute Mic' : 'Mute Mic'}
+                title={isMuted ? txText('Unmute Mic', 'Activer le micro') : txText('Mute Mic', 'Couper le micro')}
               >
                 {isMuted ? <MicOff size={18} /> : <Mic size={18} />}
               </button>
@@ -507,7 +514,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
                       ? 'bg-amber-500 text-white border-amber-400'
                       : 'bg-white/10 hover:bg-white/20 text-white border-white/15'
                   }`}
-                  title={isCameraOff ? 'Turn Camera On' : 'Turn Camera Off'}
+                  title={isCameraOff ? txText('Turn Camera On', 'Activer la caméra') : txText('Turn Camera Off', 'Couper la caméra')}
                 >
                   {isCameraOff ? <VideoOff size={18} /> : <Video size={18} />}
                 </button>
@@ -517,7 +524,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
                 type="button"
                 onClick={status === 'error' ? onClose : handleHangUp}
                 className="w-14 h-14 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center shadow-lg cursor-pointer transition"
-                title="End Call"
+                title={txText('End Call', 'Raccrocher')}
               >
                 <PhoneOff size={22} />
               </button>

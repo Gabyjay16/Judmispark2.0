@@ -5,6 +5,7 @@ import {
   TownLocation 
 } from '../types';
 import { storage } from '../utils/storage';
+import { useTranslation } from '../utils/i18n';
 import { AudioPlayer } from './AudioPlayer';
 import { DiscoverMediaCarousel } from './DiscoverMediaCarousel';
 import { DiscoverFilterModal } from './DiscoverFilterModal';
@@ -53,6 +54,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   onGiftSpark,
   onRefreshUser
 }) => {
+  const { lang } = useTranslation();
+  const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
+  const hasVip = storage.hasVipAccess(currentUser);
   const [rankedProfiles, setRankedProfiles] = useState<{ profile: UserProfile; match: MatchScoreResult }[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [interactionCount, setInteractionCount] = useState(0);
@@ -92,7 +96,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   // Load profiles excluding currentUser, swiped, and blocked, sorted by matching algorithm
   useEffect(() => {
     loadProfiles();
-  }, [currentUser, filters]);
+  }, [currentUser.id, filters]);
 
   const loadProfiles = () => {
     const allUsers = storage.getUsers();
@@ -115,7 +119,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     setInteractionCount(newCount);
 
     // Premium members enjoy ad-free browsing
-    if (!currentUser.isPremium && newCount >= nextAdThreshold) {
+    if (!hasVip && newCount >= nextAdThreshold) {
       const ads = storage.getAds().filter(a => a.active);
       if (ads.length > 0) {
         const randomAd = ads[Math.floor(Math.random() * ads.length)];
@@ -136,7 +140,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   };
 
   const handleStandardLike = (currentProfile: UserProfile) => {
-    storage.addSwipedId(currentProfile.id);
     setLikedProfileIds(prev => new Set(prev).add(currentProfile.id));
     storage.addLike(currentUser.id, currentProfile.id, 'single_tap_like');
 
@@ -153,7 +156,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         participants: [currentUser.id, currentProfile.id] as [string, string],
         matchedAt: new Date().toISOString(),
         lastMessageAt: new Date().toISOString(),
-        lastMessageText: 'Liked profile ❤️',
+        lastMessageText: lang === 'fr' ? 'Profil aimé ❤️' : 'Liked profile ❤️',
         lastMessageSenderId: currentUser.id,
         userMessageCounts: {
           [currentUser.id]: 0,
@@ -173,7 +176,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           [currentProfile.id]: 0
         },
         status: 'active' as const,
-        isLikedMatch: true
+        isLikedMatch: true,
+        matchSource: 'like' as const
       };
       storage.setMatches([newMatch, ...matches]);
     } else {
@@ -192,20 +196,23 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       // ignore
     }
 
-    // Show feedback popup with hint
+    // Show feedback popup with hint (keep profile card on screen)
     setFeedbackToast({
       id: Date.now(),
       type: 'like',
-      title: `Liked ${currentProfile.displayName}'s profile ❤️`,
-      subtitle: 'Double-tap the heart to send instant Hello 👋'
+      title: lang === 'fr' ? `Profil de ${currentProfile.displayName} aimé ❤️` : `Liked ${currentProfile.displayName}'s profile ❤️`,
+      subtitle: lang === 'fr'
+        ? 'Double-tapez le cœur pour envoyer un Bonjour instantané 👋'
+        : 'Double-tap the heart to send instant Hello 👋'
     });
   };
 
   const handleSendGreetingMessage = (currentProfile: UserProfile) => {
-    storage.addSwipedId(currentProfile.id);
     setLikedProfileIds(prev => new Set(prev).add(currentProfile.id));
 
-    const greetingText = `Hello ${currentProfile.displayName}! 👋`;
+    const greetingText = lang === 'fr'
+      ? `Bonjour ${currentProfile.displayName} ! 👋`
+      : `Hello ${currentProfile.displayName}! 👋`;
     const matches = storage.getMatches();
     const existingMatch = matches.find(m => 
       m.participants.includes(currentUser.id) && m.participants.includes(currentProfile.id)
@@ -238,7 +245,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           [currentUser.id]: 0,
           [currentProfile.id]: 1
         },
-        status: 'active' as const
+        status: 'active' as const,
+        matchSource: 'double_tap_greeting' as const
       };
 
       storage.setMatches([newMatch, ...matches]);
@@ -246,6 +254,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       existingMatch.lastMessageAt = new Date().toISOString();
       existingMatch.lastMessageText = greetingText;
       existingMatch.lastMessageSenderId = currentUser.id;
+      existingMatch.matchSource = existingMatch.matchSource || 'double_tap_greeting';
       existingMatch.userMessageCounts[currentUser.id] = (existingMatch.userMessageCounts[currentUser.id] || 0) + 1;
       storage.setMatches(matches.map(m => m.id === existingMatch.id ? existingMatch : m));
     }
@@ -268,20 +277,28 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     storage.addNotification({
       id: `notif_${Date.now()}`,
       userId: currentUser.id,
-      title: `Greeting sent to ${currentProfile.displayName} 👋`,
-      message: `Sent: "${greetingText}"`,
+      title: lang === 'fr'
+        ? `Message envoyé à ${currentProfile.displayName} 👋`
+        : `Greeting sent to ${currentProfile.displayName} 👋`,
+      message: lang === 'fr'
+        ? `Envoyé dans Messages en attente : "${greetingText}"`
+        : `Sent to Awaiting Messages: "${greetingText}"`,
       type: 'match',
       relatedId: matchId,
       read: false,
       createdAt: new Date().toISOString()
     });
 
-    // Show confirmation pop-up at the bottom
+    // Show confirmation pop-up at the bottom — card stays on screen until user advances
     setFeedbackToast({
       id: Date.now(),
       type: 'greeting',
-      title: `Greeting sent to ${currentProfile.displayName} 👋`,
-      subtitle: `"${greetingText}"`
+      title: lang === 'fr'
+        ? `Salutation envoyée à ${currentProfile.displayName} 👋`
+        : `Greeting sent to ${currentProfile.displayName} 👋`,
+      subtitle: lang === 'fr'
+        ? `"${greetingText}" • En attente de réponse`
+        : `"${greetingText}" • Moved to Awaiting Messages`
     });
 
     // Micro heart confetti celebration
@@ -332,8 +349,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     storage.addNotification({
       id: `notif_super_${Date.now()}`,
       userId: target.id,
-      title: `⭐ Super Like from ${currentUser.displayName}!`,
-      message: `${currentUser.displayName} sent you a priority Super Like on Discover.`,
+      title: txText(
+        `⭐ Super Like from ${currentUser.displayName}!`,
+        `⭐ Super Like de ${currentUser.displayName} !`
+      ),
+      message: txText(
+        `${currentUser.displayName} sent you a priority Super Like on Discover.`,
+        `${currentUser.displayName} vous a envoyé un Super Like prioritaire sur Découvrir.`
+      ),
       type: 'match',
       relatedId: currentUser.id,
       read: false,
@@ -347,18 +370,24 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     setFeedbackToast({
       id: Date.now(),
       type: 'greeting',
-      title: `Super Liked ${target.displayName}! ⭐`,
-      subtitle: 'They received a priority Super Like alert'
+      title: txText(`Super Liked ${target.displayName}! ⭐`, `Super Like envoyé à ${target.displayName} ! ⭐`),
+      subtitle: txText(
+        'They received a priority Super Like alert',
+        'Une alerte Super Like prioritaire lui a été envoyée'
+      )
     });
   };
 
   const handleRewindPass = () => {
-    if (!currentUser.isPremium) {
+    if (!hasVip) {
       setFeedbackToast({
         id: Date.now(),
         type: 'removed',
-        title: 'Premium Rewind Pass',
-        subtitle: 'Invite 1 friend or unlock Premium to undo passes within 24h'
+        title: txText('Premium Rewind Pass', 'Retour en arrière VIP'),
+        subtitle: txText(
+          'Invite 1 friend or unlock VIP to undo passes within 24h',
+          'Invitez 1 ami ou débloquez le VIP pour annuler vos passages sous 24h'
+        )
       });
       return;
     }
@@ -367,8 +396,11 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       setFeedbackToast({
         id: Date.now(),
         type: 'removed',
-        title: 'No recent pass to rewind',
-        subtitle: 'Only passes from the last 24 hours can be rewound'
+        title: txText('No recent pass to rewind', 'Aucun passage récent à annuler'),
+        subtitle: txText(
+          'Only passes from the last 24 hours can be rewound',
+          'Seuls les passages des dernières 24 heures peuvent être annulés'
+        )
       });
       return;
     }
@@ -376,8 +408,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     setFeedbackToast({
       id: Date.now(),
       type: 'like',
-      title: `Rewound ${restored.displayName}'s profile ↺`,
-      subtitle: 'Restored back to your Discover feed'
+      title: txText(`Rewound ${restored.displayName}'s profile ↺`, `Profil de ${restored.displayName} restauré ↺`),
+      subtitle: txText('Restored back to your Discover feed', 'Remis dans votre fil Découvrir')
     });
   };
 
@@ -399,8 +431,11 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       setFeedbackToast({
         id: Date.now(),
         type: 'removed',
-        title: 'Card removed',
-        subtitle: `${removedName}'s card removed${currentUser.isPremium ? ' (Rewind available 24h)' : ''}`
+        title: txText('Card removed', 'Carte retirée'),
+        subtitle: txText(
+          `${removedName}'s card removed${hasVip ? ' (Rewind available 24h)' : ''}`,
+          `Carte de ${removedName} retirée${hasVip ? ' (Retour disponible 24h)' : ''}`
+        )
       });
 
       return;
@@ -432,20 +467,20 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     const isAllIntentions = filters.intention === 'All';
 
     if (isDefaultSort && isAllTowns && isDefaultAge && isAllIntentions) {
-      return '⚡ Best Match';
+      return lang === 'fr' ? '⚡ Meilleur match' : '⚡ Best Match';
     }
 
     const parts: string[] = [];
-    if (filters.sortMode === 'best_match') parts.push('⚡ Match');
-    else if (filters.sortMode === 'same_town') parts.push('📍 City');
-    else if (filters.sortMode === 'most_recent') parts.push('🕒 New');
+    if (filters.sortMode === 'best_match') parts.push(lang === 'fr' ? '⚡ Match' : '⚡ Match');
+    else if (filters.sortMode === 'same_town') parts.push(lang === 'fr' ? '📍 Ville' : '📍 City');
+    else if (filters.sortMode === 'most_recent') parts.push(lang === 'fr' ? '🕒 Récent' : '🕒 New');
 
     if (!isAllTowns) parts.push(filters.town);
-    if (!isDefaultAge) parts.push(`${filters.minAge}-${filters.maxAge}y`);
+    if (!isDefaultAge) parts.push(`${filters.minAge}-${filters.maxAge}${lang === 'fr' ? ' ans' : 'y'}`);
     if (!isAllIntentions) parts.push(filters.intention);
 
     return parts.join(' • ');
-  }, [filters]);
+  }, [filters, lang]);
 
   return (
     <div id="discover-container" className="max-w-md mx-auto w-full px-3 pt-1 pb-2 h-[calc(100dvh-7.35rem)] overflow-hidden flex flex-col justify-start">
@@ -469,19 +504,22 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               <Sparkles size={28} />
             </div>
             <span className="text-[11px] font-bold text-[#FF4A70] tracking-wider uppercase">
-              It&apos;s a Judmi Match!
+              {txText("It's a Judmi Match!", "C'est un Match Judmi !")}
             </span>
             <h3 className="text-xl font-extrabold text-[#2D151E] mt-1">
-              You and {lastMatchedUser.displayName}
+              {txText(`You and ${lastMatchedUser.displayName}`, `Vous et ${lastMatchedUser.displayName}`)}
             </h3>
             <p className="text-xs text-[#7A666F] mt-1 mb-4">
-              You both felt a connection! Remember: Match chats require exchanging voice notes within 5 messages.
+              {txText(
+                'You both felt a connection! Remember: Match chats require exchanging voice notes within 5 messages.',
+                'Vous avez tous les deux ressenti une connexion ! Rappel : les discussions nécessitent un message vocal dans les 5 messages.'
+              )}
             </p>
 
             <div className="flex items-center justify-center gap-3 mb-5">
               <img 
                 src={currentUser.profilePicture} 
-                alt="You" 
+                alt={txText('You', 'Vous')} 
                 className="w-16 h-16 rounded-full object-cover border-2 border-[#FF4A70] shadow-md"
               />
               <div className="w-8 h-8 rounded-full bg-[#FF4A70]/15 border border-[#FF4A70]/30 flex items-center justify-center text-[#FF4A70] font-bold">
@@ -503,14 +541,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 }}
                 className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-extrabold text-xs shadow-md shadow-rose-500/25 transition hover:opacity-95"
               >
-                Send Voice Note or Message
+                {txText('Send Voice Note or Message', 'Envoyer un vocal ou un message')}
               </button>
               <button
                 type="button"
                 onClick={() => setIsMatchPopupOpen(false)}
                 className="w-full py-2 text-xs font-semibold text-[#8A767E] hover:text-[#2D151E] transition cursor-pointer"
               >
-                Keep Discovering
+                {txText('Keep Discovering', 'Continuer à découvrir')}
               </button>
             </div>
           </div>
@@ -530,7 +568,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             
             {/* SPONSORED Badge */}
             <div className="absolute top-4 left-4 bg-amber-400 text-neutral-950 text-[10px] font-black tracking-wider uppercase px-2.5 py-1 rounded-full shadow-md flex items-center gap-1">
-              <span>SPONSORED</span>
+              <span>{txText('SPONSORED', 'SPONSORISÉ')}</span>
             </div>
 
             <div className="absolute top-4 right-4 text-xs text-white bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/20">
@@ -548,7 +586,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               </p>
               <div className="flex items-center gap-2 text-[11px] text-[#8A767E] mb-3">
                 <MapPin size={12} className="text-[#FF4A70]" />
-                <span>Featured for: {activeAd.targetTowns.join(', ')}</span>
+                <span>{txText('Featured for:', 'Mis en avant pour :')} {activeAd.targetTowns.join(', ')}</span>
               </div>
             </div>
 
@@ -569,7 +607,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 onClick={handleDismissAd}
                 className="w-full py-1.5 rounded-xl text-[#8A767E] hover:text-[#2D151E] text-xs font-semibold transition cursor-pointer"
               >
-                Continue Discovering
+                {txText('Continue Discovering', 'Continuer à découvrir')}
               </button>
             </div>
           </div>
@@ -641,7 +679,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 type="button"
                 onClick={handleRewindPass}
                 className="w-10 h-10 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#7A666F] hover:text-amber-600 flex items-center justify-center border border-[#E5D7CE] transition active:scale-95 cursor-pointer"
-                title={currentUser.isPremium ? 'Rewind Last Pass (24h)' : 'Rewind Pass (Premium)'}
+                title={hasVip ? txText('Rewind Last Pass (24h)', 'Annuler le dernier passage (24h)') : txText('Rewind Pass (VIP)', 'Retour en arrière (VIP)')}
               >
                 <RotateCcw size={16} />
               </button>
@@ -652,7 +690,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 type="button"
                 onClick={() => handleInteraction('pass')}
                 className="w-11 h-11 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#7A666F] hover:text-[#FF4A70] flex items-center justify-center shadow-sm border border-[#E5D7CE] transition hover:scale-105 active:scale-95 group cursor-pointer"
-                title="Pass"
+                title={txText('Pass', 'Passer')}
               >
                 <X size={20} className="group-hover:rotate-90 transition-transform" />
               </button>
@@ -673,10 +711,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 type="button"
                 onClick={goToNextProfile}
                 className="h-10 px-3.5 rounded-full bg-[#2D151E] hover:bg-black text-white flex items-center gap-1.5 border border-[#2D151E] shadow-md transition active:scale-95 font-bold text-xs cursor-pointer"
-                title="Next Profile"
+                title={lang === 'fr' ? 'Profil suivant' : 'Next Profile'}
               >
                 <Repeat size={14} className="text-[#FF7B60]" />
-                <span>Next</span>
+                <span>{lang === 'fr' ? 'Suivant' : 'Next'}</span>
               </button>
 
               {/* Send Money Gift Directly */}
@@ -685,7 +723,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   type="button"
                   onClick={() => onGiftSpark(currentProfile)}
                   className="w-10 h-10 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-600 flex items-center justify-center border border-amber-200 transition hover:scale-105 active:scale-95 cursor-pointer"
-                  title="Send Gift"
+                  title={txText('Send Gift', 'Envoyer un cadeau')}
                 >
                   <Gift size={17} />
                 </button>
@@ -702,7 +740,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 className={`w-11 h-11 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white flex items-center justify-center shadow-lg shadow-rose-500/25 hover:shadow-rose-500/40 transition hover:scale-105 active:scale-95 group cursor-pointer ${
                   isCurrentProfileLiked ? 'ring-2 ring-[#FF4A70]' : ''
                 }`}
-                title="Single tap to Like ❤️ | Double tap to send Hello 👋"
+                title={txText('Single tap to Like ❤️ | Double tap to send Hello 👋', '1 clic pour aimer ❤️ | 2 clics pour dire Bonjour 👋')}
               >
                 <Heart size={20} className={`fill-current transition-transform ${isCurrentProfileLiked ? 'scale-110' : 'group-hover:scale-110'}`} />
               </button>
@@ -717,7 +755,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             >
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
-                  Quick Discover Guide
+                  {txText('Quick Discover Guide', 'Guide rapide Découvrir')}
                 </span>
                 <button
                   type="button"
@@ -727,7 +765,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   }}
                   className="px-3 py-1 rounded-full bg-white text-[#2D151E] text-xs font-extrabold shadow cursor-pointer"
                 >
-                  Got it
+                  {txText('Got it', 'Compris')}
                 </button>
               </div>
 
@@ -735,32 +773,35 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 <div className="bg-white/15 border border-white/25 rounded-2xl p-3 flex items-center gap-3 backdrop-blur-md">
                   <span className="text-xl animate-pulse shrink-0">↔️</span>
                   <div>
-                    <p className="text-xs font-extrabold">Swipe Left or Right on Photo</p>
-                    <p className="text-[11px] text-white/85">Browse through this person’s photos &amp; videos.</p>
+                    <p className="text-xs font-extrabold">{txText('Swipe Left or Right on Photo', 'Glissez à gauche ou à droite sur la photo')}</p>
+                    <p className="text-[11px] text-white/85">{txText("Browse through this person's photos & videos.", 'Parcourez les photos et vidéos de cette personne.')}</p>
                   </div>
                 </div>
 
                 <div className="bg-white/15 border border-white/25 rounded-2xl p-3 flex items-center gap-3 backdrop-blur-md">
                   <span className="text-xl animate-bounce shrink-0">👆</span>
                   <div>
-                    <p className="text-xs font-extrabold">Tap Sides to Switch Person</p>
-                    <p className="text-[11px] text-white/85">Tap left or right edge to jump to the previous or next profile.</p>
+                    <p className="text-xs font-extrabold">{txText('Tap Sides to Switch Person', 'Touchez les côtés pour changer de profil')}</p>
+                    <p className="text-[11px] text-white/85">{txText('Tap left or right edge to jump to the previous or next profile.', 'Touchez le bord gauche ou droit pour passer au profil précédent ou suivant.')}</p>
                   </div>
                 </div>
 
                 <div className="bg-rose-500/35 border border-rose-300/40 rounded-2xl p-3 flex items-center gap-3 backdrop-blur-md">
                   <span className="text-xl animate-pulse shrink-0">❤️</span>
                   <div>
-                    <p className="text-xs font-extrabold">Double-Tap Like to Say Hello</p>
+                    <p className="text-xs font-extrabold">{txText('Double-Tap Like to Say Hello', 'Double-tapez le cœur pour dire Bonjour')}</p>
                     <p className="text-[11px] text-white/90">
-                      Double-tapping Heart sends “Hello {currentProfile.displayName}! 👋” automatically!
+                      {txText(
+                        `Double-tapping Heart sends “Hello ${currentProfile.displayName}! 👋” automatically!`,
+                        `Double-taper sur le cœur envoie « Bonjour ${currentProfile.displayName} ! 👋 » automatiquement !`
+                      )}
                     </p>
                   </div>
                 </div>
               </div>
 
               <p className="text-[10px] text-center text-white/75">
-                Tap anywhere to dismiss · Shown only once
+                {txText('Tap anywhere to dismiss · Shown only once', 'Touchez n’importe où pour fermer · Affiché une seule fois')}
               </p>
             </div>
           )}
@@ -772,10 +813,13 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             <Sparkles size={32} />
           </div>
           <h3 className="text-lg font-extrabold text-[#2D151E] mb-1">
-            No Matching Profiles Right Now
+            {txText('No Matching Profiles Right Now', 'Aucun profil correspondant pour le moment')}
           </h3>
           <p className="text-xs text-[#8A767E] max-w-xs mb-4">
-            No profiles found matching your active filter ({filterSummary}). Try broadening your age limit or location.
+            {txText(
+              `No profiles found matching your active filter (${filterSummary}). Try broadening your age limit or location.`,
+              `Aucun profil trouvé pour votre filtre actif (${filterSummary}). Essayez d’élargir la tranche d’âge ou la ville.`
+            )}
           </p>
 
           <div className="flex flex-col sm:flex-row gap-2">
@@ -785,7 +829,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               className="py-2.5 px-5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white text-xs font-bold shadow-md shadow-rose-500/20 transition flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Sliders size={14} />
-              <span>Adjust Discovery Filters</span>
+              <span>{txText('Adjust Discovery Filters', 'Ajuster les filtres')}</span>
             </button>
 
             <button
@@ -797,7 +841,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               }}
               className="py-2.5 px-5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-xs font-semibold text-[#2D151E] transition cursor-pointer"
             >
-              Reset Swipes & Filters
+              {txText('Reset Swipes & Filters', 'Réinitialiser profils et filtres')}
             </button>
           </div>
         </div>
@@ -841,7 +885,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             type="button" 
             onClick={() => setFeedbackToast(null)}
             className="text-neutral-400 hover:text-white p-1 rounded-lg transition shrink-0 cursor-pointer"
-            title="Dismiss"
+            title={txText('Dismiss', 'Fermer')}
           >
             <X size={14} />
           </button>

@@ -86,17 +86,20 @@ export function formatMoney(
   return `${label}${formatted}`;
 }
 
-export function formatTimeAgo(isoDate?: string): string {
-  if (!isoDate) return 'Just now';
+export function formatTimeAgo(isoDate?: string, lang: 'en' | 'fr' = 'en'): string {
+  if (!isoDate) return lang === 'fr' ? "À l'instant" : 'Just now';
   const diffMs = Date.now() - new Date(isoDate).getTime();
-  if (isNaN(diffMs) || diffMs < 60000) return 'Just now';
+  if (isNaN(diffMs) || diffMs < 60000) return lang === 'fr' ? "À l'instant" : 'Just now';
   const mins = Math.floor(diffMs / 60000);
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 60) return lang === 'fr' ? `il y a ${mins}m` : `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
+  if (hrs < 24) return lang === 'fr' ? `il y a ${hrs}h` : `${hrs}h ago`;
   const days = Math.floor(hrs / 24);
-  if (days < 7) return `${days}d ago`;
+  if (days < 7) return lang === 'fr' ? `il y a ${days}j` : `${days}d ago`;
   const weeks = Math.floor(days / 7);
-  if (weeks < 5) return `${weeks}w ago`;
-  return new Date(isoDate).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  if (weeks < 5) return lang === 'fr' ? `il y a ${weeks} sem.` : `${weeks}w ago`;
+  return new Date(isoDate).toLocaleDateString(lang === 'fr' ? 'fr-FR' : [], {
+    month: 'short',
+    day: 'numeric'
+  });
 }

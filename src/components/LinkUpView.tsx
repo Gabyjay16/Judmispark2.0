@@ -5,6 +5,7 @@ import {
   TownLocation 
 } from '../types';
 import { storage } from '../utils/storage';
+import { useTranslation } from '../utils/i18n';
 import { 
   Zap, 
   MapPin, 
@@ -45,6 +46,10 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
   currentUser,
   onOpenChatWithUser
 }) => {
+  const { lang } = useTranslation();
+  const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
+  const hasVip = storage.hasVipAccess(currentUser);
+
   const [activeSubTab, setActiveSubTab] = useState<'all' | 'mine'>('all');
   const [selectedTown, setSelectedTown] = useState<TownLocation | 'All'>('All');
   const [selectedGender, setSelectedGender] = useState<GenderFilter>('all');
@@ -66,14 +71,14 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
     time: '7:30 PM',
     message: '',
     isAnonymous: false,
-    useSpotlight: currentUser.isPremium
+    useSpotlight: hasVip
   });
 
   const allPosts = storage.getLinkUps();
   const myPosts = allPosts.filter(p => p.userId === currentUser.id);
   const myPostsCount = myPosts.length;
   const dailyCreatedCount = storage.getDailyCreatedCount(currentUser.id, 'linkup');
-  const dailyLimit = currentUser.isPremium ? 10 : 5;
+  const dailyLimit = hasVip ? 10 : 5;
 
   // Active filters count
   const activeFiltersCount = 
@@ -91,7 +96,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
   const handleDeletePost = (postId: string) => {
     storage.deleteLinkUp(postId);
     setPostToDelete(null);
-    setPostedToast('Link Up deleted successfully');
+    setPostedToast(txText('Link Up deleted successfully', 'Sortie supprimée avec succès'));
     setTimeout(() => {
       setPostedToast(null);
     }, 2000);
@@ -122,14 +127,19 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
     if (!newPost.message.trim()) return;
 
     if (dailyCreatedCount >= dailyLimit) {
-      setLimitError(`Daily limit reached (${dailyLimit}/day). ${currentUser.isPremium ? 'Try again tomorrow.' : 'Upgrade to VIP for 10/day + 3h Spotlight!'}`);
+      setLimitError(
+        txText(
+          `Daily limit reached (${dailyLimit}/day). ${hasVip ? 'Try again tomorrow.' : 'Upgrade to VIP for 10/day + 3h Spotlight!'}`,
+          `Limite quotidienne atteinte (${dailyLimit}/jour). ${hasVip ? 'Réessayez demain.' : 'Passez au VIP pour 10/jour + projecteur 3h !'}`
+        )
+      );
       return;
     }
     setLimitError(null);
 
     const created = new Date();
     const expires = new Date(created.getTime() + 24 * 3600 * 1000); // 24 hours exact
-    const spotlightUntil = currentUser.isPremium && newPost.useSpotlight
+    const spotlightUntil = hasVip && newPost.useSpotlight
       ? new Date(created.getTime() + 3 * 3600 * 1000).toISOString()
       : undefined;
     const newPostId = `link_${Date.now()}`;
@@ -137,7 +147,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
     const post: LinkUpPost = {
       id: newPostId,
       userId: currentUser.id,
-      userDisplayName: newPost.isAnonymous ? 'Anonymous Spark User' : currentUser.displayName,
+      userDisplayName: newPost.isAnonymous ? txText('Anonymous Member', 'Membre Anonyme') : currentUser.displayName,
       userPhoto: newPost.isAnonymous ? '' : currentUser.profilePicture,
       userAge: currentUser.age,
       userGender: currentUser.gender,
@@ -165,14 +175,18 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
       time: '7:30 PM',
       message: '',
       isAnonymous: false,
-      useSpotlight: currentUser.isPremium
+      useSpotlight: hasVip
     });
 
     if (selectedTown !== 'All' && selectedTown !== post.town) {
       setSelectedTown('All');
     }
 
-    setPostedToast(spotlightUntil ? 'Link Up Posted + 3h Spotlight Active!' : 'Link Up Posted!');
+    setPostedToast(
+      spotlightUntil
+        ? txText('Link Up Posted + 3h Spotlight Active!', 'Sortie publiée + Mise en avant 3h !')
+        : txText('Link Up Posted!', 'Sortie publiée !')
+    );
     setHighlightedPostId(newPostId);
 
     setTimeout(() => {
@@ -188,17 +202,25 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
 
   const calculateHoursRemaining = (expiresAt: string) => {
     const diff = new Date(expiresAt).getTime() - Date.now();
-    if (diff <= 0) return 'Expired';
+    if (diff <= 0) return txText('Expired', 'Expiré');
     const hours = Math.floor(diff / (1000 * 60 * 60));
     const mins = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-    return `${hours}h ${mins}m left`;
+    return txText(`${hours}h ${mins}m left`, `${hours}h ${mins}m restantes`);
   };
 
   const formatGenderDisplay = (gender?: string) => {
-    if (!gender) return 'Spark Member';
-    if (gender === 'female') return '♀ Female';
-    if (gender === 'male') return '♂ Male';
-    return gender.charAt(0).toUpperCase() + gender.slice(1);
+    if (!gender) return txText('Member', 'Membre');
+    if (gender === 'female') return txText('♀ Female', '♀ Femme');
+    if (gender === 'male') return txText('♂ Male', '♂ Homme');
+    return gender === 'non-binary' ? txText('Non-binary', 'Non-binaire') : gender.charAt(0).toUpperCase() + gender.slice(1);
+  };
+
+  const formatAvailability = (avail: string) => {
+    if (avail === 'Tonight') return txText('Tonight', 'Ce soir');
+    if (avail === 'Today') return txText('Today', 'Aujourd’hui');
+    if (avail === 'Right Now') return txText('Right Now', 'Tout de suite');
+    if (avail === 'This Afternoon') return txText('This Afternoon', 'Cet après-midi');
+    return avail;
   };
 
   return (
@@ -223,7 +245,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
               <span>Link Up</span>
             </h2>
             <p className="text-xs text-[#8A767E] mt-0.5">
-              Real-time daily meetups • Auto-expires in 24 hours
+              {txText('Real-time daily meetups • Auto-expires in 24 hours', 'Rencontres du jour en temps réel • Expire après 24 h')}
             </p>
           </div>
 
@@ -241,7 +263,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                 }`}
               >
                 <SlidersHorizontal size={14} />
-                <span>Filters</span>
+                <span>{txText('Filters', 'Filtres')}</span>
                 {activeFiltersCount > 0 && (
                   <span className="w-4 h-4 rounded-full bg-[#FF4A70] text-white text-[10px] font-black flex items-center justify-center">
                     {activeFiltersCount}
@@ -258,7 +280,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
               className="py-2 px-4 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-extrabold text-xs flex items-center gap-1.5 shadow-md shadow-rose-500/20 transition hover:opacity-95 active:scale-95 cursor-pointer"
             >
               <Plus size={15} />
-              <span>Post Link Up</span>
+              <span>{txText('Post Link Up', 'Publier Link Up')}</span>
             </button>
           </div>
         </div>
@@ -275,7 +297,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
             }`}
           >
             <Zap size={14} className={activeSubTab === 'all' ? 'fill-white' : ''} />
-            <span>All Link Ups</span>
+            <span>{txText('All Link Ups', 'Tous les Link Ups')}</span>
           </button>
 
           <button
@@ -288,7 +310,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
             }`}
           >
             <User size={14} />
-            <span>My Link Ups</span>
+            <span>{txText('My Link Ups', 'Mes Link Ups')}</span>
             {myPostsCount > 0 && (
               <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
                 activeSubTab === 'mine'
@@ -305,7 +327,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
         {activeSubTab === 'all' && activeFiltersCount > 0 && (
           <div className="flex items-center justify-between bg-white border border-[#EFE3DB] px-3.5 py-1.5 rounded-full text-xs shadow-2xs">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[#8A767E] text-[10px]">Filtered:</span>
+              <span className="text-[#8A767E] text-[10px]">{txText('Filtered:', 'Filtré :')}</span>
               {selectedTown !== 'All' && (
                 <span className="px-2 py-0.5 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/25 text-[10px] font-bold flex items-center gap-0.5">
                   <MapPin size={10} />
@@ -314,12 +336,12 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
               )}
               {selectedGender !== 'all' && (
                 <span className="px-2 py-0.5 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/25 text-[10px] font-bold">
-                  {selectedGender === 'female' ? '♀ Women' : selectedGender === 'male' ? '♂ Men' : 'Non-binary'}
+                  {selectedGender === 'female' ? txText('♀ Women', '♀ Femmes') : selectedGender === 'male' ? txText('♂ Men', '♂ Hommes') : txText('Non-binary', 'Non-binaire')}
                 </span>
               )}
               {(minAge > 18 || maxAge < 99) && (
                 <span className="px-2 py-0.5 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/25 text-[10px] font-bold">
-                  Age: {minAge} - {maxAge === 99 ? '99+' : maxAge}
+                  {txText('Age:', 'Âge :')} {minAge} - {maxAge === 99 ? '99+' : maxAge}
                 </span>
               )}
             </div>
@@ -329,7 +351,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
               className="text-[10px] text-[#8A767E] hover:text-[#FF4A70] flex items-center gap-1 font-semibold transition cursor-pointer"
             >
               <RotateCcw size={10} />
-              <span>Reset</span>
+              <span>{txText('Reset', 'Réinitialiser')}</span>
             </button>
           </div>
         )}
@@ -346,10 +368,13 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                   <Zap size={24} />
                 </div>
                 <h3 className="text-sm font-bold text-[#2D151E]">
-                  No Link Ups matching your filters
+                  {txText('No Link Ups matching your filters', 'Aucun Link Up ne correspond à vos filtres')}
                 </h3>
                 <p className="text-xs text-[#8A767E] max-w-xs mx-auto">
-                  Try adjusting your town, age, or gender filters, or be the first to post a Link Up!
+                  {txText(
+                    'Try adjusting your town, age, or gender filters, or be the first to post a Link Up!',
+                    'Essayez d’ajuster la ville, l’âge ou le genre, ou soyez le premier à publier un Link Up !'
+                  )}
                 </p>
                 <div className="flex items-center justify-center gap-2 pt-2">
                   {activeFiltersCount > 0 && (
@@ -358,7 +383,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                       onClick={handleResetFilters}
                       className="py-2 px-4 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-xs font-semibold text-[#2D151E] border border-[#E5D7CE] transition cursor-pointer"
                     >
-                      Clear Filters
+                      {txText('Clear Filters', 'Effacer les filtres')}
                     </button>
                   )}
                   <button
@@ -366,7 +391,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                     onClick={() => setIsCreateModalOpen(true)}
                     className="py-2 px-4 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white text-xs font-bold shadow-md shadow-rose-500/20 transition cursor-pointer"
                   >
-                    Create a Link Up
+                    {txText('Create a Link Up', 'Créer un Link Up')}
                   </button>
                 </div>
               </div>
@@ -407,13 +432,13 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                             </h4>
                             {isMyPost && (
                               <span className="text-[9px] font-bold text-[#FF4A70] bg-[#FF4A70]/10 border border-[#FF4A70]/25 px-1.5 py-0.2 rounded-full">
-                                You
+                                {txText('You', 'Vous')}
                               </span>
                             )}
                             {isHighlighted && (
                               <span className="text-[9px] font-black text-white bg-gradient-to-r from-[#F73B66] to-[#FF874F] px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 animate-pulse">
                                 <Sparkles size={10} />
-                                <span>Just Posted!</span>
+                                <span>{txText('Just Posted!', 'Nouveau !')}</span>
                               </span>
                             )}
                           </div>
@@ -425,7 +450,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                             </span>
 
                             <span className="text-[10px] font-semibold text-[#8A767E] bg-[#FAF4F0] px-2 py-0.5 rounded-full border border-[#E5D7CE]">
-                              {post.userAge ? `${post.userAge} yrs` : '24 yrs'}
+                              {post.userAge ? `${post.userAge} ${txText('yrs', 'ans')}` : txText('24 yrs', '24 ans')}
                             </span>
 
                             <span className="text-[10px] font-bold text-[#FF4A70] bg-[#FF4A70]/10 px-2 py-0.5 rounded-full border border-[#FF4A70]/20 flex items-center gap-0.5">
@@ -435,7 +460,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                             {post.spotlightUntil && new Date(post.spotlightUntil).getTime() > Date.now() && (
                               <span className="text-[10px] font-black text-amber-700 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full flex items-center gap-0.5">
                                 <Sparkles size={9} />
-                                <span>Spotlight</span>
+                                <span>{txText('Spotlight', 'En vedette')}</span>
                               </span>
                             )}
                           </div>
@@ -456,7 +481,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                       </p>
                       {post.venue && (
                         <p className="text-[11px] font-semibold text-[#8A767E]">
-                          Venue: <span className="text-[#2D151E]">{post.venue}</span>
+                          {txText('Venue:', 'Lieu :')} <span className="text-[#2D151E]">{post.venue}</span>
                         </p>
                       )}
                     </div>
@@ -465,7 +490,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                     <div className="flex items-center justify-between pt-0.5 text-xs text-[#8A767E]">
                       <div className="flex items-center gap-1.5">
                         <span className="text-[11px] font-medium text-[#8A767E]">
-                          Available: <strong className="text-[#2D151E] font-semibold">{post.availability}</strong> ({post.time})
+                          {txText('Available:', 'Disponible :')} <strong className="text-[#2D151E] font-semibold">{formatAvailability(post.availability)}</strong> ({post.time})
                         </span>
                       </div>
 
@@ -474,19 +499,27 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                           type="button"
                           onClick={() => setPostToDelete(post)}
                           className="py-1.5 px-3 rounded-full bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 font-bold text-xs flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
-                          title="Delete My Link Up"
+                          title={txText('Delete My Link Up', 'Supprimer mon Link Up')}
                         >
                           <Trash2 size={13} />
-                          <span>Delete</span>
+                          <span>{txText('Delete', 'Supprimer')}</span>
                         </button>
                       ) : (
                         <button
                           type="button"
-                          onClick={() => onOpenChatWithUser(post.userId, `Hey! I'm in for your Link Up in ${post.town}${post.venue ? ` at ${post.venue}` : ''}: "${post.message}"`)}
+                          onClick={() =>
+                            onOpenChatWithUser(
+                              post.userId,
+                              txText(
+                                `Hey! I'm in for your Link Up in ${post.town}${post.venue ? ` at ${post.venue}` : ''}: "${post.message}"`,
+                                `Salut ! Je suis partant(e) pour ton Link Up à ${post.town}${post.venue ? ` (${post.venue})` : ''} : « ${post.message} »`
+                              )
+                            )
+                          }
                           className="py-1.5 px-4 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-extrabold text-xs flex items-center gap-1.5 transition active:scale-95 shadow-md shadow-rose-500/20 cursor-pointer"
                         >
                           <MessageSquare size={13} />
-                          <span>I'm In</span>
+                          <span>{txText("I'm In", 'Je participe')}</span>
                         </button>
                       )}
                     </div>
@@ -507,10 +540,13 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                 <User size={24} />
               </div>
               <h3 className="text-sm font-bold text-[#2D151E]">
-                You Haven't Posted Any Link Ups
+                {txText("You Haven't Posted Any Link Ups", 'Vous n’avez publié aucun Link Up')}
               </h3>
               <p className="text-xs text-[#8A767E] max-w-xs mx-auto">
-                Need someone to grab coffee, hang out tonight, or share drinks in Cameroon? Post a Link Up now!
+                {txText(
+                  'Need someone to grab coffee, hang out tonight, or share drinks nearby? Post a Link Up now!',
+                  'Envie d’un café, d’une sortie ce soir ou d’un verre à proximité ? Publiez un Link Up maintenant !'
+                )}
               </p>
               <div className="pt-2">
                 <button
@@ -518,7 +554,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                   onClick={() => setIsCreateModalOpen(true)}
                   className="py-2.5 px-4 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white text-xs font-bold shadow-md shadow-rose-500/20 transition cursor-pointer"
                 >
-                  Post Your First Link Up
+                  {txText('Post Your First Link Up', 'Publier votre premier Link Up')}
                 </button>
               </div>
             </div>
@@ -526,15 +562,15 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
             <>
               <div className="flex items-center justify-between px-1">
                 <span className="text-xs font-bold text-[#8A767E]">
-                  Your Posts ({myPosts.length})
+                  {txText(`Your Posts (${myPosts.length})`, `Vos publications (${myPosts.length})`)}
                 </span>
                 <span className="text-[11px] text-[#FF4A70] font-semibold">
-                  Auto-expires after 24h
+                  {txText('Auto-expires after 24h', 'Expire automatiquement après 24 h')}
                 </span>
               </div>
 
               {myPosts.map(post => {
-                const isExpired = post.status === 'expired' || calculateHoursRemaining(post.expiresAt) === 'Expired';
+                const isExpired = post.status === 'expired' || new Date(post.expiresAt).getTime() <= Date.now();
 
                 return (
                   <div
@@ -559,16 +595,16 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                         <div>
                           <div className="flex items-center gap-1.5">
                             <h4 className="text-xs font-bold text-[#2D151E]">
-                              {post.isAnonymous ? 'Anonymous Post' : currentUser.displayName}
+                              {post.isAnonymous ? txText('Anonymous Post', 'Publication anonyme') : currentUser.displayName}
                             </h4>
                             <span className="text-[9px] font-bold text-[#FF4A70] bg-[#FF4A70]/10 px-1.5 py-0.2 rounded border border-[#FF4A70]/20">
-                              You
+                              {txText('You', 'Vous')}
                             </span>
                           </div>
                           <div className="flex items-center gap-1.5 text-[10px] text-[#8A767E] mt-0.5">
                             <span className="text-[#FF4A70] font-semibold">📍 {post.town}</span>
                             <span>•</span>
-                            <span>{post.availability} ({post.time})</span>
+                            <span>{formatAvailability(post.availability)} ({post.time})</span>
                           </div>
                         </div>
                       </div>
@@ -579,7 +615,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                           ? 'bg-[#FAF4F0] text-[#8A767E] border-[#E5D7CE]' 
                           : 'bg-emerald-50 text-emerald-600 border-emerald-200'
                       }`}>
-                        {isExpired ? 'Expired' : calculateHoursRemaining(post.expiresAt)}
+                        {isExpired ? txText('Expired', 'Expiré') : calculateHoursRemaining(post.expiresAt)}
                       </span>
                     </div>
 
@@ -593,7 +629,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                     {/* Actions */}
                     <div className="flex items-center justify-between pt-1 border-t border-[#EFE3DB]">
                       <span className="text-[11px] text-[#8A767E]">
-                        Posted {new Date(post.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                        {txText('Posted', 'Publié')} {new Date(post.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                       </span>
 
                       <button
@@ -602,7 +638,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                         className="py-1.5 px-3 rounded-full bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 font-bold text-xs flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
                       >
                         <Trash2 size={13} />
-                        <span>Delete Link Up</span>
+                        <span>{txText('Delete Link Up', 'Supprimer')}</span>
                       </button>
                     </div>
                   </div>
@@ -622,8 +658,8 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                 <Trash2 size={20} />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-[#2D151E]">Delete Link Up?</h3>
-                <p className="text-[11px] text-[#8A767E]">This post will be permanently removed.</p>
+                <h3 className="text-sm font-bold text-[#2D151E]">{txText('Delete Link Up?', 'Supprimer ce Link Up ?')}</h3>
+                <p className="text-[11px] text-[#8A767E]">{txText('This post will be permanently removed.', 'Cette publication sera définitivement supprimée.')}</p>
               </div>
             </div>
 
@@ -637,7 +673,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                 onClick={() => setPostToDelete(null)}
                 className="flex-1 py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] text-xs font-bold transition cursor-pointer"
               >
-                Cancel
+                {txText('Cancel', 'Annuler')}
               </button>
               <button
                 type="button"
@@ -645,7 +681,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                 className="flex-1 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-md shadow-rose-600/25 cursor-pointer"
               >
                 <Trash2 size={13} />
-                <span>Delete</span>
+                <span>{txText('Delete', 'Supprimer')}</span>
               </button>
             </div>
           </div>
@@ -663,8 +699,8 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                   <SlidersHorizontal size={15} />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-[#2D151E]">Filter Link Ups</h3>
-                  <p className="text-[10px] text-[#8A767E]">Find companions by location, gender & age</p>
+                  <h3 className="text-sm font-bold text-[#2D151E]">{txText('Filter Link Ups', 'Filtrer les Link Ups')}</h3>
+                  <p className="text-[10px] text-[#8A767E]">{txText('Find companions by location, gender & age', 'Trouvez des compagnons par ville, genre et âge')}</p>
                 </div>
               </div>
               <button
@@ -680,7 +716,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
             <div className="space-y-2">
               <label className="text-xs font-bold text-[#2D151E] flex items-center gap-1">
                 <MapPin size={13} className="text-[#FF4A70]" />
-                <span>Town / City</span>
+                <span>{txText('Town / City', 'Ville')}</span>
               </label>
               <div className="grid grid-cols-3 gap-1.5 max-h-32 overflow-y-auto no-scrollbar p-0.5">
                 <button
@@ -692,7 +728,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                       : 'bg-[#FAF4F0] text-[#8A767E] hover:text-[#2D151E] border border-[#E5D7CE]'
                   }`}
                 >
-                  All Towns
+                  {txText('All Towns', 'Toutes')}
                 </button>
                 {CAMEROON_TOWNS.map(t => (
                   <button
@@ -715,14 +751,14 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
             <div className="space-y-2">
               <label className="text-xs font-bold text-[#2D151E] flex items-center gap-1">
                 <User size={13} className="text-[#FF4A70]" />
-                <span>Poster Gender</span>
+                <span>{txText('Poster Gender', 'Genre')}</span>
               </label>
               <div className="grid grid-cols-4 gap-1.5">
                 {[
-                  { value: 'all', label: 'All' },
-                  { value: 'female', label: '♀ Women' },
-                  { value: 'male', label: '♂ Men' },
-                  { value: 'non-binary', label: 'Non-binary' }
+                  { value: 'all', label: txText('All', 'Tous') },
+                  { value: 'female', label: txText('♀ Women', '♀ Femmes') },
+                  { value: 'male', label: txText('♂ Men', '♂ Hommes') },
+                  { value: 'non-binary', label: txText('Non-binary', 'Non-binaire') }
                 ].map(g => (
                   <button
                     key={g.value}
@@ -744,7 +780,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-bold text-[#2D151E]">
-                  Age Range: <span className="text-[#FF4A70] font-extrabold">{minAge} - {maxAge === 99 ? '99+' : maxAge} yrs</span>
+                  {txText('Age Range:', 'Tranche d’âge :')} <span className="text-[#FF4A70] font-extrabold">{minAge} - {maxAge === 99 ? '99+' : maxAge} {txText('yrs', 'ans')}</span>
                 </label>
                 {(minAge > 18 || maxAge < 99) && (
                   <button
@@ -752,7 +788,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                     onClick={() => { setMinAge(18); setMaxAge(99); }}
                     className="text-[10px] text-[#8A767E] hover:text-[#FF4A70] cursor-pointer"
                   >
-                    Reset Age
+                    {txText('Reset Age', 'Réinitialiser l’âge')}
                   </button>
                 )}
               </div>
@@ -760,7 +796,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
               {/* Age Presets */}
               <div className="grid grid-cols-4 gap-1.5 pb-1">
                 {[
-                  { label: 'All', min: 18, max: 99 },
+                  { label: txText('All', 'Tous'), min: 18, max: 99 },
                   { label: '18 - 25', min: 18, max: 25 },
                   { label: '26 - 35', min: 26, max: 35 },
                   { label: '36+', min: 36, max: 99 }
@@ -789,7 +825,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
               {/* Min & Max Range Inputs */}
               <div className="grid grid-cols-2 gap-2 pt-1">
                 <div>
-                  <span className="text-[10px] text-[#8A767E] block mb-1">Min Age ({minAge})</span>
+                  <span className="text-[10px] text-[#8A767E] block mb-1">{txText('Min Age', 'Âge min')} ({minAge})</span>
                   <input
                     type="range"
                     min={18}
@@ -800,7 +836,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                   />
                 </div>
                 <div>
-                  <span className="text-[10px] text-[#8A767E] block mb-1">Max Age ({maxAge === 99 ? '99+' : maxAge})</span>
+                  <span className="text-[10px] text-[#8A767E] block mb-1">{txText('Max Age', 'Âge max')} ({maxAge === 99 ? '99+' : maxAge})</span>
                   <input
                     type="range"
                     min={minAge}
@@ -820,14 +856,14 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                 onClick={handleResetFilters}
                 className="flex-1 py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] font-bold text-xs transition cursor-pointer"
               >
-                Reset All
+                {txText('Reset All', 'Tout réinitialiser')}
               </button>
               <button
                 type="button"
                 onClick={() => setIsFilterModalOpen(false)}
                 className="flex-1 py-2.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-bold text-xs shadow-md shadow-rose-500/20 transition hover:scale-[1.02] cursor-pointer"
               >
-                Apply ({filteredPosts.length} matches)
+                {txText(`Apply (${filteredPosts.length} matches)`, `Appliquer (${filteredPosts.length})`)}
               </button>
             </div>
           </div>
@@ -841,20 +877,20 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <h3 className="text-sm font-bold text-[#2D151E] flex items-center gap-1.5">
                 <Zap size={16} className="text-[#FF4A70]" />
-                <span>Post a Daily Link Up</span>
+                <span>{txText('Post a Daily Link Up', 'Publier un Link Up du jour')}</span>
               </h3>
               <button
                 type="button"
                 onClick={() => setIsCreateModalOpen(false)}
                 className="text-[#8A767E] hover:text-[#2D151E] text-xs cursor-pointer font-bold"
               >
-                Close
+                {txText('Close', 'Fermer')}
               </button>
             </div>
 
             <form onSubmit={handleCreateLinkUp} className="space-y-3">
               <div className="flex items-center justify-between text-[11px] bg-[#FAF4F0] px-3 py-1.5 rounded-xl border border-[#EFE3DB]">
-                <span className="text-[#8A767E]">Daily posts used today:</span>
+                <span className="text-[#8A767E]">{txText('Daily posts used today:', 'Publications utilisées aujourd’hui :')}</span>
                 <span className="font-bold text-[#2D151E] tabular-nums">{dailyCreatedCount} / {dailyLimit}</span>
               </div>
 
@@ -866,7 +902,7 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  Town / City (Always displayed)
+                  {txText('Town / City (Always displayed)', 'Ville (toujours affichée)')}
                 </label>
                 <select
                   value={newPost.town}
@@ -882,25 +918,25 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                    Area / Neighborhood
+                    {txText('Area / Neighborhood', 'Quartier')}
                   </label>
                   <input
                     type="text"
                     value={newPost.area}
                     onChange={(e) => setNewPost({ ...newPost, area: e.target.value })}
-                    placeholder="e.g. Bonapriso"
+                    placeholder={txText('e.g. Bonapriso', 'ex. Bonapriso')}
                     className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                    Venue (Optional)
+                    {txText('Venue (Optional)', 'Lieu (optionnel)')}
                   </label>
                   <input
                     type="text"
                     value={newPost.venue}
                     onChange={(e) => setNewPost({ ...newPost, venue: e.target.value })}
-                    placeholder="e.g. Cafe Royale"
+                    placeholder={txText('e.g. Cafe Royale', 'ex. Café Royale')}
                     className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
                   />
                 </div>
@@ -909,29 +945,29 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                    Availability
+                    {txText('Availability', 'Disponibilité')}
                   </label>
                   <select
                     value={newPost.availability}
                     onChange={(e) => setNewPost({ ...newPost, availability: e.target.value as any })}
                     className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
                   >
-                    <option value="Tonight">Tonight</option>
-                    <option value="Today">Today</option>
-                    <option value="Right Now">Right Now</option>
-                    <option value="This Afternoon">This Afternoon</option>
+                    <option value="Tonight">{txText('Tonight', 'Ce soir')}</option>
+                    <option value="Today">{txText('Today', 'Aujourd’hui')}</option>
+                    <option value="Right Now">{txText('Right Now', 'Tout de suite')}</option>
+                    <option value="This Afternoon">{txText('This Afternoon', 'Cet après-midi')}</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                    Time
+                    {txText('Time', 'Heure')}
                   </label>
                   <input
                     type="text"
                     value={newPost.time}
                     onChange={(e) => setNewPost({ ...newPost, time: e.target.value })}
-                    placeholder="e.g. 7:00 PM"
+                    placeholder={txText('e.g. 7:00 PM', 'ex. 19h00')}
                     className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
                   />
                 </div>
@@ -939,14 +975,14 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  Message
+                  {txText('Message', 'Message')}
                 </label>
                 <textarea
                   rows={3}
                   required
                   value={newPost.message}
                   onChange={(e) => setNewPost({ ...newPost, message: e.target.value })}
-                  placeholder="I'm free tonight. Anyone wants to hang out for food or drinks?"
+                  placeholder={txText("I'm free tonight. Anyone wants to hang out for food or drinks?", 'Je suis libre ce soir. Quelqu’un pour sortir manger ou boire un verre ?')}
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] placeholder-[#8A767E] focus:outline-none focus:border-[#FF4A70] resize-none"
                 />
               </div>
@@ -956,12 +992,15 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                 <div>
                   <div className="text-xs font-semibold text-[#2D151E] flex items-center gap-1.5">
                     {newPost.isAnonymous ? <EyeOff size={13} className="text-[#FF4A70]" /> : <User size={13} className="text-[#8A767E]" />}
-                    <span>{newPost.isAnonymous ? 'Post as Anonymous' : 'Post with My Profile'}</span>
+                    <span>{newPost.isAnonymous ? txText('Post as Anonymous', 'Publier anonymement') : txText('Post with My Profile', 'Publier avec mon profil')}</span>
                   </div>
                   <p className="text-[10px] text-[#8A767E] mt-0.5">
                     {newPost.isAnonymous 
-                      ? `Your name & photo are hidden. Your age (${currentUser.age}) & gender (${formatGenderDisplay(currentUser.gender)}) will be shown.`
-                      : 'Your name and photo will appear.'}
+                      ? txText(
+                          `Your name & photo are hidden. Your age (${currentUser.age}) & gender (${formatGenderDisplay(currentUser.gender)}) will be shown.`,
+                          `Votre nom et photo sont masqués. Votre âge (${currentUser.age}) et genre (${formatGenderDisplay(currentUser.gender)}) seront affichés.`
+                        )
+                      : txText('Your name and photo will appear.', 'Votre nom et votre photo apparaîtront.')}
                   </p>
                 </div>
                 <button
@@ -982,36 +1021,38 @@ export const LinkUpView: React.FC<LinkUpViewProps> = ({
                 <div>
                   <div className="text-xs font-bold text-[#2D151E] flex items-center gap-1.5">
                     <Sparkles size={13} className="text-amber-500" />
-                    <span>3-Hour Spotlight Boost</span>
+                    <span>{txText('3-Hour Spotlight Boost', 'Boost Spotlight 3 heures')}</span>
                   </div>
                   <p className="text-[10px] text-[#8A767E] mt-0.5">
-                    {currentUser.isPremium ? 'Pin at top of local Link Up feed for 3 hours.' : 'VIP perk: pins your post to the top for 3h.'}
+                    {hasVip
+                      ? txText('Pin at top of local Link Up feed for 3 hours.', 'Épingle en haut du fil Link Up local pendant 3 heures.')
+                      : txText('VIP perk: pins your post to the top for 3h.', 'Avantage VIP : épingle votre annonce en haut pendant 3 h.')}
                   </p>
                 </div>
                 <button
                   type="button"
-                  disabled={!currentUser.isPremium}
+                  disabled={!hasVip}
                   onClick={() => setNewPost({ ...newPost, useSpotlight: !newPost.useSpotlight })}
                   className={`w-10 h-6 rounded-full transition-colors relative ${
-                    !currentUser.isPremium ? 'bg-[#E5D7CE] opacity-60 cursor-not-allowed' : newPost.useSpotlight ? 'bg-amber-500 cursor-pointer' : 'bg-[#E5D7CE] cursor-pointer'
+                    !hasVip ? 'bg-[#E5D7CE] opacity-60 cursor-not-allowed' : newPost.useSpotlight ? 'bg-amber-500 cursor-pointer' : 'bg-[#E5D7CE] cursor-pointer'
                   }`}
                 >
                   <span className={`w-4 h-4 rounded-full bg-white absolute top-1 transition-transform ${
-                    currentUser.isPremium && newPost.useSpotlight ? 'right-1' : 'left-1'
+                    hasVip && newPost.useSpotlight ? 'right-1' : 'left-1'
                   }`} />
                 </button>
               </div>
 
               <div className="flex items-center gap-2 text-[10px] text-[#8A767E] pt-1">
                 <Clock size={12} />
-                <span>Post automatically expires after 24 hours.</span>
+                <span>{txText('Post automatically expires after 24 hours.', 'La publication expire automatiquement après 24 heures.')}</span>
               </div>
 
               <button
                 type="submit"
                 className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-extrabold text-xs shadow-md shadow-rose-500/25 transition hover:scale-[1.01] cursor-pointer"
               >
-                Publish Link Up
+                {txText('Publish Link Up', 'Publier le Link Up')}
               </button>
             </form>
           </div>

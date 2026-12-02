@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Mic, Square, RotateCcw, Check, Volume2, ShieldAlert } from 'lucide-react';
 import { AudioRecordingService, RecordedAudioData, formatAudioDuration } from '../utils/audio';
 import { AudioPlayer } from './AudioPlayer';
+import { useTranslation } from '../utils/i18n';
 
 interface AudioRecorderProps {
   userName?: string;
@@ -20,6 +21,8 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
   title,
   description
 }) => {
+  const { lang } = useTranslation();
+  const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
   const [recordingState, setRecordingState] = useState<'idle' | 'recording' | 'preview'>('idle');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [recordedData, setRecordedData] = useState<RecordedAudioData | null>(null);
@@ -51,7 +54,7 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
         }, 200);
       }
     } catch {
-      setErrorMsg('Could not start microphone. Voice note simulated mode will be used.');
+      setErrorMsg(txText('Could not start microphone. Voice note simulated mode will be used.', 'Impossible de démarrer le micro. Le mode vocal simulé sera utilisé.'));
       setRecordingState('recording');
     }
   };
@@ -65,7 +68,12 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
     if (!recorderRef.current) return;
 
     const data = await recorderRef.current.stopRecording(
-      isRegistration ? `Hello, my name is ${userName}. I am happy to be on Judmi.` : undefined
+      isRegistration
+        ? txText(
+            `Hello, my name is ${userName}. I am happy to be on Judmi.`,
+            `Bonjour, je m'appelle ${userName}. Je suis ravi(e) d'être sur Judmi.`
+          )
+        : undefined
     );
     setRecordedData(data);
     setRecordingState('preview');
@@ -90,13 +98,13 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
           <Mic size={24} />
         </div>
         <h3 className="text-lg font-bold text-[#2D151E]">
-          {title || (isRegistration ? 'Mandatory Voice Registration' : 'Record Voice Note')}
+          {title || (isRegistration ? txText('Mandatory Voice Registration', 'Enregistrement Vocal Obligatoire') : txText('Record Voice Note', 'Enregistrer une Note Vocale'))}
         </h3>
         <p className="text-xs text-[#8A767E] mt-1">
           {description || (
             isRegistration 
-              ? 'Voice verification makes Judmi authentic and safe.' 
-              : 'Speak clearly into your microphone.'
+              ? txText('Voice verification makes Judmi authentic and safe.', 'La vérification vocale rend Judmi authentique et sûr.')
+              : txText('Speak clearly into your microphone.', 'Parlez clairement dans votre microphone.')
           )}
         </p>
       </div>
@@ -105,15 +113,23 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
         <div className="mb-5 bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-4">
           <div className="flex items-center gap-1.5 text-xs font-bold text-[#FF4A70] mb-1.5">
             <Volume2 size={13} />
-            <span>Suggested Verification Script:</span>
+            <span>{txText('Suggested Verification Script:', 'Texte de Vérification Suggéré :')}</span>
           </div>
           <p className="text-sm font-medium text-[#2D151E] italic bg-white p-3 rounded-xl border border-[#EFE3DB]">
-            "Hello, my name is <span className="text-[#FF4A70] font-bold underline not-italic">{userName}</span>. I am happy to be on Judmi."
+            {lang === 'fr' ? (
+              <>« Bonjour, je m'appelle <span className="text-[#FF4A70] font-bold underline not-italic">{userName}</span>. Je suis ravi(e) d'être sur Judmi. »</>
+            ) : (
+              <>"Hello, my name is <span className="text-[#FF4A70] font-bold underline not-italic">{userName}</span>. I am happy to be on Judmi."</>
+            )}
           </p>
           <div className="flex items-start gap-2 mt-3 text-[11px] text-amber-900 bg-amber-50 p-2.5 rounded-xl border border-amber-200">
             <ShieldAlert size={14} className="shrink-0 mt-0.5 text-amber-600" />
             <span>
-              <strong>Permanent Record:</strong> Once confirmed, this recording cannot be deleted, edited, or replaced. It will be attached permanently to your account.
+              <strong>{txText('Permanent Record:', 'Enregistrement Permanent :')}</strong>{' '}
+              {txText(
+                'Once confirmed, this recording cannot be deleted, edited, or replaced. It will be attached permanently to your account.',
+                'Une fois confirmé, cet enregistrement ne pourra plus être supprimé, modifié ou remplacé. Il restera attaché de façon permanente à votre compte.'
+              )}
             </span>
           </div>
         </div>
@@ -137,7 +153,7 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
             <Mic size={32} className="group-hover:scale-110 transition-transform" />
           </button>
           <span className="text-xs font-semibold text-[#8A767E] mt-4">
-            Tap to start recording
+            {txText('Tap to start recording', 'Appuyez pour commencer l’enregistrement')}
           </span>
         </div>
       )}
@@ -159,9 +175,11 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
           
           <div className="flex items-center gap-2 mt-4 text-sm font-bold text-[#FF4A70]">
             <span className="w-2.5 h-2.5 rounded-full bg-[#FF4A70] animate-pulse" />
-            <span>Recording: {formatAudioDuration(elapsedSeconds)}</span>
+            <span>{txText('Recording:', 'Enregistrement :')} {formatAudioDuration(elapsedSeconds)}</span>
           </div>
-          <span className="text-xs text-[#8A767E] mt-1">Tap red square when finished</span>
+          <span className="text-xs text-[#8A767E] mt-1">
+            {txText('Tap red square when finished', 'Appuyez sur le carré rouge une fois terminé')}
+          </span>
         </div>
       )}
 
@@ -169,7 +187,7 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
       {recordingState === 'preview' && recordedData && (
         <div className="space-y-4">
           <div className="text-xs font-bold text-[#8A767E]">
-            Preview your recording:
+            {txText('Preview your recording:', 'Écouter votre enregistrement :')}
           </div>
           <AudioPlayer
             audioUrl={recordedData.blobUrl}
@@ -186,7 +204,7 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
               className="flex-1 py-3 px-4 rounded-full border border-[#E5D7CE] bg-[#FAF4F0] text-[#2D151E] hover:bg-[#F2E7DF] text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs"
             >
               <RotateCcw size={14} />
-              Re-record
+              {txText('Re-record', 'Réenregistrer')}
             </button>
             <button
               id="confirm-record-btn"
@@ -195,7 +213,7 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
               className="flex-1 py-3 px-4 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] hover:opacity-95 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-md shadow-rose-500/20 transition cursor-pointer"
             >
               <Check size={14} />
-              Confirm & Save
+              {txText('Confirm & Save', 'Confirmer et Enregistrer')}
             </button>
           </div>
         </div>
@@ -208,7 +226,7 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
             onClick={onCancel}
             className="text-xs font-semibold text-[#8A767E] hover:text-[#2D151E] transition cursor-pointer"
           >
-            Cancel
+            {txText('Cancel', 'Annuler')}
           </button>
         </div>
       )}

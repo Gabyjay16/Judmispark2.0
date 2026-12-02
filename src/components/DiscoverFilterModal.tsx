@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { TownLocation, RelationshipIntention } from '../types';
 import { 
-  DiscoverFilterOptions, 
-  MatchingSortMode 
+  DiscoverFilterOptions
 } from '../utils/matchingAlgorithm';
+import { useTranslation } from '../utils/i18n';
 import { 
   X, 
   Sparkles, 
@@ -54,7 +54,7 @@ const AGE_PRESETS = [
   { label: '20 - 30', min: 20, max: 30 },
   { label: '25 - 35', min: 25, max: 35 },
   { label: '30 - 45', min: 30, max: 45 },
-  { label: 'All (18 - 60+)', min: 18, max: 60 }
+  { label: '18 - 60+', min: 18, max: 60 }
 ];
 
 export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
@@ -62,12 +62,37 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
   onClose,
   currentFilters,
   onApplyFilters,
-  currentUserTown,
-  totalMatchingCount
+  currentUserTown
 }) => {
+  const { lang } = useTranslation();
+  const isFr = lang === 'fr';
+  const txText = (en: string, fr: string) => (isFr ? fr : en);
+
   const [filters, setFilters] = useState<DiscoverFilterOptions>({ ...currentFilters });
 
   if (!isOpen) return null;
+
+  const translateIntention = (intent: RelationshipIntention | 'All') => {
+    if (!isFr) return intent === 'All' ? '✨ All Intentions' : intent;
+    switch (intent) {
+      case 'All':
+        return '✨ Toutes les intentions';
+      case 'Relationship':
+        return 'Relation sérieuse';
+      case 'Marriage':
+        return 'Mariage';
+      case 'Friendship':
+        return 'Amitié';
+      case 'Casual social connection':
+        return 'Rencontres sociales';
+      case 'Networking':
+        return 'Réseautage';
+      case 'Just meeting people':
+        return 'Faire des connaissances';
+      default:
+        return intent;
+    }
+  };
 
   const handleReset = () => {
     setFilters({
@@ -104,10 +129,10 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-black text-[#2D151E]">
-                Discovery Algorithm & Filters
+                {txText('Discovery Algorithm & Filters', 'Algorithme & Filtres Découverte')}
               </h3>
               <p className="text-[11px] text-[#8A767E]">
-                Tailor how profiles match and appear in your feed
+                {txText('Tailor how profiles match and appear in your feed', 'Personnalisez l’affichage des profils')}
               </p>
             </div>
           </div>
@@ -128,15 +153,14 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-[#2D151E] flex items-center gap-1.5">
                 <Sparkles size={13} className="text-[#FF4A70]" />
-                <span>Display Algorithm</span>
+                <span>{txText('Display Algorithm', 'Algorithme d’affichage')}</span>
               </label>
               <span className="text-[10px] text-[#FF4A70] font-semibold bg-[#FAF4F0] px-2 py-0.5 rounded-full border border-[#FF4A70]/20">
-                Default: Best Match
+                {txText('Default: Best Match', 'Par défaut : Meilleur match')}
               </span>
             </div>
 
             <div className="grid grid-cols-1 gap-2">
-              {/* Option 1: Best Match (Default) */}
               <button
                 type="button"
                 onClick={() => setFilters(prev => ({ ...prev, sortMode: 'best_match' }))}
@@ -156,19 +180,21 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[#2D151E]">
-                      Best Match Compatibility (Recommended)
+                      {txText('Best Match Compatibility (Recommended)', 'Meilleure compatibilité (Recommandé)')}
                     </span>
                     {filters.sortMode === 'best_match' && (
                       <Check size={14} className="text-[#FF4A70] shrink-0 ml-1" />
                     )}
                   </div>
                   <p className="text-[11px] text-[#8A767E] leading-snug mt-0.5">
-                    Displays matching profiles first: shared hobbies & interests, same relationship intentions, and users in your town ({currentUserTown}).
+                    {txText(
+                      `Displays matching profiles first: shared hobbies & interests, same relationship intentions, and users in your town (${currentUserTown}).`,
+                      `Affiche d’abord les profils compatibles : centres d’intérêt communs, mêmes intentions et ville (${currentUserTown}).`
+                    )}
                   </p>
                 </div>
               </button>
 
-              {/* Option 2: Same Town First */}
               <button
                 type="button"
                 onClick={() => setFilters(prev => ({ ...prev, sortMode: 'same_town' }))}
@@ -188,19 +214,21 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[#2D151E]">
-                      Nearest Town First
+                      {txText('Nearest Town First', 'Ville la plus proche d’abord')}
                     </span>
                     {filters.sortMode === 'same_town' && (
                       <Check size={14} className="text-[#FF4A70] shrink-0 ml-1" />
                     )}
                   </div>
                   <p className="text-[11px] text-[#8A767E] leading-snug mt-0.5">
-                    Shows people in your city first before expanding to other regions in Cameroon.
+                    {txText(
+                      'Shows people in your city first before expanding to other regions.',
+                      'Affiche d’abord les personnes de votre ville avant les autres régions.'
+                    )}
                   </p>
                 </div>
               </button>
 
-              {/* Option 3: Most Recent */}
               <button
                 type="button"
                 onClick={() => setFilters(prev => ({ ...prev, sortMode: 'most_recent' }))}
@@ -220,14 +248,17 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[#2D151E]">
-                      Most Recent Members
+                      {txText('Most Recent Members', 'Membres les plus récents')}
                     </span>
                     {filters.sortMode === 'most_recent' && (
                       <Check size={14} className="text-[#FF4A70] shrink-0 ml-1" />
                     )}
                   </div>
                   <p className="text-[11px] text-[#8A767E] leading-snug mt-0.5">
-                    Explore newest registered members chronologically.
+                    {txText(
+                      'Explore newest registered members chronologically.',
+                      'Découvrez les derniers membres inscrits par ordre chronologique.'
+                    )}
                   </p>
                 </div>
               </button>
@@ -239,10 +270,10 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-[#2D151E] flex items-center gap-1.5">
                 <MapPin size={13} className="text-[#FF4A70]" />
-                <span>Town / Location</span>
+                <span>{txText('Town / Location', 'Ville / Localisation')}</span>
               </label>
               <span className="text-[11px] text-[#8A767E]">
-                {filters.town === 'All' ? 'All Cameroon' : filters.town}
+                {filters.town === 'All' ? txText('All Towns', 'Toutes les villes') : filters.town}
               </span>
             </div>
 
@@ -258,7 +289,7 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
                       : 'bg-[#FAF4F0] text-[#5C454F] border-[#E5D7CE] hover:bg-[#F2E7DF]'
                   }`}
                 >
-                  {town === 'All' ? '🇨🇲 All' : town}
+                  {town === 'All' ? txText('🇨🇲 All', '🇨🇲 Toutes') : town}
                 </button>
               ))}
             </div>
@@ -269,10 +300,12 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-[#2D151E] flex items-center gap-1.5">
                 <Compass size={13} className="text-[#FF4A70]" />
-                <span>Distance Radius (Free)</span>
+                <span>{txText('Distance Radius (Free)', 'Rayon de distance (Gratuit)')}</span>
               </label>
               <span className="text-xs font-extrabold text-[#FF4A70] bg-white px-2.5 py-0.5 rounded-full border border-[#E5D7CE]">
-                {filters.maxDistanceKm === 0 ? 'Any distance' : `Within ${filters.maxDistanceKm} km`}
+                {filters.maxDistanceKm === 0
+                  ? txText('Any distance', 'Toute distance')
+                  : txText(`Within ${filters.maxDistanceKm} km`, `Moins de ${filters.maxDistanceKm} km`)}
               </span>
             </div>
             <input
@@ -287,14 +320,14 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
             <div>
               <label className="text-xs font-bold text-[#2D151E] flex items-center gap-1.5 mb-1.5">
                 <Globe size={13} className="text-[#FF4A70]" />
-                <span>Broaden Discovery by Country</span>
+                <span>{txText('Broaden Discovery by Country', 'Élargir par pays')}</span>
               </label>
               <select
                 value={filters.country}
                 onChange={(e) => setFilters(prev => ({ ...prev, country: e.target.value }))}
                 className="w-full bg-white border border-[#E5D7CE] rounded-xl py-2 px-3 text-xs font-semibold text-[#2D151E] focus:outline-none focus:border-[#FF4A70] cursor-pointer"
               >
-                <option value="All">🌍 All Countries</option>
+                <option value="All">{txText('🌍 All Countries', '🌍 Tous les pays')}</option>
                 {COUNTRIES.filter(c => c.code !== 'XX').map(c => (
                   <option key={c.code} value={c.name}>{c.flag} {c.name}</option>
                 ))}
@@ -307,14 +340,13 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-[#2D151E] flex items-center gap-1.5">
                 <Users size={13} className="text-[#FF4A70]" />
-                <span>Age Limit Range</span>
+                <span>{txText('Age Limit Range', 'Tranche d’âge')}</span>
               </label>
               <span className="text-xs font-extrabold text-[#FF4A70] bg-white px-2.5 py-0.5 rounded-full border border-[#E5D7CE]">
-                {filters.minAge} – {filters.maxAge} years
+                {filters.minAge} – {filters.maxAge} {txText('years', 'ans')}
               </span>
             </div>
 
-            {/* Quick Age Presets */}
             <div className="flex flex-wrap gap-1.5">
               {AGE_PRESETS.map(preset => {
                 const isSelected = filters.minAge === preset.min && filters.maxAge === preset.max;
@@ -329,17 +361,16 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
                         : 'bg-white text-[#8A767E] border-[#E5D7CE] hover:text-[#2D151E] hover:bg-[#F2E7DF]'
                     }`}
                   >
-                    {preset.label}
+                    {preset.label === '18 - 60+' ? txText('All (18 - 60+)', 'Tous (18 - 60+)') : preset.label}
                   </button>
                 );
               })}
             </div>
 
-            {/* Sliders */}
             <div className="space-y-2 pt-1">
               <div>
                 <div className="flex justify-between text-[11px] text-[#8A767E] mb-1">
-                  <span>Minimum Age: <strong className="text-[#2D151E]">{filters.minAge}</strong></span>
+                  <span>{txText('Minimum Age:', 'Âge minimum :')} <strong className="text-[#2D151E]">{filters.minAge}</strong></span>
                   <span>18</span>
                 </div>
                 <input
@@ -357,7 +388,7 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
 
               <div>
                 <div className="flex justify-between text-[11px] text-[#8A767E] mb-1">
-                  <span>Maximum Age: <strong className="text-[#2D151E]">{filters.maxAge}</strong></span>
+                  <span>{txText('Maximum Age:', 'Âge maximum :')} <strong className="text-[#2D151E]">{filters.maxAge}</strong></span>
                   <span>60+</span>
                 </div>
                 <input
@@ -380,10 +411,10 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-[#2D151E] flex items-center gap-1.5">
                 <HeartHandshake size={13} className="text-[#FF4A70]" />
-                <span>Relationship Intention</span>
+                <span>{txText('Relationship Intention', 'Intention relationnelle')}</span>
               </label>
               <span className="text-[11px] text-[#8A767E]">
-                {filters.intention === 'All' ? 'All Intentions' : filters.intention}
+                {filters.intention === 'All' ? txText('All Intentions', 'Toutes intentions') : translateIntention(filters.intention)}
               </span>
             </div>
 
@@ -399,7 +430,7 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
                       : 'bg-[#FAF4F0] text-[#5C454F] border-[#E5D7CE] hover:bg-[#F2E7DF]'
                   }`}
                 >
-                  {intention === 'All' ? '✨ All Intentions' : intention}
+                  {translateIntention(intention)}
                 </button>
               ))}
             </div>
@@ -414,7 +445,7 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
             className="py-2.5 px-4 rounded-full bg-white hover:bg-[#F2E7DF] text-[#8A767E] hover:text-[#2D151E] border border-[#E5D7CE] text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
           >
             <RotateCcw size={14} />
-            <span>Reset</span>
+            <span>{txText('Reset', 'Réinitialiser')}</span>
           </button>
 
           <button
@@ -423,7 +454,7 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
             className="flex-1 py-2.5 px-4 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white text-xs font-extrabold shadow-md shadow-rose-500/20 flex items-center justify-center gap-1.5 transition active:scale-98 cursor-pointer"
           >
             <Sparkles size={14} />
-            <span>Apply Discovery Filters</span>
+            <span>{txText('Apply Discovery Filters', 'Appliquer les filtres')}</span>
           </button>
         </div>
       </div>

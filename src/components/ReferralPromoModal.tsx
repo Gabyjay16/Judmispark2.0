@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { UserProfile } from '../types';
+import { storage } from '../utils/storage';
+import { useTranslation } from '../utils/i18n';
 import { 
   Crown, 
   Sparkles, 
-  Gift, 
   Copy, 
   Check, 
   Share2, 
@@ -12,9 +13,7 @@ import {
   Infinity as InfinityIcon, 
   Mic, 
   Calendar, 
-  X,
-  ArrowRight,
-  ShieldCheck
+  X
 } from 'lucide-react';
 
 interface ReferralPromoModalProps {
@@ -27,15 +26,19 @@ interface ReferralPromoModalProps {
 export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
   isOpen,
   currentUser,
-  onClose,
-  onNavigateToProfile
+  onClose
 }) => {
+  const { lang } = useTranslation();
+  const isFr = lang === 'fr';
+  const txText = (en: string, fr: string) => (isFr ? fr : en);
+
   const [copied, setCopied] = useState(false);
 
   if (!isOpen) return null;
 
-  const referralCode = currentUser.referralCode || `SPARK${currentUser.id.slice(-4).toUpperCase()}`;
-  const inviteLink = `https://judmispark.com/join?ref=${referralCode}`;
+  const isVip = storage.hasVipAccess(currentUser);
+  const referralCode = currentUser.referralCode || `JUDMI${currentUser.id.slice(-4).toUpperCase()}`;
+  const inviteLink = `https://judmi.app/join?ref=${referralCode}`;
 
   const handleCopyLink = () => {
     navigator.clipboard.writeText(inviteLink);
@@ -44,16 +47,18 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
   };
 
   const handleShare = async () => {
-    const shareText = `Hey! Join me on Judmi — the verified voice dating, travel & community app. Use my code "${referralCode}" to connect with local singles and friends: ${inviteLink}`;
+    const shareText = isFr
+      ? `Salut ! Rejoins-moi sur Judmi — rencontres vocales, trajets & communauté. Utilise mon code "${referralCode}" : ${inviteLink}`
+      : `Hey! Join me on Judmi — the verified voice dating, travel & community app. Use my code "${referralCode}" to connect with local singles and friends: ${inviteLink}`;
     
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'Join Judmi',
+          title: txText('Join Judmi', 'Rejoindre Judmi'),
           text: shareText,
           url: inviteLink
         });
-      } catch (err) {
+      } catch {
         handleCopyLink();
       }
     } else {
@@ -64,33 +69,51 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
   const premiumServices = [
     {
       icon: <Crown className="text-amber-400" size={18} />,
-      title: 'Golden VIP Badge & Profile Crown',
-      desc: 'Exclusive verified golden badge on your profile so everyone knows you are a VIP member.'
+      title: txText('Golden VIP Badge & Profile Crown', 'Badge VIP Doré & Couronne'),
+      desc: txText(
+        'Exclusive verified golden badge on your profile so everyone knows you are a VIP member.',
+        'Badge doré exclusif sur votre profil indiquant votre statut VIP.'
+      )
     },
     {
       icon: <InfinityIcon className="text-amber-400" size={18} />,
-      title: 'Unlimited Discover Swipes',
-      desc: 'Browse, match, and like as many profiles as you want across Cameroon with zero daily limits.'
+      title: txText('Unlimited Discover Swipes', 'Découverte Illimitée'),
+      desc: txText(
+        'Browse, match, and like as many profiles as you want with zero daily limits.',
+        'Parcourez et aimez autant de profils que vous le souhaitez sans limite quotidienne.'
+      )
     },
     {
       icon: <Eye className="text-amber-400" size={18} />,
-      title: 'See Who Liked You',
-      desc: 'View all people who tapped like on your profile and match with them instantly.'
+      title: txText('See Who Liked You', 'Voir Qui Vous A Aimé'),
+      desc: txText(
+        'View all people who tapped like on your profile and match with them instantly.',
+        'Consultez les personnes qui ont aimé votre profil et matchez instantanément.'
+      )
     },
     {
       icon: <Zap className="text-amber-400" size={18} />,
-      title: 'Top Priority Feed Visibility',
-      desc: 'Your profile and Link Up posts get boosted to the top of Discover and city feeds.'
+      title: txText('Top Priority Feed Visibility', 'Visibilité Prioritaire'),
+      desc: txText(
+        'Your profile and Link Up posts get boosted to the top of Discover and city feeds.',
+        'Votre profil et vos annonces Link Up apparaissent en tête de file.'
+      )
     },
     {
       icon: <Mic className="text-amber-400" size={18} />,
-      title: 'Unlimited Voice Messaging',
-      desc: 'Send high-definition voice notes and audio replies without message throttling.'
+      title: txText('Unlimited Voice Messaging', 'Messages Vocaux Illimités'),
+      desc: txText(
+        'Send high-definition voice notes and audio replies without message throttling.',
+        'Envoyez des notes vocales haute qualité et des réponses audio sans restriction.'
+      )
     },
     {
       icon: <Calendar className="text-amber-400" size={18} />,
-      title: 'VIP Event Gatherings & Hangouts',
-      desc: 'Access exclusive local gatherings, event group chats, and real-world meetups.'
+      title: txText('VIP Event Gatherings & Hangouts', 'Événements & Sorties VIP'),
+      desc: txText(
+        'Access exclusive local gatherings, event group chats, and real-world meetups.',
+        'Accédez aux rassemblements locaux, discussions d’événements et rencontres.'
+      )
     }
   ];
 
@@ -110,11 +133,11 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
             <div>
               <div className="flex items-center gap-1.5">
                 <span className="text-[10px] font-black tracking-wider uppercase bg-[#FAF4F0] text-[#FF4A70] border border-[#FF4A70]/30 px-2 py-0.5 rounded-full">
-                  {currentUser.isPremium ? 'VIP Active' : 'Special First-Time Offer'}
+                  {isVip ? txText('VIP Active', 'VIP Actif') : txText('Special Offer', 'Offre Spéciale')}
                 </span>
               </div>
               <h3 className="text-lg font-black text-[#2D151E] mt-0.5">
-                {currentUser.isPremium ? 'Your Premium VIP Is Active! 👑' : 'Get Free Premium VIP! 👑'}
+                {isVip ? txText('Your Premium VIP Is Active! 👑', 'Votre VIP Premium est Actif ! 👑') : txText('Get Free Premium VIP! 👑', 'Obtenez le VIP Gratuit ! 👑')}
               </h3>
             </div>
           </div>
@@ -122,7 +145,7 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            title="Close"
+            title={txText('Close', 'Fermer')}
             className="p-2 rounded-full bg-[#FAF4F0] text-[#8A767E] hover:text-[#2D151E] border border-[#E5D7CE] transition shrink-0 cursor-pointer"
           >
             <X size={16} />
@@ -134,14 +157,24 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
           {/* Promo Explainer Card */}
           <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-3.5 space-y-2">
             <p className="text-xs text-[#5C454F] leading-relaxed font-medium">
-              Invite your friends or singles to <strong className="text-[#2D151E]">Judmi</strong>. When someone registers with your invite code, your account <strong className="text-[#FF4A70]">instantly unlocks 100% Free Premium VIP Service</strong> (Worth 5,000 CFA / month)!
+              {isFr ? (
+                <>
+                  Invitez vos amis sur <strong className="text-[#2D151E]">Judmi</strong> ou terminez votre inscription complète pour{' '}
+                  <strong className="text-[#FF4A70]">débloquer 100% du service VIP Premium gratuitement</strong> (valeur 5 000 CFA / mois) !
+                </>
+              ) : (
+                <>
+                  Invite your friends to <strong className="text-[#2D151E]">Judmi</strong> or complete Full Registration so your account{' '}
+                  <strong className="text-[#FF4A70]">instantly unlocks 100% Free Premium VIP Service</strong> (Worth 5,000 CFA / month)!
+                </>
+              )}
             </p>
 
             {/* Referral Code Box */}
             <div className="bg-white border border-[#E5D7CE] rounded-xl p-2.5 flex items-center justify-between gap-2 mt-2 shadow-2xs">
               <div className="min-w-0">
                 <span className="text-[9px] font-bold uppercase tracking-wider text-[#8A767E] block">
-                  Your Personal Invite Code
+                  {txText('Your Personal Invite Code', 'Votre Code de Parrainage')}
                 </span>
                 <span className="text-sm font-mono font-extrabold text-[#FF4A70] tracking-wider">
                   {referralCode}
@@ -155,14 +188,14 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
                   className="py-1.5 px-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-bold text-xs flex items-center gap-1 transition active:scale-95 shadow cursor-pointer"
                 >
                   {copied ? <Check size={12} /> : <Copy size={12} />}
-                  <span>{copied ? 'Copied' : 'Copy'}</span>
+                  <span>{copied ? txText('Copied', 'Copié') : txText('Copy', 'Copier')}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleShare}
                   className="py-1.5 px-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] font-semibold text-xs border border-[#E5D7CE] flex items-center gap-1 transition active:scale-95 cursor-pointer"
-                  title="Share Invite"
+                  title={txText('Share Invite', 'Partager l’invitation')}
                 >
                   <Share2 size={12} />
                 </button>
@@ -175,9 +208,9 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
             <div className="flex items-center justify-between px-1">
               <h4 className="text-xs font-black uppercase tracking-wider text-[#2D151E] flex items-center gap-1.5">
                 <Sparkles size={13} className="text-[#FF4A70]" />
-                <span>Premium Services You Will Receive:</span>
+                <span>{txText('Premium Services You Will Receive:', 'Avantages Premium Inclus :')}</span>
               </h4>
-              <span className="text-[10px] font-bold text-[#FF4A70]">All Included</span>
+              <span className="text-[10px] font-bold text-[#FF4A70]">{txText('All Included', 'Tout Inclus')}</span>
             </div>
 
             <div className="grid grid-cols-1 gap-2">
@@ -190,10 +223,10 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
                     {service.icon}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <h5 className="text-xs font-bold text-[#2D151E] flex items-center justify-between">
+                    <h5 className="text-xs font-bold text-[#2D151E] flex items-center justify-between gap-2">
                       <span>{service.title}</span>
-                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded-full border border-emerald-200">
-                        FREE
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded-full border border-emerald-200 shrink-0">
+                        {txText('FREE', 'GRATUIT')}
                       </span>
                     </h5>
                     <p className="text-[11px] text-[#8A767E] leading-normal mt-0.5">
@@ -217,7 +250,7 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
             className="flex-1 py-3 px-4 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-md shadow-rose-500/25 transition active:scale-95 cursor-pointer"
           >
             <Share2 size={15} />
-            <span>Share Invite & Unlock VIP</span>
+            <span>{txText('Share Invite & Unlock VIP', 'Partager & Débloquer VIP')}</span>
           </button>
 
           <button
@@ -225,7 +258,7 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
             onClick={onClose}
             className="py-3 px-4 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#8A767E] hover:text-[#2D151E] font-bold text-xs border border-[#E5D7CE] transition active:scale-95 cursor-pointer"
           >
-            <span>Explore App</span>
+            <span>{txText('Explore App', 'Explorer')}</span>
           </button>
         </div>
       </div>

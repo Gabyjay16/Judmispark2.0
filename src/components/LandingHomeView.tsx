@@ -422,14 +422,19 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
                     const clean = recoveryEmail.trim().toLowerCase();
                     const found = storage.getUsers().find(u => (u.email || '').trim().toLowerCase() === clean);
                     if (!found) {
-                      setRecoveryFeedback({ type: 'error', text: 'No account found with that email address.' });
+                      setRecoveryFeedback({
+                        type: 'error',
+                        text: lang === 'fr' ? 'Aucun compte trouvé avec cet e-mail.' : 'No account found with that email address.'
+                      });
                       return;
                     }
                     const code = Math.floor(100000 + Math.random() * 900000).toString();
                     setRecoveryCodeSent(code);
                     setRecoveryFeedback({
                       type: 'success',
-                      text: `Verification code sent to ${clean}: ${code}`
+                      text: lang === 'fr'
+                        ? `Code de vérification envoyé à ${clean} : ${code}`
+                        : `Verification code sent to ${clean}: ${code}`
                     });
                   }}
                   className="w-full py-3 rounded-full bg-[#FF4A70] text-white font-bold text-xs cursor-pointer hover:bg-[#e63e62]"
@@ -443,7 +448,7 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
                   type="text"
                   value={recoveryCodeInput}
                   onChange={(e) => setRecoveryCodeInput(e.target.value)}
-                  placeholder="Enter 6-digit verification code"
+                  placeholder={lang === 'fr' ? 'Entrez le code à 6 chiffres' : 'Enter 6-digit verification code'}
                   className="w-full bg-white border border-[#E5D7CE] rounded-2xl py-3 px-4 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
                 />
                 <input
@@ -451,18 +456,24 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
                   maxLength={6}
                   value={recoveryNewPassword}
                   onChange={(e) => setRecoveryNewPassword(e.target.value)}
-                  placeholder="New 6-character password"
+                  placeholder={lang === 'fr' ? 'Nouveau mot de passe (6 car.)' : 'New 6-character password'}
                   className="w-full bg-white border border-[#E5D7CE] rounded-2xl py-3 px-4 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
                 />
                 <button
                   type="button"
                   onClick={() => {
                     if (recoveryCodeInput.trim() !== recoveryCodeSent) {
-                      setRecoveryFeedback({ type: 'error', text: 'Invalid verification code.' });
+                      setRecoveryFeedback({
+                        type: 'error',
+                        text: lang === 'fr' ? 'Code de vérification invalide.' : 'Invalid verification code.'
+                      });
                       return;
                     }
                     if (recoveryNewPassword.trim().length !== 6) {
-                      setRecoveryFeedback({ type: 'error', text: 'Password must be exactly 6 characters.' });
+                      setRecoveryFeedback({
+                        type: 'error',
+                        text: lang === 'fr' ? 'Le mot de passe doit contenir exactement 6 caractères.' : 'Password must be exactly 6 characters.'
+                      });
                       return;
                     }
                     const res = storage.resetUserPasswordByEmail(recoveryEmail, recoveryNewPassword);
@@ -477,7 +488,7 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
                   }}
                   className="w-full py-3 rounded-full bg-[#FF4A70] text-white font-bold text-xs cursor-pointer hover:bg-[#e63e62]"
                 >
-                  Update Password
+                  {lang === 'fr' ? 'Mettre à jour le mot de passe' : 'Update Password'}
                 </button>
               </div>
             )}

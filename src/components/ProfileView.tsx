@@ -140,6 +140,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     onRefreshUser();
   };
 
+  const isFr = currentLang === 'fr';
+  const txText = (en: string, fr: string) => (isFr ? fr : en);
+  const hasVip = storage.hasVipAccess(currentUser);
+
   const referrals = storage.getUserReferrals(currentUser.id);
   const balanceCfa = storage.calculateAvailableBalanceCfa(currentUser.id);
   const canApprove = storage.canUserApproveWallets(currentUser);
@@ -195,7 +199,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       {/* 1. TOP PROFILE VIEWS / PROMO BANNER */}
       <div 
         onClick={() => {
-          if (currentUser.isPremium) {
+          if (hasVip) {
             setShowViewsModal(true);
           } else {
             onOpenReferralPromo?.();
@@ -204,17 +208,27 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[24px] p-4 text-center cursor-pointer hover:bg-[#EBDED6] transition shadow-2xs"
       >
         <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E] block mb-1">
-          PROFILE VIEWS THIS WEEK
+          {txText('PROFILE VIEWS THIS WEEK', 'VUES DU PROFIL CETTE SEMAINE')}
         </span>
-        {currentUser.isPremium ? (
+        {hasVip ? (
           <div className="text-xs sm:text-sm font-bold text-[#2D151E] flex items-center justify-center gap-1.5">
             <Eye size={15} className="text-[#FF4A70]" />
-            <span className="tabular-nums">{weeklyViews.length} unique member{weeklyViews.length === 1 ? '' : 's'} viewed your profile</span>
+            <span className="tabular-nums">
+              {txText(
+                `${weeklyViews.length} unique member${weeklyViews.length === 1 ? '' : 's'} viewed your profile`,
+                `${weeklyViews.length} membre${weeklyViews.length === 1 ? '' : 's'} unique${weeklyViews.length === 1 ? '' : 's'} ont vu votre profil`
+              )}
+            </span>
           </div>
         ) : (
           <div className="text-xs sm:text-sm font-bold text-[#2D151E] flex items-center justify-center gap-1.5">
             <span>✦</span>
-            <span>Premium perk — invite a friend to see this ({weeklyViews.length} hidden)</span>
+            <span>
+              {txText(
+                `Premium perk — invite a friend to see this (${weeklyViews.length} hidden)`,
+                `Avantage VIP — invitez un ami pour voir (${weeklyViews.length} masqué(s))`
+              )}
+            </span>
           </div>
         )}
       </div>
@@ -224,11 +238,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         {/* ROW 1: FULL NAME */}
         <div className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[22px] px-5 py-3.5 flex items-center justify-between">
           <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
-            FULL NAME
+            {txText('FULL NAME', 'NOM COMPLET')}
           </span>
           <span className="text-xs sm:text-sm font-bold text-[#2D151E] flex items-center gap-1.5">
             <span>{currentUser.fullName || currentUser.displayName}</span>
-            {currentUser.isPremium && (
+            {hasVip && (
               <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-400 text-[#2D151E] text-[10px] font-black">
                 <Crown size={10} /> VIP
               </span>
@@ -239,7 +253,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         {/* ROW 1B: @USERNAME */}
         <div className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[22px] px-5 py-3.5 flex items-center justify-between">
           <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
-            USERNAME
+            {txText('USERNAME', 'PSEUDO')}
           </span>
           <span className="text-xs sm:text-sm font-bold text-[#FF4A70] font-mono">
             @{currentUser.username || 'member'}
@@ -249,20 +263,24 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         {/* ROW 1C: KYC ID VERIFICATION STATUS */}
         <div className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[22px] px-5 py-3 flex items-center justify-between">
           <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
-            ID VERIFICATION (KYC)
+            {txText('ID VERIFICATION (KYC)', 'VÉRIFICATION ID (KYC)')}
           </span>
           {currentUser.kycStatus === 'approved' ? (
             <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold ${
-              currentUser.kycBadgeTier === 'gold' || currentUser.isPremium
+              currentUser.kycBadgeTier === 'gold' || hasVip
                 ? 'bg-amber-400 text-[#2D151E]'
                 : 'bg-sky-500 text-white'
             }`}>
               <ShieldCheck size={13} />
-              <span>{currentUser.kycBadgeTier === 'gold' || currentUser.isPremium ? 'Gold Verified' : 'Blue Verified'}</span>
+              <span>
+                {currentUser.kycBadgeTier === 'gold' || hasVip
+                  ? txText('Gold Verified', 'Vérifié Or')
+                  : txText('Blue Verified', 'Vérifié Bleu')}
+              </span>
             </span>
           ) : currentUser.kycStatus === 'pending' ? (
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">
-              <Clock size={12} /> Under Review
+              <Clock size={12} /> {txText('Under Review', 'En cours d’examen')}
             </span>
           ) : (
             <button
@@ -270,7 +288,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               onClick={onOpenKYC}
               className="px-3 py-1 rounded-full bg-[#FF4A70] text-white text-xs font-bold cursor-pointer hover:opacity-95"
             >
-              Verify ID Now
+              {txText('Verify ID Now', 'Vérifier ID')}
             </button>
           )}
         </div>
@@ -278,7 +296,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         {/* ROW 2: PHONE */}
         <div className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[22px] px-5 py-3.5 flex items-center justify-between">
           <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
-            PHONE
+            {txText('PHONE', 'TÉLÉPHONE')}
           </span>
           <span className="text-xs sm:text-sm font-bold text-[#2D151E] font-mono">
             {currentUser.phoneNumber.replace('+237', '').trim() || currentUser.phoneNumber}
@@ -288,10 +306,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         {/* ROW 3: I WANT TO MEET */}
         <div className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[22px] px-5 py-3.5 flex items-center justify-between">
           <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
-            I WANT TO MEET
+            {txText('I WANT TO MEET', 'JE CHERCHE')}
           </span>
           <span className="text-xs sm:text-sm font-bold text-[#2D151E] capitalize">
-            {currentUser.genderPreference === 'everyone' ? 'Everyone' : currentUser.genderPreference}
+            {currentUser.genderPreference === 'everyone'
+              ? txText('Everyone', 'Tout le monde')
+              : currentUser.genderPreference === 'women'
+              ? txText('Women', 'Femmes')
+              : currentUser.genderPreference === 'men'
+              ? txText('Men', 'Hommes')
+              : currentUser.genderPreference}
           </span>
         </div>
 
@@ -308,7 +332,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         {/* ROW 5: LANGUAGE / LANGUE PILL SWITCH */}
         <div className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[22px] px-5 py-3 flex items-center justify-between">
           <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
-            LANGUAGE / LANGUE
+            {txText('LANGUAGE / LANGUE', 'LANGUE / LANGUAGE')}
           </span>
           
           <div className="bg-white/80 border border-[#E5D7CE] rounded-full p-0.5 flex items-center gap-0.5 shadow-2xs">
@@ -421,15 +445,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         >
           <div className="flex items-center gap-2 text-sm sm:text-base font-extrabold">
             <span>★</span>
-            <span>{currentLang === 'fr' ? 'Premium & invitations' : 'Premium & invites'}</span>
-            {currentUser.isPremium && (
+            <span>{txText('Premium & invites', 'Premium & invitations')}</span>
+            {hasVip && (
               <span className="text-[10px] bg-white/25 px-2 py-0.5 rounded-full font-black">
                 VIP
               </span>
             )}
           </div>
           <span className="text-sm font-extrabold">
-            {currentLang === 'fr' ? 'Ouvrir →' : 'Open →'}
+            {txText('Open →', 'Ouvrir →')}
           </span>
         </button>
 
@@ -442,13 +466,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           >
             <div className="flex items-center gap-2 text-sm sm:text-base font-extrabold">
               <span>⚙</span>
-              <span>{currentLang === 'fr' ? 'Espace Admin' : 'Admin area'}</span>
+              <span>{txText('Admin area', 'Espace Admin')}</span>
               <span className="text-[10px] bg-white/25 px-2 py-0.5 rounded-full font-black">
-                Approver
+                {txText('Approver', 'Validateur')}
               </span>
             </div>
             <span className="text-sm font-extrabold">
-              {currentLang === 'fr' ? 'Ouvrir →' : 'Open →'}
+              {txText('Open →', 'Ouvrir →')}
             </span>
           </button>
         )}
@@ -481,7 +505,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   {currentUser.displayName}, {currentUser.age}
                 </h4>
                 <p className="text-[11px] text-[#8A767E]">
-                  📍 {currentUser.town} • {currentUser.photos.length}/7 photos • {currentUser.videos?.length || 0}/2 videos
+                  📍 {currentUser.town} • {currentUser.photos.length}/7 photos • {currentUser.videos?.length || 0}/2 {txText('videos', 'vidéos')}
                 </p>
               </div>
             </div>
@@ -492,14 +516,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               className="py-1.5 px-3 rounded-xl bg-[#F2E7DF] hover:bg-[#EBDED6] text-[#2D151E] text-xs font-bold transition flex items-center gap-1 cursor-pointer"
             >
               <Edit3 size={13} />
-              <span>{isEditing ? 'Close' : 'Edit'}</span>
+              <span>{isEditing ? txText('Close', 'Fermer') : txText('Edit', 'Modifier')}</span>
             </button>
           </div>
 
           {/* Registration Voice Playback */}
           <div className="pt-2 border-t border-[#F0E2DA]">
             <span className="text-[10px] font-bold tracking-wider text-[#8A767E] uppercase block mb-1.5">
-              YOUR PERMANENT VOICE INTRODUCTION:
+              {txText('YOUR PERMANENT VOICE INTRODUCTION:', 'VOTRE INTRODUCTION VOCALE PERMANENTE :')}
             </span>
             <AudioPlayer
               audioUrl={currentUser.registrationVoiceUrl}
@@ -518,9 +542,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             >
               <span className="flex items-center gap-2">
                 <Camera size={14} className="text-[#FF4A70]" />
-                <span>My Photos & Videos ({currentUser.photos.length}/7 photos)</span>
+                <span>{txText(`My Photos & Videos (${currentUser.photos.length}/7 photos)`, `Mes Photos & Vidéos (${currentUser.photos.length}/7 photos)`)}</span>
               </span>
-              <span className="text-[11px] text-[#8A767E] font-semibold">{showMediaSection ? 'Hide ▲' : 'Manage / Delete ▼'}</span>
+              <span className="text-[11px] text-[#8A767E] font-semibold">
+                {showMediaSection ? txText('Hide ▲', 'Masquer ▲') : txText('Manage / Delete ▼', 'Gérer / Supprimer ▼')}
+              </span>
             </button>
           </div>
 
@@ -540,19 +566,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       {isEditing && (
         <form onSubmit={handleSaveProfile} className="bg-white border border-[#EBDED6] rounded-[26px] p-5 space-y-3.5 shadow-md animate-fade-in">
           <div className="flex items-center justify-between border-b border-[#F0E2DA] pb-2">
-            <h3 className="text-sm font-bold text-[#2D151E]">Edit Profile Details</h3>
+            <h3 className="text-sm font-bold text-[#2D151E]">{txText('Edit Profile Details', 'Modifier le Profil')}</h3>
             <button
               type="button"
               onClick={() => setIsEditing(false)}
               className="text-[#8A767E] hover:text-[#2D151E] text-xs font-bold cursor-pointer"
             >
-              Cancel
+              {txText('Cancel', 'Annuler')}
             </button>
           </div>
 
           <div>
             <label className="block text-[11px] font-bold uppercase tracking-wider text-[#8A767E] mb-1">
-              Display Name
+              {txText('Display Name', 'Nom affiché')}
             </label>
             <input
               type="text"
@@ -565,7 +591,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-[11px] font-bold uppercase tracking-wider text-[#8A767E] mb-1">
-                Town / City
+                {txText('Town / City', 'Ville')}
               </label>
               <select
                 value={editForm.town}
@@ -580,13 +606,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
             <div>
               <label className="block text-[11px] font-bold uppercase tracking-wider text-[#8A767E] mb-1">
-                Neighborhood
+                {txText('Neighborhood', 'Quartier')}
               </label>
               <input
                 type="text"
                 value={editForm.neighborhood}
                 onChange={(e) => setEditForm({ ...editForm, neighborhood: e.target.value })}
-                placeholder="e.g. Commercial Ave"
+                placeholder={txText('e.g. Commercial Ave', 'ex. Commercial Ave')}
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
               />
             </div>
@@ -594,7 +620,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
           <div>
             <label className="block text-[11px] font-bold uppercase tracking-wider text-[#8A767E] mb-1">
-              Bio
+              {txText('Bio', 'Biographie')}
             </label>
             <textarea
               rows={3}
@@ -608,7 +634,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             type="submit"
             className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-bold text-xs shadow-md shadow-rose-500/20 cursor-pointer hover:opacity-95 transition"
           >
-            Save Profile Changes
+            {txText('Save Profile Changes', 'Enregistrer les modifications')}
           </button>
         </form>
       )}
@@ -626,7 +652,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
                 <Eye size={16} className="text-[#FF4A70]" />
-                <span>Profile Views (Last 7 Days)</span>
+                <span>{txText('Profile Views (Last 7 Days)', 'Vues du profil (7 derniers jours)')}</span>
               </h3>
               <button
                 type="button"
@@ -639,7 +665,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
             {weeklyViews.length === 0 ? (
               <p className="text-xs text-[#8A767E] text-center py-6">
-                No unique profile views recorded in the past 7 days yet.
+                {txText('No unique profile views recorded in the past 7 days yet.', 'Aucune vue unique enregistrée ces 7 derniers jours.')}
               </p>
             ) : (
               <div className="space-y-2">

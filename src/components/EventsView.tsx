@@ -11,7 +11,8 @@ import { storage } from '../utils/storage';
 import { realtime } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
 import { PresenceBadge } from './PresenceBadge';
-import { formatMoney, cfaToLocalAmount, localToCfaAmount, getCurrencyMeta } from '../utils/currency';
+import { formatMoney, localToCfaAmount, getCurrencyMeta } from '../utils/currency';
+import { useTranslation } from '../utils/i18n';
 import { AudioPlayer } from './AudioPlayer';
 import { AudioRecorder } from './AudioRecorder';
 import { RecordedAudioData } from '../utils/audio';
@@ -69,6 +70,9 @@ export const EventsView: React.FC<EventsViewProps> = ({
   onClearInitialEvent,
   onRefreshUser
 }) => {
+  const { lang } = useTranslation();
+  const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
+
   const [events, setEvents] = useState<EventItem[]>(storage.getEvents());
   const [tickets, setTickets] = useState<EventTicket[]>(storage.getEventTickets());
   const [selectedTown, setSelectedTown] = useState<TownLocation | 'All'>('All');
@@ -86,12 +90,14 @@ export const EventsView: React.FC<EventsViewProps> = ({
   );
   const [reminderToast, setReminderToast] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [ticketPriceInput, setTicketPriceInput] = useState<string>('0');
 
   const myOwnedPages = storage.getSocialPages().filter((p) => p.ownerId === currentUser.id);
   const currencyMeta = getCurrencyMeta(currentUser);
+  const hasVip = storage.hasVipAccess(currentUser);
 
   const dailyCreatedCount = storage.getDailyCreatedCount(currentUser.id, 'event');
-  const dailyLimit = currentUser.isPremium ? 10 : 5;
+  const dailyLimit = hasVip ? 10 : 5;
 
   // Event Chat State
   const [eventMessages, setEventMessages] = useState<EventChatMessage[]>([]);
@@ -157,7 +163,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
     ticketPriceLocal: 0,
     authorType: 'user' as 'user' | 'page',
     selectedPageId: myOwnedPages[0]?.id || '',
-    useSpotlight: currentUser.isPremium,
+    useSpotlight: hasVip,
     photos: [
       'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80',
       'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=600&auto=format&fit=crop&q=80',
@@ -225,7 +231,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
     }
     refreshEvents();
     onRefreshUser?.();
-    setReminderToast(`Ticket ready: ${res.ticket?.ticketCode}`);
+    setReminderToast(txText(`Ticket ready: ${res.ticket?.ticketCode}`, `Billet prêt : ${res.ticket?.ticketCode}`));
     setTimeout(() => setReminderToast(null), 3500);
   };
 
@@ -235,9 +241,10 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
     if (dailyCreatedCount >= dailyLimit) {
       setCreateError(
-        `Daily limit reached (${dailyLimit}/day). ${
-          currentUser.isPremium ? 'Try again tomorrow.' : 'Upgrade to VIP for 10/day + 3h Spotlight!'
-        }`
+        txText(
+          `Daily limit reached (${dailyLimit}/day). ${hasVip ? 'Try again tomorrow.' : 'Upgrade to VIP for 10/day + 3h Spotlight!'}`,
+          `Limite quotidienne atteinte (${dailyLimit}/jour). ${hasVip ? 'Réessayez demain.' : 'Passez au VIP pour 10/jour + projecteur 3h !'}`
+        )
       );
       return;
     }
@@ -251,7 +258,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
     const expiresIso = new Date(validEventDate.getTime() + 3 * 3600 * 1000);
     const shareCode = `EVT-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
     const spotlightUntil =
-      currentUser.isPremium && newEvent.useSpotlight
+      hasVip && newEvent.useSpotlight
         ? new Date(created.getTime() + 3 * 3600 * 1000).toISOString()
         : undefined;
 
@@ -260,9 +267,10 @@ export const EventsView: React.FC<EventsViewProps> = ({
         ? myOwnedPages.find((p) => p.id === newEvent.selectedPageId) || myOwnedPages[0]
         : undefined;
 
+    const parsedTicketLocal = parseFloat(ticketPriceInput) || 0;
     const ticketCfa =
-      Number(newEvent.ticketPriceLocal) > 0
-        ? localToCfaAmount(Number(newEvent.ticketPriceLocal), currentUser)
+      parsedTicketLocal > 0
+        ? localToCfaAmount(parsedTicketLocal, currentUser)
         : 0;
 
     const createdEvent: EventItem = {
@@ -381,21 +389,24 @@ export const EventsView: React.FC<EventsViewProps> = ({
     setRemindedEventIds(updatedReminders);
 
     if (isNowReminded) {
-      setReminderToast(`Reminder set for "${event.title}"!`);
+      setReminderToast(txText(`Reminder set for "${event.title}"!`, `Rappel activé pour « ${event.title} » !`));
       setTimeout(() => setReminderToast(null), 3200);
 
       storage.addNotification({
         id: `notif_remind_${Date.now()}`,
         userId: currentUser.id,
-        title: `Event Reminder: ${event.title}`,
-        message: `You subscribed to notifications for "${event.title}" in ${event.town} (${event.date} at ${event.time}).`,
+        title: txText(`Event Reminder: ${event.title}`, `Rappel d’événement : ${event.title}`),
+        message: txText(
+          `You subscribed to notifications for "${event.title}" in ${event.town} (${event.date} at ${event.time}).`,
+          `Vous recevrez des rappels pour « ${event.title} » à ${event.town} (${event.date} à ${event.time}).`
+        ),
         type: 'event_join',
         relatedId: event.id,
         read: false,
         createdAt: new Date().toISOString()
       });
     } else {
-      setReminderToast(`Reminder turned off for "${event.title}".`);
+      setReminderToast(txText(`Reminder turned off for "${event.title}".`, `Rappel désactivé pour « ${event.title} ».`));
       setTimeout(() => setReminderToast(null), 3200);
     }
   };
@@ -414,10 +425,10 @@ export const EventsView: React.FC<EventsViewProps> = ({
       <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="text-xl font-black text-[#2D151E] flex items-center gap-2">
-            <span>Community Events</span>
+            <span>{txText('Community Events', 'Événements')}</span>
           </h2>
           <p className="text-xs text-[#8A767E] mt-0.5">
-            Hangouts, tickets & event chats
+            {txText('Hangouts, tickets & event chats', 'Sorties, billets et discussions')}
           </p>
         </div>
 
@@ -437,7 +448,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
               setVerifyResult(null);
               setIsVerifyTicketOpen(true);
             }}
-            title="Verify Ticket Code"
+            title={txText('Verify Ticket Code', 'Vérifier un billet')}
             className="p-2 rounded-full bg-white border border-[#E5D7CE] text-[#2D151E] hover:bg-[#FAF4F0] cursor-pointer"
           >
             <QrCode size={15} />
@@ -451,12 +462,13 @@ export const EventsView: React.FC<EventsViewProps> = ({
                 ...prev,
                 selectedPageId: prev.selectedPageId || myOwnedPages[0]?.id || ''
               }));
+              setTicketPriceInput('0');
               setIsCreateModalOpen(true);
             }}
             className="py-2 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-extrabold text-xs flex items-center gap-1 shadow-md shadow-rose-500/20 transition hover:opacity-95 active:scale-95 cursor-pointer"
           >
             <Plus size={15} />
-            <span>New</span>
+            <span>{txText('New', 'Créer')}</span>
           </button>
         </div>
       </div>
@@ -474,7 +486,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                 : 'bg-white text-[#8A767E] hover:text-[#2D151E] border border-[#E5D7CE]'
             }`}
           >
-            {town === 'All' ? 'All Towns' : town}
+            {town === 'All' ? txText('All Towns', 'Toutes les Villes') : town}
           </button>
         ))}
       </div>
@@ -521,7 +533,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                       )}
                       {isSpotlighted && (
                         <span className="text-[10px] font-black text-amber-700 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full inline-flex items-center gap-0.5">
-                          <Sparkles size={9} /> Spotlight
+                          <Sparkles size={9} /> {txText('Spotlight', 'En Vedette')}
                         </span>
                       )}
                     </div>
@@ -543,8 +555,8 @@ export const EventsView: React.FC<EventsViewProps> = ({
                       onClick={() => handleToggleReminder(event)}
                       title={
                         isReminded
-                          ? 'Turn off reminder notifications'
-                          : 'Subscribe to event reminder notifications'
+                          ? txText('Turn off reminder notifications', 'Désactiver les rappels')
+                          : txText('Subscribe to event reminder notifications', 'Activer les rappels d’événement')
                       }
                       className={`py-1.5 px-3 rounded-full border text-xs font-bold flex items-center gap-1.5 transition active:scale-95 cursor-pointer ${
                         isReminded
@@ -555,12 +567,12 @@ export const EventsView: React.FC<EventsViewProps> = ({
                       {isReminded ? (
                         <>
                           <BellRing size={13} className="text-[#FF4A70] animate-pulse shrink-0" />
-                          <span>Reminded</span>
+                          <span>{txText('Reminded', 'Rappelé')}</span>
                         </>
                       ) : (
                         <>
                           <Bell size={13} className="text-[#8A767E] shrink-0" />
-                          <span>Remind</span>
+                          <span>{txText('Remind', 'Rappel')}</span>
                         </>
                       )}
                     </button>
@@ -568,7 +580,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setShareModalEvent(event)}
-                      title="Share Event"
+                      title={txText('Share Event', 'Partager l’événement')}
                       className="p-2 rounded-full bg-[#FAF4F0] text-[#8A767E] hover:text-[#2D151E] border border-[#E5D7CE] transition shrink-0 cursor-pointer"
                     >
                       <Share2 size={15} />
@@ -592,7 +604,9 @@ export const EventsView: React.FC<EventsViewProps> = ({
                   </div>
                   <div className="flex items-center gap-1.5 ml-auto text-[#8A767E] text-[11px]">
                     <Users size={12} className="text-emerald-600" />
-                    <span className="tabular-nums">{event.joinedUserIds.length} joined</span>
+                    <span className="tabular-nums">
+                      {event.joinedUserIds.length} {txText('joined', 'inscrits')}
+                    </span>
                   </div>
                 </div>
 
@@ -601,12 +615,14 @@ export const EventsView: React.FC<EventsViewProps> = ({
                 {/* Ticket Tier */}
                 <div className="flex items-center justify-between text-[11px] text-[#8A767E] pt-1">
                   <span>
-                    Entry:{' '}
+                    {txText('Entry:', 'Entrée :')}{' '}
                     <strong className="text-[#2D151E]">
-                      {ticketCfa > 0 ? formatMoney(ticketCfa, currentUser) : 'Free Ticket'}
+                      {ticketCfa > 0 ? formatMoney(ticketCfa, currentUser) : txText('Free Ticket', 'Gratuit')}
                     </strong>
                   </span>
-                  <span className="text-[10px] text-[#8A767E]">Host: {event.creatorName}</span>
+                  <span className="text-[10px] text-[#8A767E]">
+                    {txText('Host:', 'Organisateur :')} {event.creatorName}
+                  </span>
                 </div>
 
                 {/* Action Buttons */}
@@ -629,10 +645,10 @@ export const EventsView: React.FC<EventsViewProps> = ({
                       <Ticket size={14} />
                       <span>
                         {ticketCfa > 0
-                          ? `Buy Ticket (${formatMoney(ticketCfa, currentUser)})`
+                          ? `${txText('Buy Ticket', 'Acheter Billet')} (${formatMoney(ticketCfa, currentUser)})`
                           : isJoined
-                          ? 'Issue Free Ticket'
-                          : 'Get Ticket & Join'}
+                          ? txText('Issue Free Ticket', 'Obtenir Billet Gratuit')
+                          : txText('Get Ticket & Join', 'Prendre un Billet')}
                       </span>
                     </button>
                   )}
@@ -644,7 +660,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                       className="py-2.5 px-4 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] font-bold text-xs flex items-center gap-1.5 border border-[#E5D7CE] transition cursor-pointer"
                     >
                       <MessageSquare size={14} />
-                      <span>Event Chat</span>
+                      <span>{txText('Event Chat', 'Discussion')}</span>
                     </button>
                   )}
                 </div>
@@ -661,7 +677,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
             <div className="p-4 border-b border-[#EFE3DB] flex items-center justify-between bg-[#FAF4F0]">
               <div>
                 <h3 className="text-sm font-bold text-[#2D151E] truncate max-w-xs">
-                  {activeChatEvent.title} — Chat
+                  {activeChatEvent.title} — {txText('Chat', 'Discussion')}
                 </h3>
                 <div className="flex items-center gap-2 flex-wrap">
                   <PresenceBadge
@@ -669,7 +685,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                     currentUserId={currentUser.id}
                   />
                   <span className="text-[11px] text-[#8A767E]">
-                    · {activeChatEvent.chatMode} • {activeChatEvent.joinedUserIds.length} members
+                    · {activeChatEvent.chatMode === 'Open Chat' ? txText('Open Chat', 'Discussion ouverte') : activeChatEvent.chatMode === 'Creator Only' ? txText('Creator Only', 'Organisateur seul') : activeChatEvent.chatMode} • {activeChatEvent.joinedUserIds.length} {txText('members', 'membres')}
                   </span>
                 </div>
               </div>
@@ -678,7 +694,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                 onClick={() => setActiveChatEvent(null)}
                 className="text-[#8A767E] hover:text-[#2D151E] text-xs px-3 py-1 rounded-full border border-[#E5D7CE] bg-white cursor-pointer font-bold"
               >
-                Close
+                {txText('Close', 'Fermer')}
               </button>
             </div>
 
@@ -693,7 +709,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
             <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#FAF4F0]/60">
               {eventMessages.length === 0 ? (
                 <div className="text-center py-8 text-xs text-[#8A767E]">
-                  No messages yet in this event chat. Say hello to participants!
+                  {txText('No messages yet in this event chat. Say hello to participants!', 'Aucun message dans ce chat pour le moment. Dites bonjour !')}
                 </div>
               ) : (
                 eventMessages.map((msg) => {
@@ -701,7 +717,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                   const quote: ChatReplyQuote = {
                     messageId: msg.id,
                     senderName: msg.senderName,
-                    textPreview: msg.text || (msg.voiceUrl ? 'Voice note' : msg.imageUrl ? 'Photo' : 'Message')
+                    textPreview: msg.text || (msg.voiceUrl ? txText('Voice note', 'Note vocale') : msg.imageUrl ? txText('Photo', 'Photo') : txText('Message', 'Message'))
                   };
                   return (
                     <SwipeToReplyBubble
@@ -720,7 +736,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                                   setEventMessages(storage.getEventMessages(activeChatEvent.id));
                                 }
                               }}
-                              title="Delete message"
+                              title={txText('Delete message', 'Supprimer le message')}
                               className="text-[#8A767E] hover:text-rose-600 transition cursor-pointer"
                             >
                               <Trash2 size={11} />
@@ -780,7 +796,9 @@ export const EventsView: React.FC<EventsViewProps> = ({
                     alt="Preview"
                     className="w-9 h-9 rounded-lg object-cover border border-[#FF4A70]/50"
                   />
-                  <span className="text-[11px] text-[#2D151E] font-medium">Photo attached</span>
+                  <span className="text-[11px] text-[#2D151E] font-medium">
+                    {txText('Photo attached', 'Photo jointe')}
+                  </span>
                 </div>
                 <button
                   type="button"
@@ -797,14 +815,14 @@ export const EventsView: React.FC<EventsViewProps> = ({
               activeChatEvent.creatorId !== currentUser.id ? (
                 <div className="p-2.5 bg-[#FAF4F0] border border-[#EFE3DB] rounded-xl text-center text-xs text-[#8A767E] flex items-center justify-center gap-2">
                   <Lock size={13} />
-                  <span>Only the event creator can post messages in this chat.</span>
+                  <span>{txText('Only the event creator can post messages in this chat.', 'Seul l’organisateur peut envoyer des messages ici.')}</span>
                 </div>
               ) : (
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => eventFileInputRef.current?.click()}
-                    title="Send photo"
+                    title={txText('Send photo', 'Envoyer une photo')}
                     className={`w-10 h-10 rounded-2xl border flex items-center justify-center shrink-0 transition cursor-pointer ${
                       eventChatPhoto
                         ? 'bg-[#FF4A70] text-white border-[#FF4A70]'
@@ -838,7 +856,11 @@ export const EventsView: React.FC<EventsViewProps> = ({
                         realtime.sendTyping(roomId, currentUser.id, currentUser.displayName, false);
                       }
                     }}
-                    placeholder={eventChatPhoto ? 'Add a message...' : 'Message event participants...'}
+                    placeholder={
+                      eventChatPhoto
+                        ? txText('Add a message...', 'Ajouter un message...')
+                        : txText('Message event participants...', 'Écrire aux participants...')
+                    }
                     className="flex-1 bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl py-2 px-3 text-xs text-[#2D151E] placeholder-[#8A767E] focus:outline-none focus:border-[#FF4A70]"
                   />
                   <button
@@ -888,8 +910,8 @@ export const EventsView: React.FC<EventsViewProps> = ({
             userName={currentUser.displayName}
             onRecordingComplete={(voiceData) => handleSendEventMessage(voiceData)}
             onCancel={() => setIsEventVoiceOpen(false)}
-            title="Send Event Voice Note"
-            description="Share a quick voice note with attendees."
+            title={txText('Send Event Voice Note', 'Envoyer une Note Vocale')}
+            description={txText('Share a quick voice note with attendees.', 'Partagez une courte note vocale avec les participants.')}
           />
         </div>
       )}
@@ -901,14 +923,14 @@ export const EventsView: React.FC<EventsViewProps> = ({
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <h3 className="text-sm font-bold text-[#2D151E] flex items-center gap-1.5">
                 <Share2 size={16} className="text-[#FF4A70]" />
-                <span>Share Event</span>
+                <span>{txText('Share Event', 'Partager l’événement')}</span>
               </h3>
               <button
                 type="button"
                 onClick={() => setShareModalEvent(null)}
                 className="text-[#8A767E] hover:text-[#2D151E] text-xs font-bold cursor-pointer"
               >
-                Close
+                {txText('Close', 'Fermer')}
               </button>
             </div>
 
@@ -942,7 +964,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                 rel="noopener noreferrer"
                 className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-100 transition"
               >
-                WhatsApp Status
+                {txText('WhatsApp Status', 'Statut WhatsApp')}
               </a>
               <a
                 href={`https://t.me/share/url?url=${encodeURIComponent(
@@ -979,7 +1001,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                   onClick={() => handleCopyLink(shareModalEvent)}
                   className="px-3.5 py-1.5 rounded-lg bg-[#FF4A70] text-white text-xs font-bold shrink-0 transition cursor-pointer"
                 >
-                  {copySuccess ? 'Copied!' : 'Copy'}
+                  {copySuccess ? txText('Copied!', 'Copié !') : txText('Copy', 'Copier')}
                 </button>
               </div>
             </div>
@@ -992,19 +1014,23 @@ export const EventsView: React.FC<EventsViewProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl my-6 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
-              <h3 className="text-sm font-bold text-[#2D151E]">Create New Event</h3>
+              <h3 className="text-sm font-bold text-[#2D151E]">
+                {txText('Create New Event', 'Créer un Événement')}
+              </h3>
               <button
                 type="button"
                 onClick={() => setIsCreateModalOpen(false)}
                 className="text-[#8A767E] hover:text-[#2D151E] text-xs font-bold cursor-pointer"
               >
-                Cancel
+                {txText('Cancel', 'Annuler')}
               </button>
             </div>
 
             <form onSubmit={handleCreateEvent} className="space-y-3">
               <div className="flex items-center justify-between text-[11px] bg-[#FAF4F0] px-3 py-1.5 rounded-xl border border-[#EFE3DB]">
-                <span className="text-[#8A767E]">Daily events created today:</span>
+                <span className="text-[#8A767E]">
+                  {txText('Daily events created today:', 'Événements créés aujourd’hui :')}
+                </span>
                 <span className="font-bold text-[#2D151E] tabular-nums">
                   {dailyCreatedCount} / {dailyLimit}
                 </span>
@@ -1019,7 +1045,9 @@ export const EventsView: React.FC<EventsViewProps> = ({
               {/* Post As Self vs Social Page */}
               {myOwnedPages.length > 0 && (
                 <div className="p-2.5 rounded-xl bg-[#FAF4F0] border border-[#E5D7CE] space-y-2">
-                  <p className="text-[11px] font-bold text-[#2D151E]">Host Event As:</p>
+                  <p className="text-[11px] font-bold text-[#2D151E]">
+                    {txText('Host Event As:', 'Organiser en tant que :')}
+                  </p>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -1030,7 +1058,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                           : 'bg-white text-[#8A767E] border-[#E5D7CE]'
                       }`}
                     >
-                      Myself
+                      {txText('Myself', 'Moi-même')}
                     </button>
                     <button
                       type="button"
@@ -1041,7 +1069,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                           : 'bg-white text-[#8A767E] border-[#E5D7CE]'
                       }`}
                     >
-                      My Page
+                      {txText('My Page', 'Ma Page')}
                     </button>
                   </div>
                   {newEvent.authorType === 'page' && (
@@ -1062,14 +1090,14 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  Event Title
+                  {txText('Event Title', 'Titre de l’événement')}
                 </label>
                 <input
                   type="text"
                   required
                   value={newEvent.title}
                   onChange={(e) => setNewEvent({ ...newEvent, title: e.target.value })}
-                  placeholder="e.g. Friday Night Hangout"
+                  placeholder={txText('e.g. Friday Night Hangout', 'ex : Soirée Vendredi Détente')}
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] placeholder-[#8A767E] focus:outline-none focus:border-[#FF4A70]"
                 />
               </div>
@@ -1077,7 +1105,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                    Town / City
+                    {txText('Town / City', 'Ville')}
                   </label>
                   <select
                     value={newEvent.town}
@@ -1096,14 +1124,14 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
                 <div>
                   <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                    Neighborhood / Area
+                    {txText('Neighborhood / Area', 'Quartier / Zone')}
                   </label>
                   <input
                     type="text"
                     required
                     value={newEvent.neighborhood}
                     onChange={(e) => setNewEvent({ ...newEvent, neighborhood: e.target.value })}
-                    placeholder="e.g. Bonapriso, Molyko"
+                    placeholder={txText('e.g. Bonapriso, Molyko', 'ex : Bonapriso, Molyko')}
                     className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] placeholder-[#8A767E] focus:outline-none focus:border-[#FF4A70]"
                   />
                 </div>
@@ -1118,13 +1146,13 @@ export const EventsView: React.FC<EventsViewProps> = ({
                     onChange={(e) => setNewEvent({ ...newEvent, isMultiDay: e.target.checked })}
                     className="accent-[#FF4A70]"
                   />
-                  <span>Event lasts more than 1 day</span>
+                  <span>{txText('Event lasts more than 1 day', 'L’événement dure plus d’un jour')}</span>
                 </label>
 
                 <div className={newEvent.isMultiDay ? 'grid grid-cols-2 gap-2' : ''}>
                   <div>
                     <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                      {newEvent.isMultiDay ? 'Start Date' : 'Event Date'}
+                      {newEvent.isMultiDay ? txText('Start Date', 'Date de début') : txText('Event Date', 'Date de l’événement')}
                     </label>
                     <input
                       type="date"
@@ -1137,7 +1165,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                   {newEvent.isMultiDay && (
                     <div>
                       <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                        End Date
+                        {txText('End Date', 'Date de fin')}
                       </label>
                       <input
                         type="date"
@@ -1155,7 +1183,9 @@ export const EventsView: React.FC<EventsViewProps> = ({
               {/* Native Clock Time Picker + Local Currency Ticket Price */}
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-semibold text-[#2D151E] mb-1">Time</label>
+                  <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                    {txText('Time', 'Heure')}
+                  </label>
                   <input
                     type="time"
                     required
@@ -1167,19 +1197,21 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
                 <div>
                   <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                    Ticket ({currencyMeta.label}, 0 = Free)
+                    {txText(`Ticket (${currencyMeta.label}, 0 = Free)`, `Billet (${currencyMeta.label}, 0 = Gratuit)`)}
                   </label>
                   <input
-                    type="number"
-                    min={0}
-                    step="any"
-                    value={newEvent.ticketPriceLocal}
-                    onChange={(e) =>
+                    type="text"
+                    inputMode="decimal"
+                    value={ticketPriceInput}
+                    onChange={(e) => {
+                      const raw = e.target.value.replace(/[^0-9.]/g, '');
+                      setTicketPriceInput(raw);
                       setNewEvent({
                         ...newEvent,
-                        ticketPriceLocal: Number(e.target.value) || 0
-                      })
-                    }
+                        ticketPriceLocal: parseFloat(raw) || 0
+                      });
+                    }}
+                    placeholder="0"
                     className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
                   />
                 </div>
@@ -1187,33 +1219,33 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  Optional Venue
+                  {txText('Optional Venue', 'Lieu (Optionnel)')}
                 </label>
                 <input
                   type="text"
                   value={newEvent.venue}
                   onChange={(e) => setNewEvent({ ...newEvent, venue: e.target.value })}
-                  placeholder="e.g. Green Terrace Lounge"
+                  placeholder={txText('e.g. Green Terrace Lounge', 'ex : Green Terrace Lounge')}
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] placeholder-[#8A767E] focus:outline-none focus:border-[#FF4A70]"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  Description
+                  {txText('Description', 'Description')}
                 </label>
                 <textarea
                   rows={2}
                   value={newEvent.description}
                   onChange={(e) => setNewEvent({ ...newEvent, description: e.target.value })}
-                  placeholder="Come chill and meet new people..."
+                  placeholder={txText('Come chill and meet new people...', 'Venez passer un bon moment et faire de nouvelles rencontres...')}
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] placeholder-[#8A767E] focus:outline-none focus:border-[#FF4A70] resize-none"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  Event Chat Mode
+                  {txText('Event Chat Mode', 'Mode de Discussion')}
                 </label>
                 <select
                   value={newEvent.chatMode}
@@ -1225,9 +1257,9 @@ export const EventsView: React.FC<EventsViewProps> = ({
                   }
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
                 >
-                  <option value="Open Chat">Open Chat (Everyone can chat & voice)</option>
-                  <option value="Creator Only">Creator Only (Announcements only)</option>
-                  <option value="Disabled">Disabled (No event chat)</option>
+                  <option value="Open Chat">{txText('Open Chat (Everyone can chat & voice)', 'Discussion ouverte (Tout le monde peut écrire et parler)')}</option>
+                  <option value="Creator Only">{txText('Creator Only (Announcements only)', 'Organisateur seul (Annonces uniquement)')}</option>
+                  <option value="Disabled">{txText('Disabled (No event chat)', 'Désactivé (Pas de discussion)')}</option>
                 </select>
               </div>
 
@@ -1235,20 +1267,20 @@ export const EventsView: React.FC<EventsViewProps> = ({
                 <div>
                   <div className="text-xs font-bold text-[#2D151E] flex items-center gap-1.5">
                     <Sparkles size={13} className="text-amber-500" />
-                    <span>3-Hour Spotlight Boost</span>
+                    <span>{txText('3-Hour Spotlight Boost', 'Mise en Avant 3h')}</span>
                   </div>
                   <p className="text-[10px] text-[#8A767E] mt-0.5">
-                    {currentUser.isPremium
-                      ? 'Pin event to top of feed for 3h.'
-                      : 'VIP perk: top placement for 3h.'}
+                    {hasVip
+                      ? txText('Pin event to top of feed for 3h.', 'Épingler en haut du fil pendant 3h.')
+                      : txText('VIP perk: top placement for 3h.', 'Avantage VIP : placement en haut pendant 3h.')}
                   </p>
                 </div>
                 <button
                   type="button"
-                  disabled={!currentUser.isPremium}
+                  disabled={!hasVip}
                   onClick={() => setNewEvent({ ...newEvent, useSpotlight: !newEvent.useSpotlight })}
                   className={`w-10 h-6 rounded-full transition-colors relative ${
-                    !currentUser.isPremium
+                    !hasVip
                       ? 'bg-[#E5D7CE] opacity-60 cursor-not-allowed'
                       : newEvent.useSpotlight
                       ? 'bg-amber-500 cursor-pointer'
@@ -1257,7 +1289,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                 >
                   <span
                     className={`w-4 h-4 rounded-full bg-white absolute top-1 transition-transform ${
-                      currentUser.isPremium && newEvent.useSpotlight ? 'right-1' : 'left-1'
+                      hasVip && newEvent.useSpotlight ? 'right-1' : 'left-1'
                     }`}
                   />
                 </button>
@@ -1267,7 +1299,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                 type="submit"
                 className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-extrabold text-xs shadow-md shadow-rose-500/25 transition hover:scale-[1.01] cursor-pointer"
               >
-                Publish Event
+                {txText('Publish Event', 'Publier l’événement')}
               </button>
             </form>
           </div>
@@ -1281,20 +1313,20 @@ export const EventsView: React.FC<EventsViewProps> = ({
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
                 <Ticket size={16} className="text-[#FF4A70]" />
-                <span>My Event Tickets ({myTickets.length})</span>
+                <span>{txText('My Event Tickets', 'Mes Billets')} ({myTickets.length})</span>
               </h3>
               <button
                 type="button"
                 onClick={() => setIsMyTicketsOpen(false)}
                 className="text-xs font-bold text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
               >
-                Close
+                {txText('Close', 'Fermer')}
               </button>
             </div>
 
             {myTickets.length === 0 ? (
               <p className="text-xs text-[#8A767E] text-center py-6">
-                No tickets issued yet. Tap "Get Ticket" on any event to receive your unique validation code.
+                {txText('No tickets issued yet. Tap "Get Ticket" on any event to receive your unique validation code.', 'Aucun billet pour le moment. Appuyez sur « Prendre un Billet » sur un événement.')}
               </p>
             ) : (
               <div className="space-y-2.5">
@@ -1316,7 +1348,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                               : 'bg-[#FF4A70]/10 text-[#FF4A70]'
                           }`}
                         >
-                          {tkt.status === 'checked_in' ? 'Checked In' : 'Valid'}
+                          {tkt.status === 'checked_in' ? txText('Checked In', 'Validé') : txText('Valid', 'Valide')}
                         </span>
                       </div>
                       <div className="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-[#EFE3DB]">
@@ -1333,7 +1365,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                           className="text-[11px] font-bold text-[#FF4A70] flex items-center gap-1 cursor-pointer"
                         >
                           <Copy size={12} />
-                          <span>{copiedTicketCode === tkt.ticketCode ? 'Copied' : 'Share Link'}</span>
+                          <span>{copiedTicketCode === tkt.ticketCode ? txText('Copied', 'Copié') : txText('Share Link', 'Lien')}</span>
                         </button>
                       </div>
                     </div>
@@ -1352,21 +1384,21 @@ export const EventsView: React.FC<EventsViewProps> = ({
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
                 <QrCode size={16} className="text-[#FF4A70]" />
-                <span>Verify Event Ticket</span>
+                <span>{txText('Verify Event Ticket', 'Vérifier un Billet')}</span>
               </h3>
               <button
                 type="button"
                 onClick={() => setIsVerifyTicketOpen(false)}
                 className="text-xs font-bold text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
               >
-                Close
+                {txText('Close', 'Fermer')}
               </button>
             </div>
 
             <form onSubmit={handleVerifySubmit} className="space-y-3">
               <div>
                 <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  Enter Ticket Code (e.g. TCK-7F92K8)
+                  {txText('Enter Ticket Code (e.g. TCK-7F92K8)', 'Saisir le code du billet (ex : TCK-7F92K8)')}
                 </label>
                 <input
                   type="text"
@@ -1394,7 +1426,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                 type="submit"
                 className="w-full py-2.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer shadow-md"
               >
-                Verify & Check In
+                {txText('Verify & Check In', 'Vérifier et Valider')}
               </button>
             </form>
           </div>

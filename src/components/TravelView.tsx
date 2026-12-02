@@ -11,7 +11,10 @@ import {
 import { storage } from '../utils/storage';
 import { realtime } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
+import { useTranslation } from '../utils/i18n';
 import { PresenceBadge } from './PresenceBadge';
+import { StarRatingDisplay } from './StarRatingDisplay';
+import { EscrowConfirmModal } from './EscrowConfirmModal';
 import { AudioPlayer } from './AudioPlayer';
 import { AudioRecorder } from './AudioRecorder';
 import { RecordedAudioData } from '../utils/audio';
@@ -58,7 +61,8 @@ import {
   EyeOff,
   Sparkles,
   ChevronUp,
-  ChevronDown
+  ChevronDown,
+  RotateCcw
 } from 'lucide-react';
 
 interface TravelViewProps {
@@ -71,27 +75,6 @@ interface TravelViewProps {
   onOpenKYC?: () => void;
 }
 
-const TRAVEL_ESCROW_OPTIONS: Record<
-  EscrowPlan,
-  { label: string; short: string; desc: string }
-> = {
-  full_hold: {
-    label: '100% Hold Until Arrival',
-    short: 'Escrow: 100% Hold',
-    desc: 'Full fare stays safely locked in escrow until the ride finishes.'
-  },
-  split_30_70: {
-    label: '30% On Boarding / 70% On Finish',
-    short: 'Escrow: 30% / 70% Split',
-    desc: '30% releases upon boarding code verification; 70% releases when completed.'
-  },
-  upfront_locked: {
-    label: 'Upfront Milestone Lock',
-    short: 'Escrow: Milestone Lock',
-    desc: 'Fare reserved in escrow and released per verified trip milestones.'
-  }
-};
-
 export const TravelView: React.FC<TravelViewProps> = ({
   currentUser,
   isGuest = false,
@@ -101,11 +84,51 @@ export const TravelView: React.FC<TravelViewProps> = ({
   onRefreshUser,
   onOpenKYC
 }) => {
+  const { lang } = useTranslation();
   const [subTab, setSubTab] = useState<'find' | 'offer' | 'trips'>('find');
   const [rides, setRides] = useState<TravelRide[]>(storage.getTravelRides());
   const [bookings, setBookings] = useState<RideBooking[]>(storage.getRideBookings());
 
   const currencyMeta = getCurrencyMeta(currentUser);
+
+  const TRAVEL_ESCROW_OPTIONS: Record<
+    EscrowPlan,
+    { label: string; short: string; desc: string }
+  > = {
+    full_hold: {
+      label: lang === 'fr' ? '100% Bloqué jusqu’à l’arrivée' : '100% Hold Until Arrival',
+      short: lang === 'fr' ? 'Séquestre : 100% Bloqué' : 'Escrow: 100% Hold',
+      desc:
+        lang === 'fr'
+          ? 'Le tarif complet reste protégé sous séquestre jusqu’à la fin du trajet.'
+          : 'Full fare stays safely locked in escrow until the ride finishes.'
+    },
+    split_30_70: {
+      label: lang === 'fr' ? '30% à l’embarquement / 70% à l’arrivée' : '30% On Boarding / 70% On Finish',
+      short: lang === 'fr' ? 'Séquestre : 30% / 70%' : 'Escrow: 30% / 70% Split',
+      desc:
+        lang === 'fr'
+          ? '30% libérés à la validation du code d’embarquement ; 70% à l’arrivée.'
+          : '30% releases upon boarding code verification; 70% releases when completed.'
+    },
+    upfront_locked: {
+      label: lang === 'fr' ? 'Déblocage par paliers vérifiés' : 'Upfront Milestone Lock',
+      short: lang === 'fr' ? 'Séquestre : Paliers' : 'Escrow: Milestone Lock',
+      desc:
+        lang === 'fr'
+          ? 'Tarif réservé sous séquestre et libéré selon l’avancement vérifié.'
+          : 'Fare reserved in escrow and released per verified trip milestones.'
+    }
+  };
+
+  const luggageLabel = (val: TravelRide['luggageAllowance'] | string) => {
+    if (lang !== 'fr') return val;
+    if (val === 'Small Bag') return 'Petit sac';
+    if (val === 'Medium Suitcase') return 'Valise moyenne';
+    if (val === 'Large Luggage') return 'Grand bagage';
+    if (val === 'Extra Cargo') return 'Colis / Cargo';
+    return val;
+  };
 
   // Filters
   const [filterFrom, setFilterFrom] = useState('');
@@ -124,13 +147,13 @@ export const TravelView: React.FC<TravelViewProps> = ({
   );
   const [alertDates, setAlertDates] = useState<string[]>([]);
 
-  // Offer Ride State
+  // Offer Ride State (string-backed totalSeatsStr & pricePerSeatLocal)
   const [offerForm, setOfferForm] = useState({
     fromTown: currentUser.town || 'Bamenda',
     toTown: 'Douala',
     departureDate: new Date(Date.now() + 86400000).toISOString().split('T')[0],
     departureTime: '07:00',
-    totalSeats: 4,
+    totalSeatsStr: '4',
     pricePerSeatLocal: String(cfaToLocalAmount(6000, currentUser)),
     luggageAllowance: 'Medium Suitcase' as TravelRide['luggageAllowance'],
     escrowPlan: 'full_hold' as EscrowPlan,
@@ -139,8 +162,13 @@ export const TravelView: React.FC<TravelViewProps> = ({
     passengerInstructions: ''
   });
 
-  // Booking & Boarding
+  // Booking & Boarding + Escrow Confirmation Prompt
   const [seatCountByRide, setSeatCountByRide] = useState<Record<string, number>>({});
+  const [pendingBookConfirm, setPendingBookConfirm] = useState<{
+    ride: TravelRide;
+    seats: number;
+    totalCfa: number;
+  } | null>(null);
   const [verifyCodeByRide, setVerifyCodeByRide] = useState<Record<string, string>>({});
   const [partialPayByBooking, setPartialPayByBooking] = useState<Record<string, string>>({});
 
@@ -264,7 +292,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
     if (Number.isNaN(parsed.getTime())) {
       return timeStr ? `${dateStr} • ${timeStr}` : dateStr;
     }
-    const formattedDate = parsed.toLocaleDateString([], {
+    const formattedDate = parsed.toLocaleDateString(lang === 'fr' ? 'fr-FR' : [], {
       year: 'numeric',
       month: 'short',
       day: 'numeric'
@@ -276,7 +304,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
     if (!iso) return 'N/A';
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return iso;
-    return d.toLocaleString([], {
+    return d.toLocaleString(lang === 'fr' ? 'fr-FR' : [], {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
@@ -306,7 +334,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
     }
     const days = Math.floor(hours / 24);
     const remHours = hours % 24;
-    return remHours > 0 ? `${days}d ${remHours}h ${mins}m` : `${days}d ${mins}m`;
+    return remHours > 0 ? `${days}j ${remHours}h ${mins}m` : `${days}${lang === 'fr' ? 'j' : 'd'} ${mins}m`;
   };
 
   const handleVehiclePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -326,21 +354,40 @@ export const TravelView: React.FC<TravelViewProps> = ({
     e.preventDefault();
     if (!requireSimpleAccess()) return;
     if (!isKYCApproved) {
-      setFeedback({ type: 'error', message: 'Approved ID Verification (KYC) is required to offer rides.' });
+      setFeedback({
+        type: 'error',
+        message:
+          lang === 'fr'
+            ? "La vérification d'identité (KYC) est requise pour proposer un trajet."
+            : 'Approved ID Verification (KYC) is required to offer rides.'
+      });
       return;
     }
     if (offerForm.fromTown === offerForm.toTown) {
-      setFeedback({ type: 'error', message: 'Departure and arrival towns must be different.' });
+      setFeedback({
+        type: 'error',
+        message:
+          lang === 'fr'
+            ? 'Les villes de départ et d’arrivée doivent être différentes.'
+            : 'Departure and arrival towns must be different.'
+      });
       return;
     }
     if (!offerForm.plateNumber.trim()) {
-      setFeedback({ type: 'error', message: 'Please enter the vehicle plate number.' });
+      setFeedback({
+        type: 'error',
+        message:
+          lang === 'fr'
+            ? 'Veuillez saisir la plaque d’immatriculation du véhicule.'
+            : 'Please enter the vehicle plate number.'
+      });
       return;
     }
 
+    const seatsNum = Math.max(1, Math.min(14, parseInt(offerForm.totalSeatsStr, 10) || 1));
     const seatCfa = Math.max(
       500,
-      localToCfaAmount(Number(offerForm.pricePerSeatLocal) || 0, currentUser)
+      localToCfaAmount(parseFloat(offerForm.pricePerSeatLocal) || 0, currentUser)
     );
 
     const newRide: TravelRide = {
@@ -353,8 +400,8 @@ export const TravelView: React.FC<TravelViewProps> = ({
       toTown: offerForm.toTown,
       departureDate: offerForm.departureDate,
       departureTime: offerForm.departureTime,
-      totalSeats: offerForm.totalSeats,
-      availableSeats: offerForm.totalSeats,
+      totalSeats: seatsNum,
+      availableSeats: seatsNum,
       priceSparksPerSeat: Math.round(seatCfa / 500),
       priceCfaPerSeat: seatCfa,
       luggageAllowance: offerForm.luggageAllowance,
@@ -370,20 +417,42 @@ export const TravelView: React.FC<TravelViewProps> = ({
     storage.triggerMatchingTravelAlerts(newRide);
     setFeedback({
       type: 'success',
-      message: `Ride posted: ${newRide.fromTown} → ${newRide.toTown}! Route subscribers notified.`
+      message:
+        lang === 'fr'
+          ? `Trajet publié : ${newRide.fromTown} → ${newRide.toTown} ! Abonnés notifiés.`
+          : `Ride posted: ${newRide.fromTown} → ${newRide.toTown}! Route subscribers notified.`
     });
     refreshAll();
     setSubTab('trips');
   };
 
+  // Item 7: Prompt before locking escrow when booking a ride
   const handleBookRide = (ride: TravelRide) => {
     if (!requireSimpleAccess()) return;
     const seats = seatCountByRide[ride.id] || 1;
+    const totalCfa = seats * getRideSeatCfa(ride);
+    setPendingBookConfirm({ ride, seats, totalCfa });
+  };
+
+  const handleConfirmBookRide = () => {
+    if (!pendingBookConfirm) return;
+    const { ride, seats } = pendingBookConfirm;
+    setPendingBookConfirm(null);
+
     const res = storage.bookTravelRide(ride.id, currentUser, seats);
     setFeedback({ type: res.success ? 'success' : 'error', message: res.message });
     if (res.success) {
       refreshAll();
       setSubTab('trips');
+    }
+  };
+
+  // Item 8: Automatic 24-Hour Trip Cancellation Refund
+  const handlePassengerCancelBooking = (booking: RideBooking) => {
+    const res = storage.cancelRideBookingByPassenger(booking.id, currentUser.id);
+    setFeedback({ type: res.success ? 'success' : 'error', message: res.message });
+    if (res.success) {
+      refreshAll();
     }
   };
 
@@ -420,7 +489,10 @@ export const TravelView: React.FC<TravelViewProps> = ({
     setDisputeReason('');
     setFeedback({
       type: 'success',
-      message: 'Dispute submitted to Admin Arbitration queue.'
+      message:
+        lang === 'fr'
+          ? 'Litige envoyé à la file d’arbitrage Admin.'
+          : 'Dispute submitted to Admin Arbitration queue.'
     });
     refreshAll();
   };
@@ -443,7 +515,13 @@ export const TravelView: React.FC<TravelViewProps> = ({
       );
       storage.setTravelRides(updated);
       setRides(updated);
-      setFeedback({ type: 'success', message: 'Consented live GPS ping updated for trip passengers.' });
+      setFeedback({
+        type: 'success',
+        message:
+          lang === 'fr'
+            ? 'Position GPS en direct partagée avec les passagers.'
+            : 'Consented live GPS ping updated for trip passengers.'
+      });
     };
 
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
@@ -529,7 +607,10 @@ export const TravelView: React.FC<TravelViewProps> = ({
         if (!recipientId) {
           setFeedback({
             type: 'error',
-            message: 'Select a passenger inquiry or wait for a passenger to message you privately first.'
+            message:
+              lang === 'fr'
+                ? 'Sélectionnez un passager ou attendez son premier message privé.'
+                : 'Select a passenger inquiry or wait for a passenger to message you privately first.'
           });
           return;
         }
@@ -545,7 +626,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
       recipientId,
       senderId: currentUser.id,
       senderName: currentUser.displayName,
-      text: text || (voiceData ? '' : imageUrl ? 'Sent a photo' : ''),
+      text: text || (voiceData ? '' : imageUrl ? (lang === 'fr' ? 'A envoyé une photo' : 'Sent a photo') : ''),
       imageUrl: imageUrl || undefined,
       voiceUrl: voiceData?.blobUrl,
       voiceDuration: voiceData?.duration,
@@ -581,7 +662,11 @@ export const TravelView: React.FC<TravelViewProps> = ({
     setFeedback({
       type: 'success',
       message: hideInForum
-        ? 'Your name is now hidden in this ride group forum.'
+        ? lang === 'fr'
+          ? 'Votre nom est maintenant masqué dans ce forum.'
+          : 'Your name is now hidden in this ride group forum.'
+        : lang === 'fr'
+        ? 'Vous êtes maintenant visible dans ce forum.'
         : 'You are now visible in this ride group forum.'
     });
   };
@@ -600,7 +685,9 @@ export const TravelView: React.FC<TravelViewProps> = ({
       driverName: currentUser.displayName,
       driverPhoto: currentUser.profilePicture,
       rating: passengerStars,
-      comment: passengerReviewText.trim() || 'Punctual and respectful passenger.',
+      comment:
+        passengerReviewText.trim() ||
+        (lang === 'fr' ? 'Passager ponctuel et respectueux.' : 'Punctual and respectful passenger.'),
       createdAt: new Date().toISOString()
     };
     storage.addPassengerRating(rating);
@@ -609,7 +696,10 @@ export const TravelView: React.FC<TravelViewProps> = ({
     setPassengerReviewText('');
     setFeedback({
       type: 'success',
-      message: `Thank you! Rated ${booking.passengerName} ${passengerStars}★ to help future drivers.`
+      message:
+        lang === 'fr'
+          ? `Merci ! Vous avez noté ${booking.passengerName} (${passengerStars}★) pour aider les autres chauffeurs.`
+          : `Thank you! Rated ${booking.passengerName} ${passengerStars}★ to help future drivers.`
     });
     refreshAll();
   };
@@ -663,7 +753,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
     });
 
     const visibleForumMembers = [
-      { id: ride.driverId, name: `${ride.driverName} (Driver)` },
+      { id: ride.driverId, name: `${ride.driverName} (${lang === 'fr' ? 'Chauffeur' : 'Driver'})` },
       ...bookedForRide
         .filter(
           (b) =>
@@ -699,7 +789,13 @@ export const TravelView: React.FC<TravelViewProps> = ({
                     : 'text-[#8A767E]'
                 }`}
               >
-                {isDriver ? 'Private Inquiries' : 'Private with Driver'}
+                {isDriver
+                  ? lang === 'fr'
+                    ? 'Demandes Privées'
+                    : 'Private Inquiries'
+                  : lang === 'fr'
+                  ? 'Privé avec Chauffeur'
+                  : 'Private with Driver'}
               </button>
               <button
                 type="button"
@@ -707,7 +803,10 @@ export const TravelView: React.FC<TravelViewProps> = ({
                   if (!canAccessForum) {
                     setFeedback({
                       type: 'error',
-                      message: 'Book a seat on this ride to unlock the Group Ride Forum.'
+                      message:
+                        lang === 'fr'
+                          ? 'Réservez une place pour débloquer le Forum du trajet.'
+                          : 'Book a seat on this ride to unlock the Group Ride Forum.'
                     });
                     return;
                   }
@@ -722,14 +821,16 @@ export const TravelView: React.FC<TravelViewProps> = ({
                 }`}
               >
                 {!canAccessForum && <Lock size={10} />}
-                <span>Group Forum ({bookedForRide.length + 1})</span>
+                <span>
+                  {lang === 'fr' ? 'Forum Groupe' : 'Group Forum'} ({bookedForRide.length + 1})
+                </span>
               </button>
             </div>
             <button
               type="button"
               onClick={() => setExpandedChatRideId(null)}
               className="p-1 rounded-full bg-[#FAF4F0] text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
-              title="Close ride chat"
+              title={lang === 'fr' ? 'Fermer le chat' : 'Close ride chat'}
             >
               <X size={13} />
             </button>
@@ -756,7 +857,9 @@ export const TravelView: React.FC<TravelViewProps> = ({
                   className="accent-[#FF4A70] w-3.5 h-3.5"
                 />
                 <EyeOff size={10} className="text-[#8A767E]" />
-                <span>Don&apos;t appear in ride forum</span>
+                <span>
+                  {lang === 'fr' ? 'Masquer mon nom dans le forum' : "Don't appear in ride forum"}
+                </span>
               </label>
             )}
           </div>
@@ -766,13 +869,15 @@ export const TravelView: React.FC<TravelViewProps> = ({
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
               {privateThreadUserIds.length === 0 ? (
                 <span className="text-[10px] text-[#8A767E]">
-                  No passenger private inquiries yet.
+                  {lang === 'fr'
+                    ? 'Aucune demande privée de passager pour le moment.'
+                    : 'No passenger private inquiries yet.'}
                 </span>
               ) : (
                 privateThreadUserIds.map((pid) => {
                   const pu = allUsers.find((u) => u.id === pid);
                   const bInfo = bookedForRide.find((b) => b.passengerId === pid);
-                  const label = pu?.displayName || bInfo?.passengerName || 'Passenger';
+                  const label = pu?.displayName || bInfo?.passengerName || (lang === 'fr' ? 'Passager' : 'Passenger');
                   return (
                     <button
                       key={pid}
@@ -790,7 +895,13 @@ export const TravelView: React.FC<TravelViewProps> = ({
                       }`}
                     >
                       {label}
-                      {bInfo ? ' (Booked)' : ' (Inquiry)'}
+                      {bInfo
+                        ? lang === 'fr'
+                          ? ' (Réservé)'
+                          : ' (Booked)'
+                        : lang === 'fr'
+                        ? ' (Question)'
+                        : ' (Inquiry)'}
                     </button>
                   );
                 })
@@ -801,7 +912,9 @@ export const TravelView: React.FC<TravelViewProps> = ({
           {/* Visible Forum Participants Bar */}
           {activeTab === 'forum' && (
             <div className="flex items-center gap-1.5 flex-wrap text-[10px] text-[#8A767E]">
-              <span className="font-bold text-[#2D151E]">Members:</span>
+              <span className="font-bold text-[#2D151E]">
+                {lang === 'fr' ? 'Membres :' : 'Members:'}
+              </span>
               {visibleForumMembers.map((m) => (
                 <span
                   key={m.id}
@@ -820,8 +933,14 @@ export const TravelView: React.FC<TravelViewProps> = ({
             <p className="text-center text-[11px] text-[#8A767E] py-4">
               {activeTab === 'private'
                 ? isDriver
-                  ? 'Private 1-on-1 messages with prospective or booked passengers appear here.'
+                  ? lang === 'fr'
+                    ? 'Vos messages privés 1-à-1 avec les passagers apparaissent ici.'
+                    : 'Private 1-on-1 messages with prospective or booked passengers appear here.'
+                  : lang === 'fr'
+                  ? 'Posez vos questions au chauffeur sur le point de rendez-vous ou les bagages avant de réserver.'
                   : 'Ask the driver about pickup point, luggage, or departure time before booking.'
+                : lang === 'fr'
+                ? 'Forum débloqué ! Coordonnez le départ avec le chauffeur et les passagers par texte, photo ou note vocale.'
                 : 'Group Ride Forum unlocked! Coordinate pickup with your driver & fellow passengers via text, photo, or voice note.'}
             </p>
           ) : (
@@ -834,11 +953,23 @@ export const TravelView: React.FC<TravelViewProps> = ({
                 m.senderId !== ride.driverId &&
                 (Boolean(senderBooking?.hideInForum) ||
                   (ride.hiddenForumUserIds || []).includes(m.senderId));
-              const displaySender = isHiddenSender ? 'Anonymous Passenger' : m.senderName;
+              const displaySender = isHiddenSender
+                ? lang === 'fr'
+                  ? 'Passager Anonyme'
+                  : 'Anonymous Passenger'
+                : m.senderName;
               const quote: ChatReplyQuote = {
                 messageId: m.id,
                 senderName: displaySender,
-                textPreview: m.text || (m.isVoiceNote ? 'Voice note' : m.imageUrl ? 'Photo' : 'Message')
+                textPreview:
+                  m.text ||
+                  (m.isVoiceNote
+                    ? lang === 'fr'
+                      ? 'Note vocale'
+                      : 'Voice note'
+                    : m.imageUrl
+                    ? 'Photo'
+                    : 'Message')
               };
 
               return (
@@ -861,7 +992,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                               }));
                             }
                           }}
-                          title="Delete message"
+                          title={lang === 'fr' ? 'Supprimer' : 'Delete message'}
                           className="text-[#8A767E] hover:text-rose-600 transition cursor-pointer"
                         >
                           <Trash2 size={10} />
@@ -896,7 +1027,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                           <AudioPlayer
                             audioUrl={m.voiceUrl}
                             duration={m.voiceDuration || 4}
-                            userName={mine ? 'You' : displaySender}
+                            userName={mine ? (lang === 'fr' ? 'Moi' : 'You') : displaySender}
                             seed={m.id}
                             compact={false}
                           />
@@ -926,7 +1057,9 @@ export const TravelView: React.FC<TravelViewProps> = ({
                 alt="Preview"
                 className="w-8 h-8 rounded-lg object-cover border border-[#FF4A70]"
               />
-              <span className="font-bold text-[#2D151E]">Photo ready</span>
+              <span className="font-bold text-[#2D151E]">
+                {lang === 'fr' ? 'Photo prête' : 'Photo ready'}
+              </span>
             </div>
             <button
               type="button"
@@ -951,7 +1084,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
         >
           <label
             className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] border border-[#E5D7CE] cursor-pointer shrink-0"
-            title="Send photo"
+            title={lang === 'fr' ? 'Envoyer une photo' : 'Send photo'}
           >
             <ImageIcon size={14} />
             <input
@@ -965,7 +1098,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
             type="button"
             onClick={() => setVoiceOpenForRideId(ride.id)}
             className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#FF4A70] border border-[#E5D7CE] cursor-pointer shrink-0"
-            title="Send voice note"
+            title={lang === 'fr' ? 'Envoyer note vocale' : 'Send voice note'}
           >
             <Mic size={14} />
           </button>
@@ -987,9 +1120,15 @@ export const TravelView: React.FC<TravelViewProps> = ({
             }}
             placeholder={
               activeTab === 'forum'
-                ? 'Message group ride forum...'
+                ? lang === 'fr'
+                  ? 'Message au forum du trajet...'
+                  : 'Message group ride forum...'
                 : isDriver
-                ? 'Reply privately to passenger...'
+                ? lang === 'fr'
+                  ? 'Répondre en privé au passager...'
+                  : 'Reply privately to passenger...'
+                : lang === 'fr'
+                ? 'Contacter le chauffeur en privé...'
                 : 'Message driver privately...'
             }
             className="flex-1 min-w-0 bg-[#FAF4F0] border border-[#E5D7CE] rounded-full px-3 py-1.5 text-xs text-[#2D151E] focus:outline-none"
@@ -1010,7 +1149,13 @@ export const TravelView: React.FC<TravelViewProps> = ({
     e.preventDefault();
     if (!requireSimpleAccess()) return;
     if (alertFrom === alertTo) {
-      setFeedback({ type: 'error', message: 'Departure and destination towns must differ.' });
+      setFeedback({
+        type: 'error',
+        message:
+          lang === 'fr'
+            ? 'Les villes de départ et de destination doivent être différentes.'
+            : 'Departure and destination towns must differ.'
+      });
       return;
     }
     const targetDates = alertDates.length > 0 ? alertDates : alertDateDraft ? [alertDateDraft] : [];
@@ -1037,7 +1182,10 @@ export const TravelView: React.FC<TravelViewProps> = ({
     if (!hasBookedDriver(reviewTargetRide.driverId)) {
       setFeedback({
         type: 'error',
-        message: 'Only passengers who have booked a ride with this driver can submit a review.'
+        message:
+          lang === 'fr'
+            ? 'Seuls les passagers ayant réservé avec ce chauffeur peuvent publier un avis.'
+            : 'Only passengers who have booked a ride with this driver can submit a review.'
       });
       return;
     }
@@ -1054,7 +1202,10 @@ export const TravelView: React.FC<TravelViewProps> = ({
       createdAt: new Date().toISOString()
     });
     setReviewComment('');
-    setFeedback({ type: 'success', message: 'Driver review posted!' });
+    setFeedback({
+      type: 'success',
+      message: lang === 'fr' ? 'Avis sur le chauffeur publié !' : 'Driver review posted!'
+    });
     refreshAll();
   };
 
@@ -1108,11 +1259,15 @@ export const TravelView: React.FC<TravelViewProps> = ({
         <div>
           <h2 className="text-lg font-black text-[#2D151E] flex items-center gap-2">
             <Car size={18} className="text-[#FF4A70]" />
-            <span>Travel & Ride-Sharing</span>
+            <span>{lang === 'fr' ? 'Voyages & Covoiturage' : 'Travel & Ride-Sharing'}</span>
           </h2>
           <p className="text-[11px] text-[#8A767E]">
             {isGuest
-              ? 'Public routes • Register to book seats, set alerts & message drivers'
+              ? lang === 'fr'
+                ? 'Trajets publics • Inscrivez-vous pour réserver, activer les alertes & discuter'
+                : 'Public routes • Register to book seats, set alerts & message drivers'
+              : lang === 'fr'
+              ? '75+ villes • Séquestre protégé • Code embarquement 8 caractères'
               : '75+ towns • Escrow protection • 8-char boarding codes'}
           </p>
         </div>
@@ -1150,7 +1305,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
             subTab === 'find' ? 'bg-white text-[#FF4A70] shadow-xs' : 'text-[#8A767E]'
           }`}
         >
-          Find a Ride
+          {lang === 'fr' ? 'Trouver' : 'Find a Ride'}
         </button>
         <button
           type="button"
@@ -1162,7 +1317,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
             subTab === 'offer' ? 'bg-white text-[#FF4A70] shadow-xs' : 'text-[#8A767E]'
           }`}
         >
-          Offer a Ride
+          {lang === 'fr' ? 'Proposer' : 'Offer a Ride'}
         </button>
         <button
           type="button"
@@ -1174,7 +1329,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
             subTab === 'trips' ? 'bg-white text-[#FF4A70] shadow-xs' : 'text-[#8A767E]'
           }`}
         >
-          My Trips ({myDriverRides.length + myPassengerBookings.length})
+          {lang === 'fr' ? 'Mes Trajets' : 'My Trips'} ({myDriverRides.length + myPassengerBookings.length})
         </button>
       </div>
 
@@ -1189,7 +1344,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                 onChange={(e) => setFilterFrom(e.target.value)}
                 className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs text-[#2D151E]"
               >
-                <option value="">From: Any Town</option>
+                <option value="">{lang === 'fr' ? 'Départ : Toute ville' : 'From: Any Town'}</option>
                 {CAMEROON_TOWN_NAMES.map((t) => (
                   <option key={t} value={t}>
                     {t}
@@ -1201,7 +1356,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                 onChange={(e) => setFilterTo(e.target.value)}
                 className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs text-[#2D151E]"
               >
-                <option value="">To: Any Town</option>
+                <option value="">{lang === 'fr' ? 'Destination : Toute ville' : 'To: Any Town'}</option>
                 {CAMEROON_TOWN_NAMES.map((t) => (
                   <option key={t} value={t}>
                     {t}
@@ -1223,7 +1378,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
               >
                 {[1, 2, 3, 4].map((n) => (
                   <option key={n} value={n}>
-                    {n}+ Seats
+                    {n}+ {lang === 'fr' ? 'places' : 'Seats'}
                   </option>
                 ))}
               </select>
@@ -1232,15 +1387,17 @@ export const TravelView: React.FC<TravelViewProps> = ({
                 onChange={(e) => setFilterLuggage(e.target.value)}
                 className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-[11px] text-[#2D151E]"
               >
-                <option value="">Any Luggage</option>
-                <option value="Small Bag">Small Bag</option>
-                <option value="Medium Suitcase">Medium Suitcase</option>
-                <option value="Large Luggage">Large Luggage</option>
-                <option value="Extra Cargo">Extra Cargo</option>
+                <option value="">{lang === 'fr' ? 'Tous bagages' : 'Any Luggage'}</option>
+                <option value="Small Bag">{luggageLabel('Small Bag')}</option>
+                <option value="Medium Suitcase">{luggageLabel('Medium Suitcase')}</option>
+                <option value="Large Luggage">{luggageLabel('Large Luggage')}</option>
+                <option value="Extra Cargo">{luggageLabel('Extra Cargo')}</option>
               </select>
             </div>
             <div className="flex items-center justify-between text-[11px] text-[#8A767E] pt-1">
-              <span>Max Price: {formatMoney(filterMaxCfa, currentUser)}</span>
+              <span>
+                {lang === 'fr' ? 'Prix max :' : 'Max Price:'} {formatMoney(filterMaxCfa, currentUser)}
+              </span>
               <input
                 type="range"
                 min={1000}
@@ -1255,10 +1412,12 @@ export const TravelView: React.FC<TravelViewProps> = ({
             {/* Paid Route Alert CTA (500 CFA) */}
             <div className="pt-2 border-t border-[#F2E7DF] flex items-center justify-between gap-2 flex-wrap">
               <div className="text-[11px] text-[#8A767E]">
-                Want instant alerts when a ride opens on your dates?
+                {lang === 'fr'
+                  ? 'Recevez une alerte dès qu’un trajet ouvre à vos dates :'
+                  : 'Want instant alerts when a ride opens on your dates?'}
                 {myRouteAlerts.length > 0 && (
                   <span className="ml-1 font-bold text-emerald-700">
-                    ({myRouteAlerts.length} active)
+                    ({myRouteAlerts.length} {lang === 'fr' ? 'actives' : 'active'})
                   </span>
                 )}
               </div>
@@ -1273,14 +1432,26 @@ export const TravelView: React.FC<TravelViewProps> = ({
                 className="py-1.5 px-3 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[#2D151E] text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <BellRing size={12} className="text-[#FF4A70]" />
-                <span>Route Alert ({formatMoney(500, currentUser)})</span>
+                <span>
+                  {lang === 'fr' ? 'Alerte Trajet' : 'Route Alert'} ({formatMoney(500, currentUser)})
+                </span>
               </button>
             </div>
           </div>
 
           {filterTo && (
             <p className="text-[11px] text-[#8A767E] px-1">
-              Sorted by highest-rated drivers heading to <strong className="text-[#2D151E]">{filterTo}</strong>.
+              {lang === 'fr' ? (
+                <>
+                  Classés par les chauffeurs les mieux notés vers{' '}
+                  <strong className="text-[#2D151E]">{filterTo}</strong>.
+                </>
+              ) : (
+                <>
+                  Sorted by highest-rated drivers heading to{' '}
+                  <strong className="text-[#2D151E]">{filterTo}</strong>.
+                </>
+              )}
             </p>
           )}
 
@@ -1288,9 +1459,13 @@ export const TravelView: React.FC<TravelViewProps> = ({
           {filteredRides.length === 0 ? (
             <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center space-y-2">
               <Car size={24} className="mx-auto text-[#FF4A70]" />
-              <p className="text-sm font-bold text-[#2D151E]">No Matching Rides</p>
+              <p className="text-sm font-bold text-[#2D151E]">
+                {lang === 'fr' ? 'Aucun trajet correspondant' : 'No Matching Rides'}
+              </p>
               <p className="text-xs text-[#8A767E]">
-                Adjust your town/date filters or activate a {formatMoney(500, currentUser)} Route Alert to get notified automatically.
+                {lang === 'fr'
+                  ? `Modifiez vos filtres ou activez une Alerte Trajet (${formatMoney(500, currentUser)}) pour être prévenu automatiquement.`
+                  : `Adjust your town/date filters or activate a ${formatMoney(500, currentUser)} Route Alert to get notified automatically.`}
               </p>
             </div>
           ) : (
@@ -1327,7 +1502,9 @@ export const TravelView: React.FC<TravelViewProps> = ({
                       <span className="text-sm font-black text-[#FF4A70]">
                         {formatMoney(seatPriceCfa, currentUser)}
                       </span>
-                      <span className="block text-[10px] text-[#8A767E]">per seat</span>
+                      <span className="block text-[10px] text-[#8A767E]">
+                        {lang === 'fr' ? 'par place' : 'per seat'}
+                      </span>
                     </div>
                   </div>
 
@@ -1347,7 +1524,14 @@ export const TravelView: React.FC<TravelViewProps> = ({
                           <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-extrabold">
                             <Award size={10} />
                             <span>
-                              {completedCount} completed {completedCount === 1 ? 'ride' : 'rides'}
+                              {completedCount}{' '}
+                              {lang === 'fr'
+                                ? completedCount === 1
+                                  ? 'trajet effectué'
+                                  : 'trajets effectués'
+                                : completedCount === 1
+                                ? 'completed ride'
+                                : 'completed rides'}
                             </span>
                           </span>
                           <button
@@ -1357,24 +1541,26 @@ export const TravelView: React.FC<TravelViewProps> = ({
                               setReviewRating(5);
                               setReviewComment('');
                             }}
-                            className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-extrabold cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-extrabold cursor-pointer"
                           >
-                            <Star size={10} className="fill-amber-400 text-amber-500" />
-                            <span>
-                              {driverRating.count > 0
-                                ? `${driverRating.average} (${driverRating.count})`
-                                : 'Reviews (0)'}
-                            </span>
+                            <StarRatingDisplay
+                              rating={driverRating.average}
+                              count={driverRating.count}
+                              size={10}
+                              showNumeric={false}
+                            />
                           </button>
                         </div>
                         <p className="text-[10px] text-[#8A767E] truncate mt-0.5">
-                          Plate: <span className="font-mono font-bold">{ride.plateNumber}</span> •{' '}
-                          {ride.luggageAllowance}
+                          {lang === 'fr' ? 'Plaque :' : 'Plate:'}{' '}
+                          <span className="font-mono font-bold">{ride.plateNumber}</span> •{' '}
+                          {luggageLabel(ride.luggageAllowance)}
                         </p>
                       </div>
                     </div>
                     <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full flex items-center gap-1 shrink-0">
-                      <Users size={11} /> {ride.availableSeats} left
+                      <Users size={11} /> {ride.availableSeats}{' '}
+                      {lang === 'fr' ? 'dispo' : 'left'}
                     </span>
                   </div>
 
@@ -1393,7 +1579,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
 
                   {ride.passengerInstructions && (
                     <p className="text-[11px] text-[#8A767E] italic">
-                      Pickup note: {ride.passengerInstructions}
+                      {lang === 'fr' ? 'Point de départ :' : 'Pickup note:'} {ride.passengerInstructions}
                     </p>
                   )}
 
@@ -1422,7 +1608,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                       className="py-2 px-3 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Star size={12} className="text-amber-500" />
-                      <span>Reviews</span>
+                      <span>{lang === 'fr' ? 'Avis' : 'Reviews'}</span>
                     </button>
 
                     <button
@@ -1435,7 +1621,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                       }`}
                     >
                       <MessageCircle size={12} />
-                      <span>Ride Chat</span>
+                      <span>{lang === 'fr' ? 'Chat Trajet' : 'Ride Chat'}</span>
                       {expandedChatRideId === ride.id ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                     </button>
 
@@ -1453,7 +1639,14 @@ export const TravelView: React.FC<TravelViewProps> = ({
                         >
                           {Array.from({ length: ride.availableSeats }, (_, i) => i + 1).map((n) => (
                             <option key={n} value={n}>
-                              {n} Seat{n > 1 ? 's' : ''}
+                              {n}{' '}
+                              {lang === 'fr'
+                                ? n > 1
+                                  ? 'places'
+                                  : 'place'
+                                : n > 1
+                                ? 'Seats'
+                                : 'Seat'}
                             </option>
                           ))}
                         </select>
@@ -1463,8 +1656,14 @@ export const TravelView: React.FC<TravelViewProps> = ({
                           className="flex-1 min-w-[140px] py-2.5 px-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-xs font-extrabold cursor-pointer shadow-xs"
                         >
                           {isGuest
-                            ? `Register to Book (${formatMoney(seatsToBook * seatPriceCfa, currentUser)})`
-                            : `Book & Escrow ${formatMoney(seatsToBook * seatPriceCfa, currentUser)}`}
+                            ? `${lang === 'fr' ? 'S’inscrire pour réserver' : 'Register to Book'} (${formatMoney(
+                                seatsToBook * seatPriceCfa,
+                                currentUser
+                              )})`
+                            : `${lang === 'fr' ? 'Réserver & Séquestre' : 'Book & Escrow'} ${formatMoney(
+                                seatsToBook * seatPriceCfa,
+                                currentUser
+                              )}`}
                         </button>
                       </>
                     )}
@@ -1486,31 +1685,39 @@ export const TravelView: React.FC<TravelViewProps> = ({
             <div className="text-center py-6 space-y-3">
               <ShieldCheck size={32} className="mx-auto text-[#FF4A70]" />
               <h3 className="text-sm font-extrabold text-[#2D151E]">
-                ID Verification (KYC) Required
+                {lang === 'fr' ? "Vérification d'identité (KYC) requise" : 'ID Verification (KYC) Required'}
               </h3>
               <p className="text-xs text-[#8A767E] max-w-xs mx-auto">
-                To keep inter-city rides safe, drivers must complete ID verification before offering a ride.
+                {lang === 'fr'
+                  ? 'Pour garantir la sécurité des trajets interurbains, les chauffeurs doivent vérifier leur identité avant de proposer un trajet.'
+                  : 'To keep inter-city rides safe, drivers must complete ID verification before offering a ride.'}
               </p>
               <button
                 type="button"
                 onClick={onOpenKYC}
                 className="py-2.5 px-6 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-xs font-extrabold cursor-pointer shadow-md"
               >
-                Verify My ID Now
+                {lang === 'fr' ? 'Vérifier mon identité' : 'Verify My ID Now'}
               </button>
             </div>
           ) : (
             <form onSubmit={handleOfferSubmit} className="space-y-3.5">
               <div>
-                <h3 className="text-sm font-extrabold text-[#2D151E]">Offer a Ride</h3>
+                <h3 className="text-sm font-extrabold text-[#2D151E]">
+                  {lang === 'fr' ? 'Proposer un Trajet' : 'Offer a Ride'}
+                </h3>
                 <p className="text-[11px] text-[#8A767E]">
-                  Post your route across 75+ towns. Route alert subscribers will be notified immediately.
+                  {lang === 'fr'
+                    ? 'Publiez votre itinéraire sur 75+ villes. Les abonnés aux alertes seront notifiés.'
+                    : 'Post your route across 75+ towns. Route alert subscribers will be notified immediately.'}
                 </p>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">From Town</label>
+                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
+                    {lang === 'fr' ? 'Ville de départ' : 'From Town'}
+                  </label>
                   <select
                     value={offerForm.fromTown}
                     onChange={(e) => setOfferForm({ ...offerForm, fromTown: e.target.value })}
@@ -1524,7 +1731,9 @@ export const TravelView: React.FC<TravelViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">To Town</label>
+                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
+                    {lang === 'fr' ? "Ville d'arrivée" : 'To Town'}
+                  </label>
                   <select
                     value={offerForm.toTown}
                     onChange={(e) => setOfferForm({ ...offerForm, toTown: e.target.value })}
@@ -1541,7 +1750,9 @@ export const TravelView: React.FC<TravelViewProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">Departure Date</label>
+                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
+                    {lang === 'fr' ? 'Date de départ' : 'Departure Date'}
+                  </label>
                   <input
                     type="date"
                     required
@@ -1551,7 +1762,9 @@ export const TravelView: React.FC<TravelViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">Departure Time</label>
+                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
+                    {lang === 'fr' ? 'Heure de départ' : 'Departure Time'}
+                  </label>
                   <input
                     type="time"
                     required
@@ -1564,26 +1777,30 @@ export const TravelView: React.FC<TravelViewProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">Available Seats</label>
+                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
+                    {lang === 'fr' ? 'Places disponibles' : 'Available Seats'}
+                  </label>
                   <input
                     type="number"
                     min={1}
                     max={14}
-                    value={offerForm.totalSeats}
+                    required
+                    value={offerForm.totalSeatsStr}
                     onChange={(e) =>
-                      setOfferForm({ ...offerForm, totalSeats: parseInt(e.target.value, 10) || 1 })
+                      setOfferForm({ ...offerForm, totalSeatsStr: e.target.value })
                     }
                     className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
                   />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
-                    Price / Seat ({currencyMeta.label})
+                    {lang === 'fr' ? `Prix / place (${currencyMeta.label})` : `Price / Seat (${currencyMeta.label})`}
                   </label>
                   <input
                     type="number"
                     min={1}
                     step="any"
+                    required
                     value={offerForm.pricePerSeatLocal}
                     onChange={(e) =>
                       setOfferForm({ ...offerForm, pricePerSeatLocal: e.target.value })
@@ -1596,7 +1813,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-[11px] font-bold text-[#8A767E] mb-1 flex items-center gap-1">
-                    <Luggage size={11} /> Luggage
+                    <Luggage size={11} /> {lang === 'fr' ? 'Bagages' : 'Luggage'}
                   </label>
                   <select
                     value={offerForm.luggageAllowance}
@@ -1608,14 +1825,16 @@ export const TravelView: React.FC<TravelViewProps> = ({
                     }
                     className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
                   >
-                    <option value="Small Bag">Small Bag</option>
-                    <option value="Medium Suitcase">Medium Suitcase</option>
-                    <option value="Large Luggage">Large Luggage</option>
-                    <option value="Extra Cargo">Extra Cargo</option>
+                    <option value="Small Bag">{luggageLabel('Small Bag')}</option>
+                    <option value="Medium Suitcase">{luggageLabel('Medium Suitcase')}</option>
+                    <option value="Large Luggage">{luggageLabel('Large Luggage')}</option>
+                    <option value="Extra Cargo">{luggageLabel('Extra Cargo')}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">Plate Number *</label>
+                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
+                    {lang === 'fr' ? 'Immatriculation *' : 'Plate Number *'}
+                  </label>
                   <input
                     type="text"
                     required
@@ -1629,7 +1848,9 @@ export const TravelView: React.FC<TravelViewProps> = ({
 
               <label className="flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed border-[#D7C4B8] bg-[#FAF4F0] text-xs font-bold text-[#2D151E] cursor-pointer">
                 <Upload size={14} className="text-[#FF4A70]" />
-                <span>Add Vehicle Photo ({offerForm.vehiclePhotos.length}/4)</span>
+                <span>
+                  {lang === 'fr' ? 'Ajouter photo du véhicule' : 'Add Vehicle Photo'} ({offerForm.vehiclePhotos.length}/4)
+                </span>
                 <input type="file" accept="image/*" onChange={handleVehiclePhotoUpload} className="hidden" />
               </label>
 
@@ -1637,14 +1858,20 @@ export const TravelView: React.FC<TravelViewProps> = ({
                 rows={2}
                 value={offerForm.passengerInstructions}
                 onChange={(e) => setOfferForm({ ...offerForm, passengerInstructions: e.target.value })}
-                placeholder="Pickup instructions (e.g. Meet at Total Station 15m early)..."
+                placeholder={
+                  lang === 'fr'
+                    ? 'Instructions de rencontre (ex: Station Total 15 min avant)...'
+                    : 'Pickup instructions (e.g. Meet at Total Station 15m early)...'
+                }
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
               />
 
               {/* Escrow Option Selection for Ride */}
               <div className="space-y-1.5">
                 <label className="block text-[11px] font-bold text-[#8A767E]">
-                  Escrow Payment Protection Option (Shown to Passengers Before Booking)
+                  {lang === 'fr'
+                    ? 'Option de protection Séquestre (visible avant réservation)'
+                    : 'Escrow Payment Protection Option (Shown to Passengers Before Booking)'}
                 </label>
                 <div className="space-y-1.5">
                   {(['full_hold', 'split_30_70', 'upfront_locked'] as EscrowPlan[]).map((planKey) => {
@@ -1676,7 +1903,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                 type="submit"
                 className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs shadow-md cursor-pointer"
               >
-                Publish Ride Offer
+                {lang === 'fr' ? 'Publier le trajet' : 'Publish Ride Offer'}
               </button>
             </form>
           )}
@@ -1690,7 +1917,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
           {activePassengerBookings.length > 0 && (
             <div className="space-y-2.5">
               <h3 className="text-xs font-extrabold text-[#8A767E] uppercase tracking-wider">
-                Active Booked Seats (Passenger)
+                {lang === 'fr' ? 'Places Réservées (Passager)' : 'Active Booked Seats (Passenger)'}
               </h3>
               {activePassengerBookings.map((bk) => {
                 const ride = rides.find((r) => r.id === bk.rideId);
@@ -1703,6 +1930,8 @@ export const TravelView: React.FC<TravelViewProps> = ({
                     ? Math.min(100, Math.round((paidSoFarCfa / escrowTotalCfa) * 100))
                     : 0;
                 const driverCompletedCount = ride ? getDriverCompletedCount(ride.driverId) : 0;
+                const hoursUntilDeparture = ride ? storage.getHoursUntilRideDeparture(ride) : 0;
+                const canAutoRefund24h = hoursUntilDeparture >= 24 && bk.status !== 'disputed';
 
                 return (
                   <div
@@ -1712,21 +1941,30 @@ export const TravelView: React.FC<TravelViewProps> = ({
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <p className="text-sm font-extrabold text-[#2D151E]">
-                          {ride ? `${ride.fromTown} → ${ride.toTown}` : 'Trip Booking'}
+                          {ride ? `${ride.fromTown} → ${ride.toTown}` : lang === 'fr' ? 'Réservation' : 'Trip Booking'}
                         </p>
                         {ride && (
                           <p className="text-[11px] text-[#8A767E] flex items-center gap-1.5 flex-wrap mt-0.5">
                             <span className="flex items-center gap-1">
                               <Calendar size={11} /> {formatRideDate(ride.departureDate, ride.departureTime)}
                             </span>
-                            <span>• Driver: {ride.driverName}</span>
+                            <span>• {lang === 'fr' ? 'Chauffeur :' : 'Driver:'} {ride.driverName}</span>
                             <span className="text-emerald-700 font-bold">
-                              ({driverCompletedCount} completed {driverCompletedCount === 1 ? 'ride' : 'rides'})
+                              ({driverCompletedCount}{' '}
+                              {lang === 'fr'
+                                ? driverCompletedCount === 1
+                                  ? 'trajet effectué'
+                                  : 'trajets effectués'
+                                : driverCompletedCount === 1
+                                ? 'completed ride'
+                                : 'completed rides'}
+                              )
                             </span>
                           </p>
                         )}
                         <p className="text-[11px] text-[#8A767E] mt-0.5">
-                          {bk.seatsBooked} seat(s) • Booked {formatDateTime(bk.createdAt)}
+                          {bk.seatsBooked} {lang === 'fr' ? 'place(s)' : 'seat(s)'} •{' '}
+                          {lang === 'fr' ? 'Réservé le' : 'Booked'} {formatDateTime(bk.createdAt)}
                         </p>
                       </div>
                       <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#FF4A70] uppercase shrink-0">
@@ -1739,7 +1977,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-bold text-[#2D151E] flex items-center gap-1.5">
                           <Wallet size={13} className="text-[#FF4A70]" />
-                          <span>Payment to Driver</span>
+                          <span>{lang === 'fr' ? 'Paiement au Chauffeur' : 'Payment to Driver'}</span>
                         </span>
                         <span className="font-extrabold text-[#2D151E] tabular-nums">
                           {formatMoney(paidSoFarCfa, currentUser)} / {formatMoney(escrowTotalCfa, currentUser)}
@@ -1760,7 +1998,9 @@ export const TravelView: React.FC<TravelViewProps> = ({
                           >
                             <CheckCircle2 size={14} />
                             <span>
-                              Pay All Remaining ({formatMoney(remainingCfa, currentUser)}) & Complete Ride
+                              {lang === 'fr'
+                                ? `Payer le solde (${formatMoney(remainingCfa, currentUser)}) & Terminer`
+                                : `Pay All Remaining (${formatMoney(remainingCfa, currentUser)}) & Complete Ride`}
                             </span>
                           </button>
                           <div className="flex items-center gap-2">
@@ -1775,7 +2015,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                                   [bk.id]: e.target.value
                                 }))
                               }
-                              placeholder={`Partial (${currencyMeta.label}, max ${cfaToLocalAmount(remainingCfa, currentUser)})`}
+                              placeholder={`${lang === 'fr' ? 'Partiel' : 'Partial'} (${currencyMeta.label}, max ${cfaToLocalAmount(remainingCfa, currentUser)})`}
                               className="flex-1 bg-white border border-[#E5D7CE] rounded-xl px-3 py-1.5 text-xs text-[#2D151E]"
                             />
                             <button
@@ -1787,7 +2027,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                               }}
                               className="px-3.5 py-1.5 rounded-xl bg-[#2D151E] text-white text-xs font-bold cursor-pointer"
                             >
-                              Pay Part
+                              {lang === 'fr' ? 'Payer partie' : 'Pay Part'}
                             </button>
                           </div>
                         </div>
@@ -1798,18 +2038,46 @@ export const TravelView: React.FC<TravelViewProps> = ({
                     <div className="p-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] flex items-center justify-between">
                       <span className="text-xs font-bold text-[#2D151E] flex items-center gap-1.5">
                         <KeyRound size={14} className="text-[#FF4A70]" />
-                        <span>Boarding Code:</span>
+                        <span>{lang === 'fr' ? 'Code d’embarquement :' : 'Boarding Code:'}</span>
                       </span>
                       <span className="font-mono font-black text-sm tracking-widest text-[#FF4A70]">
                         {bk.boardingCode}
                       </span>
                     </div>
 
+                    {/* 24h+ Auto-Refund Notice (Item 8) */}
+                    {canAutoRefund24h ? (
+                      <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 flex-wrap text-[11px]">
+                        <span className="text-emerald-800 font-semibold">
+                          {lang === 'fr'
+                            ? 'Départ dans 24h+ : annulation avec remboursement auto 100% disponible.'
+                            : '24h+ before departure: 100% auto-refund to wallet if you cancel.'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handlePassengerCancelBooking(bk)}
+                          className="py-1 px-3 rounded-full bg-white border border-emerald-400 text-emerald-800 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-emerald-100 transition"
+                        >
+                          <RotateCcw size={11} />
+                          <span>{lang === 'fr' ? 'Annuler & Rembourser' : 'Cancel & Auto-Refund'}</span>
+                        </button>
+                      </div>
+                    ) : (
+                      ride && bk.status !== 'disputed' && (
+                        <p className="text-[10px] text-[#8A767E] px-1">
+                          {lang === 'fr'
+                            ? 'Départ dans moins de 24h : le remboursement automatique nécessite une annulation ≥ 24h avant le départ.'
+                            : 'Less than 24h to departure: free automatic refund requires cancelling 24h+ in advance.'}
+                        </p>
+                      )
+                    )}
+
                     {ride?.liveGpsCoords && (
                       <p className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl flex items-center gap-1.5">
                         <Navigation size={12} />
                         <span>
-                          Live Driver GPS: {ride.liveGpsCoords.lat}, {ride.liveGpsCoords.lng} (Updated{' '}
+                          GPS {lang === 'fr' ? 'Chauffeur' : 'Driver'}: {ride.liveGpsCoords.lat},{' '}
+                          {ride.liveGpsCoords.lng} ({lang === 'fr' ? 'Mis à jour' : 'Updated'}{' '}
                           {new Date(ride.liveGpsCoords.updatedAt).toLocaleTimeString([], {
                             hour: '2-digit',
                             minute: '2-digit'
@@ -1828,7 +2096,15 @@ export const TravelView: React.FC<TravelViewProps> = ({
                             className="flex-1 py-2 px-3 rounded-full bg-[#2D151E] text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <MessageCircle size={13} />
-                            <span>{expandedChatRideId === ride.id ? 'Hide Chat & Forum' : 'Ride Chat & Forum'}</span>
+                            <span>
+                              {expandedChatRideId === ride.id
+                                ? lang === 'fr'
+                                  ? 'Masquer le Chat'
+                                  : 'Hide Chat & Forum'
+                                : lang === 'fr'
+                                ? 'Chat & Forum'
+                                : 'Ride Chat & Forum'}
+                            </span>
                           </button>
                           <button
                             type="button"
@@ -1840,7 +2116,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                             className="py-2 px-3 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
                           >
                             <Star size={12} className="fill-amber-400 text-amber-500" />
-                            <span>Rate Driver</span>
+                            <span>{lang === 'fr' ? 'Noter Chauffeur' : 'Rate Driver'}</span>
                           </button>
                         </>
                       )}
@@ -1851,7 +2127,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                           className="py-2 px-3 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
                         >
                           <Flag size={12} />
-                          <span>Dispute</span>
+                          <span>{lang === 'fr' ? 'Litige' : 'Dispute'}</span>
                         </button>
                       )}
                     </div>
@@ -1868,13 +2144,19 @@ export const TravelView: React.FC<TravelViewProps> = ({
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-extrabold text-[#8A767E] uppercase tracking-wider">
-                  Active Rides I Offer (Driver)
+                  {lang === 'fr' ? 'Trajets que je propose (Chauffeur)' : 'Active Rides I Offer (Driver)'}
                 </h3>
                 <span className="text-[11px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full flex items-center gap-1">
                   <Award size={11} />
                   <span>
-                    {getDriverCompletedCount(currentUser.id)} completed{' '}
-                    {getDriverCompletedCount(currentUser.id) === 1 ? 'ride' : 'rides'}
+                    {getDriverCompletedCount(currentUser.id)}{' '}
+                    {lang === 'fr'
+                      ? getDriverCompletedCount(currentUser.id) === 1
+                        ? 'trajet effectué'
+                        : 'trajets effectués'
+                      : getDriverCompletedCount(currentUser.id) === 1
+                      ? 'completed ride'
+                      : 'completed rides'}
                   </span>
                 </span>
               </div>
@@ -1892,7 +2174,8 @@ export const TravelView: React.FC<TravelViewProps> = ({
                         </p>
                         <p className="text-[11px] text-[#8A767E]">
                           {formatRideDate(ride.departureDate, ride.departureTime)} •{' '}
-                          {ride.availableSeats}/{ride.totalSeats} seats open
+                          {ride.availableSeats}/{ride.totalSeats}{' '}
+                          {lang === 'fr' ? 'places libres' : 'seats open'}
                         </p>
                       </div>
                       <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] uppercase">
@@ -1911,7 +2194,9 @@ export const TravelView: React.FC<TravelViewProps> = ({
                             [ride.id]: e.target.value.toUpperCase()
                           })
                         }
-                        placeholder="Enter 8-char Passenger Code"
+                        placeholder={
+                          lang === 'fr' ? 'Code passager (8 car.)' : 'Enter 8-char Passenger Code'
+                        }
                         className="flex-1 bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl px-3 py-2 text-xs font-mono uppercase text-[#2D151E]"
                       />
                       <button
@@ -1919,7 +2204,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                         onClick={() => handleVerifyBoarding(ride.id)}
                         className="py-2 px-3.5 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
                       >
-                        Verify Pickup
+                        {lang === 'fr' ? 'Valider Embarquement' : 'Verify Pickup'}
                       </button>
                     </div>
 
@@ -1930,7 +2215,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                         className="py-1.5 px-3 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                       >
                         <Navigation size={12} />
-                        <span>Share Live GPS Ping</span>
+                        <span>{lang === 'fr' ? 'Partager GPS en direct' : 'Share Live GPS Ping'}</span>
                       </button>
                       <button
                         type="button"
@@ -1938,21 +2223,31 @@ export const TravelView: React.FC<TravelViewProps> = ({
                         className="py-1.5 px-3 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                       >
                         <MessageCircle size={12} />
-                        <span>{expandedChatRideId === ride.id ? 'Hide Ride Chat' : 'Ride Chat & Forum'}</span>
+                        <span>
+                          {expandedChatRideId === ride.id
+                            ? lang === 'fr'
+                              ? 'Masquer le Chat'
+                              : 'Hide Ride Chat'
+                            : lang === 'fr'
+                            ? 'Chat & Forum'
+                            : 'Ride Chat & Forum'}
+                        </span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleCancelRide(ride.id)}
                         className="py-1.5 px-3 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold cursor-pointer ml-auto"
                       >
-                        Cancel & Refund All
+                        {lang === 'fr' ? 'Annuler & Rembourser tout' : 'Cancel & Refund All'}
                       </button>
                     </div>
 
                     {rideBookings.length > 0 && (
                       <div className="pt-2 border-t border-[#F2E7DF] space-y-2">
                         <p className="text-[10px] font-extrabold text-[#8A767E] uppercase">
-                          Booked Passengers & Ride History Trust
+                          {lang === 'fr'
+                            ? 'Passagers Réservés & Historique de Confiance'
+                            : 'Booked Passengers & Ride History Trust'}
                         </p>
                         {rideBookings.map((b) => {
                           const totalCfa = b.escrowCfa ?? b.escrowSparks * 500;
@@ -1977,10 +2272,25 @@ export const TravelView: React.FC<TravelViewProps> = ({
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   <span className="font-extrabold text-[#2D151E]">{b.passengerName}</span>
                                   <span className="text-[#8A767E]">
-                                    ({b.seatsBooked} seat{b.seatsBooked > 1 ? 's' : ''})
+                                    ({b.seatsBooked}{' '}
+                                    {lang === 'fr'
+                                      ? b.seatsBooked > 1
+                                        ? 'places'
+                                        : 'place'
+                                      : b.seatsBooked > 1
+                                      ? 'seats'
+                                      : 'seat'}
+                                    )
                                   </span>
                                   <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
-                                    {pCompletedCount} completed {pCompletedCount === 1 ? 'ride' : 'rides'}
+                                    {pCompletedCount}{' '}
+                                    {lang === 'fr'
+                                      ? pCompletedCount === 1
+                                        ? 'trajet effectué'
+                                        : 'trajets effectués'
+                                      : pCompletedCount === 1
+                                      ? 'completed ride'
+                                      : 'completed rides'}
                                   </span>
                                   <button
                                     type="button"
@@ -1990,12 +2300,14 @@ export const TravelView: React.FC<TravelViewProps> = ({
                                         passengerName: b.passengerName
                                       })
                                     }
-                                    className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold inline-flex items-center gap-0.5 cursor-pointer"
+                                    className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
                                   >
-                                    <Star size={10} className="fill-amber-400 text-amber-500" />
-                                    <span>
-                                      {pRating.count > 0 ? `${pRating.average} (${pRating.count})` : 'No ratings'}
-                                    </span>
+                                    <StarRatingDisplay
+                                      rating={pRating.average}
+                                      count={pRating.count}
+                                      size={10}
+                                      showNumeric={false}
+                                    />
                                   </button>
                                 </div>
                                 <span className="font-bold text-[#2D151E]">
@@ -2008,7 +2320,11 @@ export const TravelView: React.FC<TravelViewProps> = ({
                                 <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#E5D7CE]">
                                   <span className="text-[10px] text-amber-900 font-semibold flex items-center gap-1">
                                     <Sparkles size={11} className="text-amber-500 shrink-0" />
-                                    <span>Help other drivers trust {b.passengerName} — rate this passenger!</span>
+                                    <span>
+                                      {lang === 'fr'
+                                        ? `Aidez les autres chauffeurs à faire confiance à ${b.passengerName} — notez ce passager !`
+                                        : `Help other drivers trust ${b.passengerName} — rate this passenger!`}
+                                    </span>
                                   </span>
                                   <button
                                     type="button"
@@ -2019,7 +2335,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                                     }}
                                     className="py-1 px-2.5 rounded-full bg-[#2D151E] text-white text-[10px] font-bold cursor-pointer shrink-0"
                                   >
-                                    Rate Passenger ★
+                                    {lang === 'fr' ? 'Noter Passager ★' : 'Rate Passenger ★'}
                                   </button>
                                 </div>
                               )}
@@ -2043,11 +2359,13 @@ export const TravelView: React.FC<TravelViewProps> = ({
                 <h3 className="text-xs font-extrabold text-[#8A767E] uppercase tracking-wider flex items-center gap-1.5">
                   <History size={13} className="text-[#FF4A70]" />
                   <span>
-                    Ride History ({historyPassengerBookings.length + historyDriverRides.length})
+                    {lang === 'fr' ? 'Historique des Trajets' : 'Ride History'} (
+                    {historyPassengerBookings.length + historyDriverRides.length})
                   </span>
                 </h3>
                 <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                  {getDriverCompletedCount(currentUser.id)} completed as driver
+                  {getDriverCompletedCount(currentUser.id)}{' '}
+                  {lang === 'fr' ? 'terminés (chauffeur)' : 'completed as driver'}
                 </span>
               </div>
 
@@ -2078,16 +2396,22 @@ export const TravelView: React.FC<TravelViewProps> = ({
                       <div>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E]">
-                            Passenger Trip
+                            {lang === 'fr' ? 'Trajet Passager' : 'Passenger Trip'}
                           </span>
                           <p className="text-sm font-black text-[#2D151E]">
-                            {ride ? `${ride.fromTown} → ${ride.toTown}` : 'Completed Trip'}
+                            {ride
+                              ? `${ride.fromTown} → ${ride.toTown}`
+                              : lang === 'fr'
+                              ? 'Trajet terminé'
+                              : 'Completed Trip'}
                           </p>
                         </div>
                         {ride && (
                           <p className="text-[11px] text-[#8A767E] mt-1">
-                            Driver: <strong className="text-[#2D151E]">{ride.driverName}</strong> •{' '}
-                            {bk.seatsBooked} seat(s) • Plate {ride.plateNumber}
+                            {lang === 'fr' ? 'Chauffeur :' : 'Driver:'}{' '}
+                            <strong className="text-[#2D151E]">{ride.driverName}</strong> •{' '}
+                            {bk.seatsBooked} {lang === 'fr' ? 'place(s)' : 'seat(s)'} •{' '}
+                            {lang === 'fr' ? 'Plaque' : 'Plate'} {ride.plateNumber}
                           </p>
                         )}
                       </div>
@@ -2098,7 +2422,11 @@ export const TravelView: React.FC<TravelViewProps> = ({
                             : 'bg-amber-50 border border-amber-200 text-amber-700'
                         }`}
                       >
-                        {isPaidInFull ? 'Completed' : bk.status}
+                        {isPaidInFull
+                          ? lang === 'fr'
+                            ? 'Terminé'
+                            : 'Completed'
+                          : bk.status}
                       </span>
                     </div>
 
@@ -2106,7 +2434,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                       <div className="flex items-center gap-1.5">
                         <Calendar size={12} className="text-[#FF4A70] shrink-0" />
                         <span>
-                          Ride Date:{' '}
+                          {lang === 'fr' ? 'Date :' : 'Ride Date:'}{' '}
                           <strong className="text-[#2D151E]">
                             {ride
                               ? formatRideDate(ride.departureDate, ride.departureTime)
@@ -2118,7 +2446,13 @@ export const TravelView: React.FC<TravelViewProps> = ({
                         <div className="flex items-center gap-1.5">
                           <CheckCircle2 size={12} className="text-emerald-600 shrink-0" />
                           <span>
-                            {bk.status === 'refunded' ? 'Refunded:' : 'Completed:'}{' '}
+                            {bk.status === 'refunded'
+                              ? lang === 'fr'
+                                ? 'Remboursé :'
+                                : 'Refunded:'
+                              : lang === 'fr'
+                              ? 'Terminé :'
+                              : 'Completed:'}{' '}
                             <strong className="text-[#2D151E]">{formatDateTime(endIso)}</strong>
                           </span>
                         </div>
@@ -2127,14 +2461,15 @@ export const TravelView: React.FC<TravelViewProps> = ({
                         <div className="flex items-center gap-1.5">
                           <Clock size={12} className="text-[#FF4A70] shrink-0" />
                           <span>
-                            Trip Time: <strong className="text-[#2D151E]">{durationText}</strong>
+                            {lang === 'fr' ? 'Durée :' : 'Trip Time:'}{' '}
+                            <strong className="text-[#2D151E]">{durationText}</strong>
                           </span>
                         </div>
                       )}
                       <div className="flex items-center gap-1.5">
                         <Wallet size={12} className="text-emerald-600 shrink-0" />
                         <span>
-                          Paid to Driver:{' '}
+                          {lang === 'fr' ? 'Payé au chauffeur :' : 'Paid to Driver:'}{' '}
                           <strong className="text-[#2D151E]">
                             {formatMoney(paidAmountCfa, currentUser)} / {formatMoney(escrowTotalCfa, currentUser)}
                           </strong>
@@ -2154,7 +2489,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                           className="py-1.5 px-3 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Star size={11} className="fill-amber-400 text-amber-500" />
-                          <span>Leave Driver Review</span>
+                          <span>{lang === 'fr' ? 'Laisser un avis' : 'Leave Driver Review'}</span>
                         </button>
                       </div>
                     )}
@@ -2200,14 +2535,16 @@ export const TravelView: React.FC<TravelViewProps> = ({
                       <div>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-[#FF4A70]">
-                            Driver Trip
+                            {lang === 'fr' ? 'Trajet Chauffeur' : 'Driver Trip'}
                           </span>
                           <p className="text-sm font-black text-[#2D151E]">
                             {ride.fromTown} → {ride.toTown}
                           </p>
                         </div>
                         <p className="text-[11px] text-[#8A767E] mt-1">
-                          {activeBks.length} passenger booking(s) • Plate {ride.plateNumber}
+                          {activeBks.length}{' '}
+                          {lang === 'fr' ? 'réservation(s)' : 'passenger booking(s)'} •{' '}
+                          {lang === 'fr' ? 'Plaque' : 'Plate'} {ride.plateNumber}
                         </p>
                       </div>
                       <span
@@ -2217,7 +2554,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                             : 'bg-rose-50 border border-rose-200 text-rose-700'
                         }`}
                       >
-                        {isCompleted ? 'Completed' : ride.status}
+                        {isCompleted ? (lang === 'fr' ? 'Terminé' : 'Completed') : ride.status}
                       </span>
                     </div>
 
@@ -2225,7 +2562,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                       <div className="flex items-center gap-1.5">
                         <Calendar size={12} className="text-[#FF4A70] shrink-0" />
                         <span>
-                          Ride Date:{' '}
+                          {lang === 'fr' ? 'Date :' : 'Ride Date:'}{' '}
                           <strong className="text-[#2D151E]">
                             {formatRideDate(ride.departureDate, ride.departureTime)}
                           </strong>
@@ -2235,7 +2572,8 @@ export const TravelView: React.FC<TravelViewProps> = ({
                         <div className="flex items-center gap-1.5">
                           <CheckCircle2 size={12} className="text-emerald-600 shrink-0" />
                           <span>
-                            Completed: <strong className="text-[#2D151E]">{formatDateTime(latestEnd)}</strong>
+                            {lang === 'fr' ? 'Terminé :' : 'Completed:'}{' '}
+                            <strong className="text-[#2D151E]">{formatDateTime(latestEnd)}</strong>
                           </span>
                         </div>
                       )}
@@ -2243,14 +2581,15 @@ export const TravelView: React.FC<TravelViewProps> = ({
                         <div className="flex items-center gap-1.5">
                           <Clock size={12} className="text-[#FF4A70] shrink-0" />
                           <span>
-                            Trip Time: <strong className="text-[#2D151E]">{durationText}</strong>
+                            {lang === 'fr' ? 'Durée :' : 'Trip Time:'}{' '}
+                            <strong className="text-[#2D151E]">{durationText}</strong>
                           </span>
                         </div>
                       )}
                       <div className="flex items-center gap-1.5">
                         <Wallet size={12} className="text-emerald-600 shrink-0" />
                         <span>
-                          Total Paid:{' '}
+                          {lang === 'fr' ? 'Total perçu :' : 'Total Paid:'}{' '}
                           <strong className="text-[#2D151E]">
                             {formatMoney(totalEarnedCfa, currentUser)}
                           </strong>
@@ -2276,7 +2615,14 @@ export const TravelView: React.FC<TravelViewProps> = ({
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   <span className="font-bold text-[#2D151E]">{b.passengerName}</span>
                                   <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
-                                    {pCompletedCount} completed {pCompletedCount === 1 ? 'ride' : 'rides'}
+                                    {pCompletedCount}{' '}
+                                    {lang === 'fr'
+                                      ? pCompletedCount === 1
+                                        ? 'trajet'
+                                        : 'trajets'
+                                      : pCompletedCount === 1
+                                      ? 'completed ride'
+                                      : 'completed rides'}
                                   </span>
                                   <button
                                     type="button"
@@ -2286,12 +2632,14 @@ export const TravelView: React.FC<TravelViewProps> = ({
                                         passengerName: b.passengerName
                                       })
                                     }
-                                    className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold inline-flex items-center gap-0.5 cursor-pointer"
+                                    className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
                                   >
-                                    <Star size={10} className="fill-amber-400 text-amber-500" />
-                                    <span>
-                                      {pRating.count > 0 ? `${pRating.average} (${pRating.count})` : 'No ratings'}
-                                    </span>
+                                    <StarRatingDisplay
+                                      rating={pRating.average}
+                                      count={pRating.count}
+                                      size={10}
+                                      showNumeric={false}
+                                    />
                                   </button>
                                 </div>
                                 {b.status === 'completed' && !alreadyRated ? (
@@ -2304,17 +2652,21 @@ export const TravelView: React.FC<TravelViewProps> = ({
                                     }}
                                     className="py-1 px-2.5 rounded-full bg-[#FF4A70] text-white text-[10px] font-extrabold cursor-pointer"
                                   >
-                                    Rate Passenger ★
+                                    {lang === 'fr' ? 'Noter Passager ★' : 'Rate Passenger ★'}
                                   </button>
                                 ) : alreadyRated ? (
-                                  <span className="text-[10px] font-bold text-emerald-700">Rated ✓</span>
+                                  <span className="text-[10px] font-bold text-emerald-700">
+                                    {lang === 'fr' ? 'Noté ✓' : 'Rated ✓'}
+                                  </span>
                                 ) : null}
                               </div>
                               {b.status === 'completed' && !alreadyRated && (
                                 <p className="text-[10px] text-amber-900 flex items-center gap-1">
                                   <Sparkles size={11} className="text-amber-500 shrink-0" />
                                   <span>
-                                    Your feedback builds trust! Rate {b.passengerName} so fellow drivers know how great they are.
+                                    {lang === 'fr'
+                                      ? `Votre avis renforce la confiance ! Notez ${b.passengerName} pour aider les autres chauffeurs.`
+                                      : `Your feedback builds trust! Rate ${b.passengerName} so fellow drivers know how great they are.`}
                                   </span>
                                 </p>
                               )}
@@ -2332,14 +2684,47 @@ export const TravelView: React.FC<TravelViewProps> = ({
           {myDriverRides.length === 0 && myPassengerBookings.length === 0 && (
             <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center space-y-2">
               <Car size={24} className="mx-auto text-[#FF4A70]" />
-              <p className="text-sm font-bold text-[#2D151E]">No Trips Yet</p>
+              <p className="text-sm font-bold text-[#2D151E]">
+                {lang === 'fr' ? 'Aucun trajet pour le moment' : 'No Trips Yet'}
+              </p>
               <p className="text-xs text-[#8A767E]">
-                Find a ride or offer a trip to manage boarding codes, payments, and ride history.
+                {lang === 'fr'
+                  ? 'Trouvez un trajet ou proposez-en un pour gérer vos codes d’embarquement et paiements.'
+                  : 'Find a ride or offer a trip to manage boarding codes, payments, and ride history.'}
               </p>
             </div>
           )}
         </div>
       )}
+
+      {/* ESCROW CONFIRMATION MODAL FOR BOOKING A RIDE (Item 7) */}
+      <EscrowConfirmModal
+        isOpen={Boolean(pendingBookConfirm)}
+        title={
+          pendingBookConfirm
+            ? `${pendingBookConfirm.ride.fromTown} → ${pendingBookConfirm.ride.toTown} (${pendingBookConfirm.seats} ${
+                lang === 'fr'
+                  ? pendingBookConfirm.seats > 1
+                    ? 'places'
+                    : 'place'
+                  : pendingBookConfirm.seats > 1
+                  ? 'seats'
+                  : 'seat'
+              })`
+            : undefined
+        }
+        amountLabel={
+          pendingBookConfirm ? formatMoney(pendingBookConfirm.totalCfa, currentUser) : ''
+        }
+        recipientLabel={pendingBookConfirm?.ride.driverName}
+        details={
+          pendingBookConfirm
+            ? TRAVEL_ESCROW_OPTIONS[pendingBookConfirm.ride.escrowPlan || 'full_hold'].short
+            : undefined
+        }
+        onConfirm={handleConfirmBookRide}
+        onCancel={() => setPendingBookConfirm(null)}
+      />
 
       {/* MODAL: PAID ROUTE AVAILABILITY ALERT (500 CFA) */}
       {isAlertDrawerOpen && (
@@ -2351,19 +2736,23 @@ export const TravelView: React.FC<TravelViewProps> = ({
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
                 <BellRing size={16} className="text-[#FF4A70]" />
-                <span>Route Availability Alerts</span>
+                <span>{lang === 'fr' ? 'Alertes de Disponibilité' : 'Route Availability Alerts'}</span>
               </h3>
               <button type="button" onClick={() => setIsAlertDrawerOpen(false)} className="cursor-pointer">
                 <X size={16} />
               </button>
             </div>
             <p className="text-xs text-[#8A767E]">
-              Get notified instantly when a driver posts a ride along your selected route and travel date(s).
+              {lang === 'fr'
+                ? 'Recevez une alerte dès qu’un chauffeur publie un trajet sur votre itinéraire et vos dates.'
+                : 'Get notified instantly when a driver posts a ride along your selected route and travel date(s).'}
             </p>
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-[10px] font-bold text-[#8A767E] mb-1">From</label>
+                <label className="block text-[10px] font-bold text-[#8A767E] mb-1">
+                  {lang === 'fr' ? 'Départ' : 'From'}
+                </label>
                 <select
                   value={alertFrom}
                   onChange={(e) => setAlertFrom(e.target.value)}
@@ -2377,7 +2766,9 @@ export const TravelView: React.FC<TravelViewProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-[#8A767E] mb-1">To</label>
+                <label className="block text-[10px] font-bold text-[#8A767E] mb-1">
+                  {lang === 'fr' ? 'Destination' : 'To'}
+                </label>
                 <select
                   value={alertTo}
                   onChange={(e) => setAlertTo(e.target.value)}
@@ -2394,7 +2785,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
 
             <div className="space-y-1.5">
               <label className="block text-[10px] font-bold text-[#8A767E]">
-                Preferred Travel Date(s)
+                {lang === 'fr' ? 'Date(s) souhaitée(s)' : 'Preferred Travel Date(s)'}
               </label>
               <div className="flex items-center gap-2">
                 <input
@@ -2412,7 +2803,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                   }}
                   className="py-2 px-3 rounded-xl bg-[#2D151E] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <Plus size={12} /> Add Date
+                  <Plus size={12} /> {lang === 'fr' ? 'Ajouter' : 'Add Date'}
                 </button>
               </div>
               {alertDates.length > 0 && (
@@ -2437,7 +2828,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
             </div>
 
             <div className="p-2.5 rounded-xl bg-[#FAF4F0] border border-[#E5D7CE] text-xs flex justify-between">
-              <span className="text-[#8A767E]">Alert Service Fee:</span>
+              <span className="text-[#8A767E]">{lang === 'fr' ? 'Frais d’alerte :' : 'Alert Service Fee:'}</span>
               <strong className="text-[#FF4A70]">{formatMoney(500, currentUser)}</strong>
             </div>
 
@@ -2445,119 +2836,146 @@ export const TravelView: React.FC<TravelViewProps> = ({
               type="submit"
               className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer"
             >
-              Pay {formatMoney(500, currentUser)} & Activate Alerts
+              {lang === 'fr'
+                ? `Payer ${formatMoney(500, currentUser)} & Activer les alertes`
+                : `Pay ${formatMoney(500, currentUser)} & Activate Alerts`}
             </button>
           </form>
         </div>
       )}
 
       {/* MODAL: DRIVER RATING & REVIEWS */}
-      {reviewTargetRide && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl max-h-[88vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
-              <div className="flex items-center gap-2.5">
-                <img
-                  src={reviewTargetRide.driverPhoto}
-                  alt={reviewTargetRide.driverName}
-                  className="w-9 h-9 rounded-full object-cover border border-[#E5D7CE]"
-                />
-                <div>
-                  <h3 className="text-sm font-black text-[#2D151E]">
-                    {reviewTargetRide.driverName} — Reviews
-                  </h3>
-                  <p className="text-[11px] text-[#8A767E]">
-                    {getDriverCompletedCount(reviewTargetRide.driverId)} completed rides •{' '}
-                    {storage.getDriverRatingSummary(reviewTargetRide.driverId).average || 'No'} ★
-                  </p>
-                </div>
-              </div>
-              <button type="button" onClick={() => setReviewTargetRide(null)} className="cursor-pointer">
-                <X size={16} />
-              </button>
-            </div>
-
-            {hasBookedDriver(reviewTargetRide.driverId) ? (
-              <form
-                onSubmit={handleSubmitDriverReview}
-                className="p-3.5 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] space-y-2.5"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#2D151E]">Rate this driver</span>
-                  <div className="flex items-center gap-1">
-                    {[1, 2, 3, 4, 5].map((num) => (
-                      <button
-                        key={num}
-                        type="button"
-                        onClick={() => setReviewRating(num)}
-                        className="cursor-pointer"
-                      >
-                        <Star
-                          size={18}
-                          className={
-                            num <= reviewRating
-                              ? 'fill-amber-400 text-amber-500'
-                              : 'text-[#D7C4B8]'
-                          }
-                        />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <textarea
-                  rows={2}
-                  required
-                  value={reviewComment}
-                  onChange={(e) => setReviewComment(e.target.value)}
-                  placeholder="How was the ride, vehicle comfort, and punctuality?"
-                  className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
-                />
-                <button
-                  type="submit"
-                  className="w-full py-2 rounded-full bg-[#2D151E] text-white text-xs font-extrabold cursor-pointer"
-                >
-                  Submit Driver Review
-                </button>
-              </form>
-            ) : (
-              <div className="p-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] text-xs text-[#8A767E]">
-                Only passengers who have booked a ride with <strong>{reviewTargetRide.driverName}</strong> can leave a rating and review.
-              </div>
-            )}
-
-            <div className="space-y-2.5">
-              {storage.getTravelReviews(reviewTargetRide.driverId).length === 0 ? (
-                <p className="text-center text-xs text-[#8A767E] py-4">
-                  No driver reviews yet.
-                </p>
-              ) : (
-                storage.getTravelReviews(reviewTargetRide.driverId).map((rev) => (
-                  <div
-                    key={rev.id}
-                    className="p-3 rounded-2xl bg-white border border-[#EFE3DB] space-y-1"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <img
-                          src={rev.reviewerPhoto}
-                          alt={rev.reviewerName}
-                          className="w-6 h-6 rounded-full object-cover"
-                        />
-                        <span className="text-xs font-bold text-[#2D151E]">{rev.reviewerName}</span>
-                      </div>
-                      <span className="text-xs font-bold text-amber-500 flex items-center gap-0.5">
-                        <Star size={12} className="fill-amber-400" /> {rev.rating}
+      {reviewTargetRide && (() => {
+        const driverSummary = storage.getDriverRatingSummary(reviewTargetRide.driverId);
+        return (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl max-h-[88vh] overflow-y-auto">
+              <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
+                <div className="flex items-center gap-2.5">
+                  <img
+                    src={reviewTargetRide.driverPhoto}
+                    alt={reviewTargetRide.driverName}
+                    className="w-9 h-9 rounded-full object-cover border border-[#E5D7CE]"
+                  />
+                  <div>
+                    <h3 className="text-sm font-black text-[#2D151E]">
+                      {reviewTargetRide.driverName} — {lang === 'fr' ? 'Avis' : 'Reviews'}
+                    </h3>
+                    <div className="flex items-center gap-2 flex-wrap text-[11px] text-[#8A767E]">
+                      <span>
+                        {getDriverCompletedCount(reviewTargetRide.driverId)}{' '}
+                        {lang === 'fr' ? 'trajets effectués' : 'completed rides'}
                       </span>
+                      <span>•</span>
+                      <StarRatingDisplay
+                        rating={driverSummary.average}
+                        count={driverSummary.count}
+                        size={11}
+                      />
                     </div>
-                    <p className="text-xs text-[#2D151E]/90">{rev.comment}</p>
-                    <p className="text-[10px] text-[#8A767E]">{formatTimeAgo(rev.createdAt)}</p>
                   </div>
-                ))
+                </div>
+                <button type="button" onClick={() => setReviewTargetRide(null)} className="cursor-pointer">
+                  <X size={16} />
+                </button>
+              </div>
+
+              {hasBookedDriver(reviewTargetRide.driverId) ? (
+                <form
+                  onSubmit={handleSubmitDriverReview}
+                  className="p-3.5 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] space-y-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#2D151E]">
+                      {lang === 'fr' ? 'Noter ce chauffeur' : 'Rate this driver'}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {[1, 2, 3, 4, 5].map((num) => (
+                        <button
+                          key={num}
+                          type="button"
+                          onClick={() => setReviewRating(num)}
+                          className="cursor-pointer"
+                        >
+                          <Star
+                            size={18}
+                            className={
+                              num <= reviewRating
+                                ? 'fill-amber-400 text-amber-500'
+                                : 'text-[#D7C4B8]'
+                            }
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <textarea
+                    rows={2}
+                    required
+                    value={reviewComment}
+                    onChange={(e) => setReviewComment(e.target.value)}
+                    placeholder={
+                      lang === 'fr'
+                        ? 'Comment était le trajet, le confort et la ponctualité ?'
+                        : 'How was the ride, vehicle comfort, and punctuality?'
+                    }
+                    className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full py-2 rounded-full bg-[#2D151E] text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    {lang === 'fr' ? "Publier l'avis" : 'Submit Driver Review'}
+                  </button>
+                </form>
+              ) : (
+                <div className="p-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] text-xs text-[#8A767E]">
+                  {lang === 'fr' ? (
+                    <>
+                      Seuls les passagers ayant réservé avec{' '}
+                      <strong>{reviewTargetRide.driverName}</strong> peuvent laisser un avis.
+                    </>
+                  ) : (
+                    <>
+                      Only passengers who have booked a ride with{' '}
+                      <strong>{reviewTargetRide.driverName}</strong> can leave a rating and review.
+                    </>
+                  )}
+                </div>
               )}
+
+              <div className="space-y-2.5">
+                {storage.getTravelReviews(reviewTargetRide.driverId).length === 0 ? (
+                  <p className="text-center text-xs text-[#8A767E] py-4">
+                    {lang === 'fr' ? 'Aucun avis chauffeur pour le moment.' : 'No driver reviews yet.'}
+                  </p>
+                ) : (
+                  storage.getTravelReviews(reviewTargetRide.driverId).map((rev) => (
+                    <div
+                      key={rev.id}
+                      className="p-3 rounded-2xl bg-white border border-[#EFE3DB] space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <img
+                            src={rev.reviewerPhoto}
+                            alt={rev.reviewerName}
+                            className="w-6 h-6 rounded-full object-cover"
+                          />
+                          <span className="text-xs font-bold text-[#2D151E]">{rev.reviewerName}</span>
+                        </div>
+                        <StarRatingDisplay rating={rev.rating} showCount={false} size={11} />
+                      </div>
+                      <p className="text-xs text-[#2D151E]/90">{rev.comment}</p>
+                      <p className="text-[10px] text-[#8A767E]">{formatTimeAgo(rev.createdAt, lang)}</p>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* MODAL: DISPUTE RIDE BOOKING */}
       {disputingBooking && (
@@ -2567,32 +2985,41 @@ export const TravelView: React.FC<TravelViewProps> = ({
             className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-[#2D151E]">Dispute Ride Booking</h3>
+              <h3 className="text-sm font-extrabold text-[#2D151E]">
+                {lang === 'fr' ? 'Contester la Réservation' : 'Dispute Ride Booking'}
+              </h3>
               <button type="button" onClick={() => setDisputingBooking(null)} className="cursor-pointer">
                 <X size={16} />
               </button>
             </div>
             <p className="text-xs text-[#8A767E]">
-              Describe what went wrong. Admin will review and arbitrate the{' '}
-              {formatMoney(
-                disputingBooking.escrowCfa ?? disputingBooking.escrowSparks * 500,
-                currentUser
-              )}{' '}
-              escrow split.
+              {lang === 'fr'
+                ? `Expliquez le problème. L’Admin arbitrera le séquestre de ${formatMoney(
+                    disputingBooking.escrowCfa ?? disputingBooking.escrowSparks * 500,
+                    currentUser
+                  )}.`
+                : `Describe what went wrong. Admin will review and arbitrate the ${formatMoney(
+                    disputingBooking.escrowCfa ?? disputingBooking.escrowSparks * 500,
+                    currentUser
+                  )} escrow split.`}
             </p>
             <textarea
               rows={3}
               required
               value={disputeReason}
               onChange={(e) => setDisputeReason(e.target.value)}
-              placeholder="e.g. Driver did not arrive at pickup point..."
+              placeholder={
+                lang === 'fr'
+                  ? 'Ex : Le chauffeur ne s’est pas présenté au point de rencontre...'
+                  : 'e.g. Driver did not arrive at pickup point...'
+              }
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
             />
             <button
               type="submit"
               className="w-full py-3 rounded-full bg-rose-600 text-white font-extrabold text-xs cursor-pointer"
             >
-              Submit Travel Dispute
+              {lang === 'fr' ? 'Envoyer le litige' : 'Submit Travel Dispute'}
             </button>
           </form>
         </div>
@@ -2608,7 +3035,10 @@ export const TravelView: React.FC<TravelViewProps> = ({
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
                 <Sparkles size={15} className="text-[#FF4A70]" />
-                <span>Rate Passenger: {ratingPassengerTarget.booking.passengerName}</span>
+                <span>
+                  {lang === 'fr' ? 'Noter le passager :' : 'Rate Passenger:'}{' '}
+                  {ratingPassengerTarget.booking.passengerName}
+                </span>
               </h3>
               <button
                 type="button"
@@ -2619,11 +3049,23 @@ export const TravelView: React.FC<TravelViewProps> = ({
               </button>
             </div>
             <p className="text-xs text-[#8A767E]">
-              Your honest rating helps other drivers carry trustworthy passengers on{' '}
-              <strong>
-                {ratingPassengerTarget.ride.fromTown} → {ratingPassengerTarget.ride.toTown}
-              </strong>{' '}
-              and future trips.
+              {lang === 'fr' ? (
+                <>
+                  Votre note aide les autres chauffeurs à voyager avec des passagers fiables sur{' '}
+                  <strong>
+                    {ratingPassengerTarget.ride.fromTown} → {ratingPassengerTarget.ride.toTown}
+                  </strong>
+                  .
+                </>
+              ) : (
+                <>
+                  Your honest rating helps other drivers carry trustworthy passengers on{' '}
+                  <strong>
+                    {ratingPassengerTarget.ride.fromTown} → {ratingPassengerTarget.ride.toTown}
+                  </strong>{' '}
+                  and future trips.
+                </>
+              )}
             </p>
             <div className="flex items-center justify-center gap-2 py-2 bg-[#FAF4F0] rounded-2xl border border-[#E5D7CE]">
               {[1, 2, 3, 4, 5].map((num) => (
@@ -2648,66 +3090,80 @@ export const TravelView: React.FC<TravelViewProps> = ({
               rows={3}
               value={passengerReviewText}
               onChange={(e) => setPassengerReviewText(e.target.value)}
-              placeholder="Was the passenger punctual, respectful, and smooth to coordinate with?"
+              placeholder={
+                lang === 'fr'
+                  ? 'Le passager était-il ponctuel, respectueux et agréable ?'
+                  : 'Was the passenger punctual, respectful, and smooth to coordinate with?'
+              }
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
             />
             <button
               type="submit"
               className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer"
             >
-              Submit Passenger Rating
+              {lang === 'fr' ? 'Envoyer la note' : 'Submit Passenger Rating'}
             </button>
           </form>
         </div>
       )}
 
       {/* MODAL: VIEW PASSENGER RATING HISTORY */}
-      {inspectPassengerProfile && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3 shadow-2xl max-h-[82vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
-              <div>
-                <h3 className="text-sm font-black text-[#2D151E]">
-                  {inspectPassengerProfile.passengerName} — Passenger Trust
-                </h3>
-                <p className="text-[11px] text-[#8A767E]">
-                  {storage.getPassengerCompletedRideCount(inspectPassengerProfile.passengerId)} completed rides •{' '}
-                  {storage.getPassengerRatingSummary(inspectPassengerProfile.passengerId).average || 'No'} ★
-                </p>
+      {inspectPassengerProfile && (() => {
+        const pSum = storage.getPassengerRatingSummary(inspectPassengerProfile.passengerId);
+        return (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3 shadow-2xl max-h-[82vh] overflow-y-auto">
+              <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
+                <div>
+                  <h3 className="text-sm font-black text-[#2D151E]">
+                    {inspectPassengerProfile.passengerName} —{' '}
+                    {lang === 'fr' ? 'Fiabilité Passager' : 'Passenger Trust'}
+                  </h3>
+                  <div className="flex items-center gap-2 flex-wrap text-[11px] text-[#8A767E] mt-0.5">
+                    <span>
+                      {storage.getPassengerCompletedRideCount(inspectPassengerProfile.passengerId)}{' '}
+                      {lang === 'fr' ? 'trajets effectués' : 'completed rides'}
+                    </span>
+                    <span>•</span>
+                    <StarRatingDisplay rating={pSum.average} count={pSum.count} size={11} />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInspectPassengerProfile(null)}
+                  className="cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setInspectPassengerProfile(null)}
-                className="cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="space-y-2">
-              {storage.getPassengerRatings(inspectPassengerProfile.passengerId).length === 0 ? (
-                <p className="text-xs text-[#8A767E] text-center py-4">
-                  No driver ratings for this passenger yet.
-                </p>
-              ) : (
-                storage
-                  .getPassengerRatings(inspectPassengerProfile.passengerId)
-                  .map((pr) => (
-                    <div key={pr.id} className="p-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-[#2D151E]">Driver: {pr.driverName}</span>
-                        <span className="text-xs font-bold text-amber-600 flex items-center gap-0.5">
-                          <Star size={11} className="fill-amber-400" /> {pr.rating}
-                        </span>
+              <div className="space-y-2">
+                {storage.getPassengerRatings(inspectPassengerProfile.passengerId).length === 0 ? (
+                  <p className="text-xs text-[#8A767E] text-center py-4">
+                    {lang === 'fr'
+                      ? 'Aucune note de chauffeur pour ce passager pour le moment.'
+                      : 'No driver ratings for this passenger yet.'}
+                  </p>
+                ) : (
+                  storage
+                    .getPassengerRatings(inspectPassengerProfile.passengerId)
+                    .map((pr) => (
+                      <div key={pr.id} className="p-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[#2D151E]">
+                            {lang === 'fr' ? 'Chauffeur :' : 'Driver:'} {pr.driverName}
+                          </span>
+                          <StarRatingDisplay rating={pr.rating} showCount={false} size={11} />
+                        </div>
+                        <p className="text-xs text-[#2D151E]/90">{pr.comment}</p>
+                        <p className="text-[10px] text-[#8A767E]">{formatTimeAgo(pr.createdAt, lang)}</p>
                       </div>
-                      <p className="text-xs text-[#2D151E]/90">{pr.comment}</p>
-                      <p className="text-[10px] text-[#8A767E]">{formatTimeAgo(pr.createdAt)}</p>
-                    </div>
-                  ))
-              )}
+                    ))
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* MODAL: RIDE CHAT VOICE RECORDER */}
       {voiceOpenForRideId && (() => {
@@ -2722,8 +3178,12 @@ export const TravelView: React.FC<TravelViewProps> = ({
                 handleSendRideCardMessage(targetRide, undefined, voiceData)
               }
               onCancel={() => setVoiceOpenForRideId(null)}
-              title="Record Ride Voice Note"
-              description={`Send an audio update for ${targetRide.fromTown} → ${targetRide.toTown}.`}
+              title={lang === 'fr' ? 'Enregistrer une note vocale' : 'Record Ride Voice Note'}
+              description={
+                lang === 'fr'
+                  ? `Envoyez un message audio pour ${targetRide.fromTown} → ${targetRide.toTown}.`
+                  : `Send an audio update for ${targetRide.fromTown} → ${targetRide.toTown}.`
+              }
             />
           </div>
         );

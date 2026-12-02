@@ -5,7 +5,7 @@ import {
   InAppNotification,
   BroadcastAnnouncement
 } from './types';
-import { storage, playChimeSound } from './utils/storage';
+import { storage, playChimeSound, hasVipAccess } from './utils/storage';
 import { realtime } from './utils/realtime';
 import { formatMoney } from './utils/currency';
 import { useTranslation } from './utils/i18n';
@@ -98,14 +98,71 @@ const GUEST_VIEW_USER: UserProfile = {
   createdAt: new Date().toISOString()
 };
 
+const VALID_ACTIVE_TABS: ActiveTab[] = [
+  'discover',
+  'matches',
+  'linkup',
+  'talk',
+  'events',
+  'lifestyle',
+  'jobs',
+  'travel',
+  'wallet',
+  'profile',
+  'admin'
+];
+
+const readSavedActiveTab = (): ActiveTab => {
+  if (typeof window === 'undefined') return 'discover';
+  try {
+    const hash = window.location.hash;
+    if (hash.startsWith('#tab=')) {
+      const candidate = hash.slice(5) as ActiveTab;
+      if (VALID_ACTIVE_TABS.includes(candidate)) return candidate;
+    }
+    const saved = localStorage.getItem('judmispark_active_tab') as ActiveTab | null;
+    if (saved && VALID_ACTIVE_TABS.includes(saved)) return saved;
+  } catch {
+    // Ignore storage read errors
+  }
+  return 'discover';
+};
+
+const readSavedWalletTab = (): WalletTabType => {
+  if (typeof window === 'undefined') return 'overview';
+  try {
+    const saved = localStorage.getItem('judmispark_wallet_tab') as WalletTabType | null;
+    if (
+      saved &&
+      ['overview', 'buy', 'send', 'withdraw', 'escrow', 'savings', 'allowances'].includes(saved)
+    ) {
+      return saved;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return 'overview';
+};
+
+const readSavedGuestView = (): 'home' | 'travel' | 'jobs' => {
+  if (typeof window === 'undefined') return 'home';
+  try {
+    const saved = localStorage.getItem('judmispark_guest_view');
+    if (saved === 'travel' || saved === 'jobs' || saved === 'home') return saved;
+  } catch {
+    // Ignore
+  }
+  return 'home';
+};
+
 export default function App() {
   const { lang, setLanguage, t } = useTranslation();
 
   const [currentUser, setCurrentUser] = useState<UserProfile>(storage.getCurrentUser());
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => storage.isUserLoggedIn());
-  const [guestBrowseView, setGuestBrowseView] = useState<'home' | 'travel' | 'jobs'>('home');
-  const [activeTab, setActiveTab] = useState<ActiveTab>('discover');
-  const [walletInitialTab, setWalletInitialTab] = useState<WalletTabType>('overview');
+  const [guestBrowseView, setGuestBrowseView] = useState<'home' | 'travel' | 'jobs'>(readSavedGuestView);
+  const [activeTab, setActiveTabState] = useState<ActiveTab>(readSavedActiveTab);
+  const [walletInitialTab, setWalletInitialTabState] = useState<WalletTabType>(readSavedWalletTab);
 
   // Modals state
   const [registrationModal, setRegistrationModal] = useState<{
@@ -152,7 +209,161 @@ export default function App() {
   const [unreadCount, setUnreadCount] = useState<number>(0);
 
   const tabEnterTimeRef = useRef<number>(Date.now());
-  const prevTabRef = useRef<ActiveTab>('discover');
+  const prevTabRef = useRef<ActiveTab>(activeTab);
+  const tabHistoryRef = useRef<ActiveTab[]>([activeTab]);
+  const isLoggedInRef = useRef<boolean>(isLoggedIn);
+  const activeTabRef = useRef<ActiveTab>(activeTab);
+  const guestBrowseViewRef = useRef(guestBrowseView);
+  const modalsStateRef = useRef({
+    activeChat: false,
+    activeProfileDetail: false,
+    activeVoiceReport: false,
+    activeGiftUser: false,
+    isNotificationsOpen: false,
+    isKYCOpen: false,
+    isSupportChatOpen: false,
+    isReferralPromoOpen: false,
+    registrationOpen: false
+  });
+
+  useEffect(() => {
+    isLoggedInRef.current = isLoggedIn;
+  }, [isLoggedIn]);
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+    try {
+      localStorage.setItem('judmispark_active_tab', activeTab);
+    } catch {
+      // Ignore quota error
+    }
+    if (typeof window !== 'undefined' && isLoggedIn) {
+      const targetHash = `#tab=${activeTab}`;
+      if (window.location.hash !== targetHash && !window.location.pathname.match(/^\/(event|ticket)\//)) {
+        try {
+          window.history.replaceState({ judmiApp: true, tab: activeTab }, '', `${window.location.pathname}${window.location.search}${targetHash}`);
+        } catch {
+          // Ignore history error
+        }
+      }
+    }
+  }, [activeTab, isLoggedIn]);
+
+  useEffect(() => {
+    guestBrowseViewRef.current = guestBrowseView;
+    try {
+      localStorage.setItem('judmispark_guest_view', guestBrowseView);
+    } catch {
+      // Ignore
+    }
+  }, [guestBrowseView]);
+
+  const setActiveTab = (nextTab: ActiveTab) => {
+    setActiveTabState((prev) => {
+      if (prev !== nextTab) {
+        tabHistoryRef.current = [...tabHistoryRef.current.slice(-14), nextTab];
+        if (typeof window !== 'undefined' && isLoggedInRef.current) {
+          try {
+            window.history.pushState({ judmiApp: true, tab: nextTab }, '', `${window.location.pathname}${window.location.search}#tab=${nextTab}`);
+          } catch {
+            // Ignore
+          }
+        }
+      }
+      return nextTab;
+    });
+  };
+
+  const setWalletInitialTab = (nextWalletTab: WalletTabType) => {
+    setWalletInitialTabState(nextWalletTab);
+    try {
+      localStorage.setItem('judmispark_wallet_tab', nextWalletTab);
+    } catch {
+      // Ignore
+    }
+  };
+
+  useEffect(() => {
+    modalsStateRef.current = {
+      activeChat: Boolean(activeChat),
+      activeProfileDetail: Boolean(activeProfileDetail),
+      activeVoiceReport: Boolean(activeVoiceReport),
+      activeGiftUser: Boolean(activeGiftUser),
+      isNotificationsOpen,
+      isKYCOpen,
+      isSupportChatOpen,
+      isReferralPromoOpen,
+      registrationOpen: registrationModal.open
+    };
+  }, [
+    activeChat,
+    activeProfileDetail,
+    activeVoiceReport,
+    activeGiftUser,
+    isNotificationsOpen,
+    isKYCOpen,
+    isSupportChatOpen,
+    isReferralPromoOpen,
+    registrationModal.open
+  ]);
+
+  // Prevent browser/device Back button from logging out the user
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.history.replaceState({ judmiApp: true, tab: activeTabRef.current }, '');
+      window.history.pushState({ judmiApp: true, tab: activeTabRef.current }, '');
+    } catch {
+      // Ignore
+    }
+
+    const handlePopState = () => {
+      const m = modalsStateRef.current;
+      // Close any open modal first before changing tab, and never log out
+      if (m.registrationOpen) {
+        setRegistrationModal({ open: false, mode: 'simple' });
+      } else if (m.activeVoiceReport) {
+        setActiveVoiceReport(null);
+      } else if (m.activeGiftUser) {
+        setActiveGiftUser(null);
+      } else if (m.activeProfileDetail) {
+        setActiveProfileDetail(null);
+      } else if (m.activeChat) {
+        setActiveChat(null);
+      } else if (m.isNotificationsOpen) {
+        setIsNotificationsOpen(false);
+      } else if (m.isKYCOpen) {
+        setIsKYCOpen(false);
+      } else if (m.isSupportChatOpen) {
+        setIsSupportChatOpen(false);
+      } else if (m.isReferralPromoOpen) {
+        setIsReferralPromoOpen(false);
+      } else if (!isLoggedInRef.current && guestBrowseViewRef.current !== 'home') {
+        setGuestBrowseView('home');
+      } else if (isLoggedInRef.current) {
+        if (tabHistoryRef.current.length > 1) {
+          tabHistoryRef.current.pop();
+          const prevTab = tabHistoryRef.current[tabHistoryRef.current.length - 1] || 'discover';
+          setActiveTabState(prevTab);
+        }
+        // Explicitly preserve logged-in session state
+        if (!storage.isUserLoggedIn()) {
+          storage.setUserLoggedIn(true);
+        }
+        setIsLoggedIn(true);
+      }
+
+      // Re-anchor history guard so subsequent Back presses also stay safely inside the app
+      try {
+        window.history.pushState({ judmiApp: true, tab: activeTabRef.current }, '');
+      } catch {
+        // Ignore
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -192,10 +403,10 @@ export default function App() {
       const tktMatch = path.match(/^\/ticket\/([A-Za-z0-9_-]+)/);
       if (evtMatch) {
         setEventsInitialEventCode(evtMatch[1]);
-        setActiveTab('events');
+        setActiveTabState('events');
       } else if (tktMatch) {
         setEventsInitialTicketCode(tktMatch[1]);
-        setActiveTab('events');
+        setActiveTabState('events');
       }
     }
 
@@ -209,7 +420,7 @@ export default function App() {
       setLanguage(user.preferredLanguage);
     }
 
-    if (storage.isUserLoggedIn() && !storage.hasUserSeenReferralPromo(user.id)) {
+    if (storage.isUserLoggedIn() && !hasVipAccess(user) && !storage.hasUserSeenReferralPromo(user.id)) {
       const timer = setTimeout(() => setIsReferralPromoOpen(true), 700);
       return () => {
         clearTimeout(timer);
@@ -557,7 +768,7 @@ export default function App() {
               setActiveTab('discover');
             }
             setGuestBrowseView('home');
-            if (!user.isPremium) {
+            if (!hasVipAccess(user)) {
               setIsReferralPromoOpen(true);
             }
           }}
@@ -598,12 +809,18 @@ export default function App() {
           </div>
           <h2 className="text-lg font-black text-[#2D151E]">
             {currentUser.status === 'banned'
-              ? 'Account Permanently Suspended'
+              ? lang === 'fr'
+                ? 'Compte Suspendu Définitivement'
+                : 'Account Permanently Suspended'
+              : lang === 'fr'
+              ? "Compte Temporairement Suspendu — En attente d'une action Admin"
               : 'Account Temporarily Suspended — Awaiting Admin Action'}
           </h2>
           <p className="text-xs text-[#8A767E] leading-relaxed">
             {currentUser.suspensionReason ||
-              'Your account has received community reports and is temporarily paused while Platform Admin reviews the case.'}
+              (lang === 'fr'
+                ? 'Votre compte a reçu des signalements de la communauté et est temporairement suspendu pendant la vérification par l’Admin.'
+                : 'Your account has received community reports and is temporarily paused while Platform Admin reviews the case.')}
           </p>
           <div className="flex flex-col sm:flex-row gap-2 pt-2">
             <button
@@ -611,7 +828,7 @@ export default function App() {
               onClick={() => setIsSupportChatOpen(true)}
               className="flex-1 py-2.5 px-4 rounded-full bg-[#FF4A70] text-white text-xs font-extrabold cursor-pointer"
             >
-              Contact Platform Admin
+              {lang === 'fr' ? "Contacter l'Admin Plateforme" : 'Contact Platform Admin'}
             </button>
             <button
               type="button"
@@ -623,7 +840,7 @@ export default function App() {
               }}
               className="flex-1 py-2.5 px-4 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] text-xs font-bold cursor-pointer"
             >
-              Log Out
+              {t.logOut}
             </button>
           </div>
         </div>
@@ -787,7 +1004,11 @@ export default function App() {
             onBlockUser={(user) => {
               storage.addBlockedId(user.id);
               refreshData();
-              showToast(`Blocked ${user.displayName}. Their profile will no longer appear.`);
+              showToast(
+                lang === 'fr'
+                  ? `${user.displayName} bloqué(e). Son profil n'apparaîtra plus.`
+                  : `Blocked ${user.displayName}. Their profile will no longer appear.`
+              );
             }}
             onGiftSpark={(user) => setActiveGiftUser(user)}
           />
@@ -829,7 +1050,11 @@ export default function App() {
               handleStartChatWithUser(targetUserId, initialMsg)
             }
             onReportContent={(_type, _id, name) => {
-              showToast(`Report received for "${name}". The moderation team will review it.`);
+              showToast(
+                lang === 'fr'
+                  ? `Signalement reçu pour "${name}". L'équipe de modération va l'examiner.`
+                  : `Report received for "${name}". The moderation team will review it.`
+              );
             }}
             onRefreshUser={refreshData}
           />
@@ -992,7 +1217,8 @@ export default function App() {
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3 shadow-2xl">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] flex items-center gap-1">
-                <Radio size={11} /> SYSTEM ANNOUNCEMENT ({activeBroadcast.targetTown})
+                <Radio size={11} />{' '}
+                {lang === 'fr' ? 'ANNONCE SYSTÈME' : 'SYSTEM ANNOUNCEMENT'} ({activeBroadcast.targetTown})
               </span>
               <button type="button" onClick={handleDismissBroadcast} className="cursor-pointer">
                 <X size={16} />
@@ -1005,7 +1231,7 @@ export default function App() {
               onClick={handleDismissBroadcast}
               className="w-full py-2.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-xs font-extrabold cursor-pointer"
             >
-              Got It
+              {lang === 'fr' ? 'Compris' : 'Got It'}
             </button>
           </div>
         </div>

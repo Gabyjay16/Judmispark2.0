@@ -820,7 +820,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
                   <div>
                     <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                      Unique @username
+                      {lang === 'fr' ? '@Pseudo unique' : 'Unique @username'}
                     </label>
                     <div className="relative">
                       <AtSign size={14} className="absolute left-3 top-3 text-[#8A767E]" />
@@ -829,7 +829,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                         required
                         value={formData.username}
                         onChange={(e) => setFormData({ ...formData, username: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })}
-                        placeholder="e.g. sarah_nfor"
+                        placeholder={lang === 'fr' ? 'ex. sarah_nfor' : 'e.g. sarah_nfor'}
                         className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
                       />
                     </div>
@@ -837,11 +837,15 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
                   <div>
                     <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                      Profile Photo (Optional)
+                      {lang === 'fr' ? 'Photo de Profil (Optionnel)' : 'Profile Photo (Optional)'}
                     </label>
                     <label className="flex items-center gap-2 bg-[#FAF4F0] border border-dashed border-[#E5D7CE] hover:border-[#FF4A70] rounded-xl py-2 px-3 text-xs text-[#5C454F] cursor-pointer transition">
                       <Camera size={14} className="text-[#FF4A70] shrink-0" />
-                      <span className="truncate">{formData.profilePhotoUrl ? 'Photo attached ✓' : 'Upload selfie/photo'}</span>
+                      <span className="truncate">
+                        {formData.profilePhotoUrl
+                          ? (lang === 'fr' ? 'Photo ajoutée ✓' : 'Photo attached ✓')
+                          : (lang === 'fr' ? 'Ajouter selfie/photo' : 'Upload selfie/photo')}
+                      </span>
                       <input
                         type="file"
                         accept="image/*"

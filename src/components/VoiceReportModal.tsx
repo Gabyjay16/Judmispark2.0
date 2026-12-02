@@ -5,6 +5,7 @@ import {
   ModerationReport 
 } from '../types';
 import { storage } from '../utils/storage';
+import { useTranslation } from '../utils/i18n';
 import { ShieldAlert, CheckCircle2, X } from 'lucide-react';
 
 interface VoiceReportModalProps {
@@ -22,6 +23,10 @@ export const VoiceReportModal: React.FC<VoiceReportModalProps> = ({
   onClose,
   onSubmitted
 }) => {
+  const { lang } = useTranslation();
+  const isFr = lang === 'fr';
+  const txText = (en: string, fr: string) => (isFr ? fr : en);
+
   const [reason, setReason] = useState<string>('Voice does not match registration voice introduction');
   const [comments, setComments] = useState<string>('');
   const [isSuccess, setIsSuccess] = useState(false);
@@ -60,7 +65,7 @@ export const VoiceReportModal: React.FC<VoiceReportModalProps> = ({
         <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
           <div className="flex items-center gap-2 text-[#FF4A70] font-bold text-sm">
             <ShieldAlert size={18} />
-            <span>Report Voice Identity</span>
+            <span>{txText('Report Voice Identity', 'Signaler l’identité vocale')}</span>
           </div>
           <button
             type="button"
@@ -74,20 +79,23 @@ export const VoiceReportModal: React.FC<VoiceReportModalProps> = ({
         {isSuccess ? (
           <div className="py-6 text-center space-y-2">
             <CheckCircle2 size={36} className="text-emerald-600 mx-auto" />
-            <h4 className="text-sm font-bold text-[#2D151E]">Report Submitted</h4>
+            <h4 className="text-sm font-bold text-[#2D151E]">{txText('Report Submitted', 'Signalement envoyé')}</h4>
             <p className="text-xs text-[#8A767E]">
-              The moderation team will review both voice recordings to verify this user's identity.
+              {txText(
+                "The moderation team will review both voice recordings to verify this user's identity.",
+                "L'équipe de modération vérifiera les deux enregistrements vocaux."
+              )}
             </p>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-3">
             <p className="text-xs text-[#5C454F]">
-              Reporting: <strong className="text-[#2D151E]">{reportedUser.displayName}</strong>
+              {txText('Reporting:', 'Signalement de :')} <strong className="text-[#2D151E]">{reportedUser.displayName}</strong>
             </p>
 
             <div>
               <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                Reason for Voice Identity Report
+                {txText('Reason for Voice Identity Report', 'Motif du signalement vocal')}
               </label>
               <select
                 value={reason}
@@ -95,42 +103,48 @@ export const VoiceReportModal: React.FC<VoiceReportModalProps> = ({
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
               >
                 <option value="Voice does not match registration voice introduction">
-                  Voice sounds different from registration voice
+                  {txText('Voice sounds different from registration voice', 'La voix diffère de l’introduction vocale')}
                 </option>
                 <option value="Voice is robotic, AI-generated, or synthesized">
-                  Voice is robotic or synthetic
+                  {txText('Voice is robotic or synthetic', 'La voix semble robotique ou synthétique')}
                 </option>
                 <option value="Different person speaking in conversation voice notes">
-                  Different person in conversation notes
+                  {txText('Different person in conversation notes', 'Une autre personne parle dans les vocaux')}
                 </option>
                 <option value="Voice note contains harassment or threat">
-                  Voice note contains harassment or threat
+                  {txText('Voice note contains harassment or threat', 'Le vocal contient du harcèlement ou des menaces')}
                 </option>
               </select>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                Additional Observations
+                {txText('Additional Observations', 'Observations supplémentaires')}
               </label>
               <textarea
                 rows={3}
                 value={comments}
                 onChange={(e) => setComments(e.target.value)}
-                placeholder="Explain why you believe the voice is unverified or misleading..."
+                placeholder={txText(
+                  'Explain why you believe the voice is unverified or misleading...',
+                  'Expliquez pourquoi la voix semble suspecte...'
+                )}
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70] resize-none"
               />
             </div>
 
             <p className="text-[10px] text-[#8A767E] leading-normal">
-              An admin will compare this user's permanent registration voice against their conversation notes.
+              {txText(
+                "An admin will compare this user's permanent registration voice against their conversation notes.",
+                "Un administrateur comparera la voix d'inscription permanente aux messages vocaux."
+              )}
             </p>
 
             <button
               type="submit"
               className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs shadow-md shadow-rose-500/20 transition cursor-pointer"
             >
-              Submit Report for Admin Review
+              {txText('Submit Report for Admin Review', 'Envoyer le signalement')}
             </button>
           </form>
         )}

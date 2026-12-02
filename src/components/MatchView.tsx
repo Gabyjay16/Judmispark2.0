@@ -5,6 +5,7 @@ import {
 } from '../types';
 import { storage } from '../utils/storage';
 import { useUserPresence } from '../utils/realtime';
+import { useTranslation } from '../utils/i18n';
 import { PresenceBadge } from './PresenceBadge';
 import { 
   Heart, 
@@ -47,6 +48,8 @@ export const MatchView: React.FC<MatchViewProps> = ({
   onOpenProfile,
   onOpenPremium
 }) => {
+  const { lang } = useTranslation();
+  const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
   const [matchesList, setMatchesList] = useState<MatchConversation[]>([]);
   const [filterTab, setFilterTab] = useState<MatchesFilterTab>('all');
   const [isSelectionMode, setIsSelectionMode] = useState(false);
@@ -113,14 +116,23 @@ export const MatchView: React.FC<MatchViewProps> = ({
   const likesReceived = storage.getLikesReceivedBy(currentUser.id);
   const likesSent = storage.getLikesSentBy(currentUser.id);
 
+  const isAwaitingConversation = (m: MatchConversation) => {
+    const otherId = m.participants.find(p => p !== currentUser.id) || '';
+    const myCount = m.userMessageCounts[currentUser.id] || 0;
+    const otherCount = otherId ? m.userMessageCounts[otherId] || 0 : 0;
+    const isLastFromOther = m.lastMessageSenderId !== currentUser.id;
+    // Incoming message/match with 0 reply from me
+    if (isLastFromOther && myCount === 0) return true;
+    // Outgoing double-tap greeting (or one-sided first message) awaiting recipient's reply
+    if (myCount > 0 && otherCount === 0) return true;
+    if (m.matchSource === 'double_tap_greeting' && (myCount === 0 || otherCount === 0)) return true;
+    return false;
+  };
+
   // Awaiting Messages - Sorted with the most recent at the top
   const awaitingReplyMatches = useMemo(() => {
     return matchesList
-      .filter(m => {
-        const myCount = m.userMessageCounts[currentUser.id] || 0;
-        const isLastFromOther = m.lastMessageSenderId !== currentUser.id;
-        return isLastFromOther && myCount === 0;
-      })
+      .filter(m => isAwaitingConversation(m))
       .sort((a, b) => {
         const timeA = new Date(a.lastMessageAt || a.matchedAt || 0).getTime();
         const timeB = new Date(b.lastMessageAt || b.matchedAt || 0).getTime();
@@ -180,14 +192,10 @@ export const MatchView: React.FC<MatchViewProps> = ({
     });
   };
 
-  // Active Messages
+  // Active Messages (only once both parties have exchanged replies or standard matched non-awaiting)
   const activeConversations = useMemo(() => {
     return matchesList
-      .filter(m => {
-        const myCount = m.userMessageCounts[currentUser.id] || 0;
-        const isLastFromOther = m.lastMessageSenderId !== currentUser.id;
-        return !(isLastFromOther && myCount === 0);
-      })
+      .filter(m => !isAwaitingConversation(m))
       .sort((a, b) => {
         const timeA = new Date(a.lastMessageAt || a.matchedAt || 0).getTime();
         const timeB = new Date(b.lastMessageAt || b.matchedAt || 0).getTime();
@@ -266,7 +274,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
     setSwipedOpenId(null);
     reloadMatches();
-    setToastMessage('Conversation deleted');
+    setToastMessage(txText('Conversation deleted', 'Conversation supprimée'));
   };
 
   const handleConfirmBlockUser = () => {
@@ -276,7 +284,12 @@ export const MatchView: React.FC<MatchViewProps> = ({
     setBlockingTarget(null);
     setSwipedOpenId(null);
     reloadMatches();
-    setToastMessage(`Blocked ${blockedName} from texting you in Match`);
+    setToastMessage(
+      txText(
+        `Blocked ${blockedName} from texting you in Match`,
+        `${blockedName} ne peut plus vous écrire dans Match`
+      )
+    );
   };
 
   // Delete multiple selected conversations
@@ -296,7 +309,12 @@ export const MatchView: React.FC<MatchViewProps> = ({
     setIsSelectionMode(false);
     setShowConfirmDeleteModal(false);
     reloadMatches();
-    setToastMessage(`${count} ${count === 1 ? 'conversation' : 'conversations'} deleted`);
+    setToastMessage(
+      txText(
+        `${count} ${count === 1 ? 'conversation' : 'conversations'} deleted`,
+        `${count} ${count === 1 ? 'conversation supprimée' : 'conversations supprimées'}`
+      )
+    );
   };
 
   const toggleSelectAll = () => {
@@ -452,10 +470,10 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 setBlockingTarget({ conv, user: otherUser });
               }}
               className="w-[72px] bg-amber-600 hover:bg-amber-700 flex flex-col items-center justify-center text-white cursor-pointer transition"
-              title="Block user from texting"
+              title={txText('Block user from texting', 'Bloquer cet utilisateur')}
             >
               <Ban size={17} />
-              <span className="text-[10px] font-bold mt-1">Block</span>
+              <span className="text-[10px] font-bold mt-1">{txText('Block', 'Bloquer')}</span>
             </button>
             <button
               type="button"
@@ -464,10 +482,10 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 handleDeleteSingle(conv.id);
               }}
               className="w-[72px] bg-rose-600 hover:bg-rose-700 flex flex-col items-center justify-center text-white cursor-pointer transition"
-              title="Delete Conversation"
+              title={txText('Delete Conversation', 'Supprimer la conversation')}
             >
               <Trash2 size={17} />
-              <span className="text-[10px] font-bold mt-1">Delete</span>
+              <span className="text-[10px] font-bold mt-1">{txText('Delete', 'Supprimer')}</span>
             </button>
           </div>
         )}
@@ -527,22 +545,22 @@ export const MatchView: React.FC<MatchViewProps> = ({
               />
               {presence.isOnline && (
                 <span
-                  title="Online now"
+                  title={txText('Online now', 'En ligne')}
                   className="absolute top-0 right-0 w-3.5 h-3.5 bg-emerald-500 rounded-full border-2 border-white shadow-xs"
                 />
               )}
               {isAwaiting ? (
                 <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-[#FF4A70] rounded-full border-2 border-white" />
               ) : isLikeInitiated ? (
-                <span title="Liked Profile" className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#FF4A70] text-white flex items-center justify-center text-[9px] shadow-xs">
+                <span title={txText('Liked Profile', 'Profil aimé')} className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#FF4A70] text-white flex items-center justify-center text-[9px] shadow-xs">
                   ❤️
                 </span>
               ) : isVoiceVerified ? (
-                <span title="Voice Verified" className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px]">
+                <span title={txText('Voice Verified', 'Voix vérifiée')} className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px]">
                   ✓
                 </span>
               ) : (
-                <span title="Voice Exchange Incomplete" className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#FF4A70] text-white flex items-center justify-center text-[10px]">
+                <span title={txText('Voice Exchange Incomplete', 'Échange vocal incomplet')} className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#FF4A70] text-white flex items-center justify-center text-[10px]">
                   🎙
                 </span>
               )}
@@ -561,13 +579,13 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 {isLikeInitiated && (
                   <span className="text-[10px] bg-[#FF4A70]/10 border border-[#FF4A70]/25 text-[#FF4A70] px-1.5 py-0.2 rounded font-bold flex items-center gap-0.5">
                     <Heart size={8} className="fill-[#FF4A70] text-[#FF4A70]" /> 
-                    {conv.lastMessageSenderId === currentUser.id ? 'You Liked' : 'Liked You'}
+                    {conv.lastMessageSenderId === currentUser.id ? txText('You Liked', 'Vous avez aimé') : txText('Liked You', 'Vous a aimé')}
                   </span>
                 )}
 
                 {isLocked && !isAwaiting && (
                   <span className="text-[10px] bg-[#FAF4F0] border border-[#E5D7CE] text-[#8A767E] px-1.5 py-0.2 rounded font-semibold flex items-center gap-0.5">
-                    <Lock size={9} /> Locked
+                    <Lock size={9} /> {txText('Locked', 'Verrouillé')}
                   </span>
                 )}
               </div>
@@ -590,8 +608,8 @@ export const MatchView: React.FC<MatchViewProps> = ({
                   : 'text-[#8A767E]'
               }`}>
                 {presence.isTyping
-                  ? `${otherUser.displayName} is typing...`
-                  : `${!isAwaiting && conv.lastMessageSenderId === currentUser.id ? 'You: ' : ''}${isAwaiting ? `"${conv.lastMessageText}"` : conv.lastMessageText}`}
+                  ? txText(`${otherUser.displayName} is typing...`, `${otherUser.displayName} écrit...`)
+                  : `${!isAwaiting && conv.lastMessageSenderId === currentUser.id ? txText('You: ', 'Vous : ') : ''}${isAwaiting ? `"${conv.lastMessageText}"` : conv.lastMessageText}`}
               </p>
             </div>
           </div>
@@ -605,7 +623,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
                   e.stopPropagation();
                   setBlockingTarget({ conv, user: otherUser });
                 }}
-                title={`Block ${otherUser.displayName} from texting`}
+                title={txText(`Block ${otherUser.displayName} from texting`, `Bloquer ${otherUser.displayName}`)}
                 className="p-1.5 rounded-full text-[#8A767E] hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
               >
                 <Ban size={14} />
@@ -624,7 +642,11 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 }}
                 className="py-1.5 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-extrabold text-xs shrink-0 flex items-center gap-1 shadow-md shadow-rose-500/20 transition hover:opacity-95 cursor-pointer"
               >
-                <span>Reply</span>
+                <span>
+                  {conv.lastMessageSenderId === currentUser.id
+                    ? txText('Awaiting', 'En attente')
+                    : txText('Reply', 'Répondre')}
+                </span>
                 <ArrowRight size={12} />
               </button>
             ) : (
@@ -634,9 +656,9 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 </span>
                 <div className="mt-1 flex items-center justify-end gap-1">
                   {isVoiceVerified ? (
-                    <span className="text-[10px] text-emerald-600 font-bold">Verified</span>
+                    <span className="text-[10px] text-emerald-600 font-bold">{txText('Verified', 'Vérifié')}</span>
                   ) : (
-                    <span className="text-[10px] text-[#FF4A70] font-bold">Need Voice</span>
+                    <span className="text-[10px] text-[#FF4A70] font-bold">{txText('Need Voice', 'Vocal requis')}</span>
                   )}
                 </div>
               </div>
@@ -653,13 +675,15 @@ export const MatchView: React.FC<MatchViewProps> = ({
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-black text-[#2D151E] flex items-center gap-2">
-            <span>Matches & Likes</span>
+            <span>{lang === 'fr' ? 'Matchs & J’aime' : 'Matches & Likes'}</span>
             <span className="text-xs font-bold text-[#FF4A70] bg-[#FF4A70]/10 px-2.5 py-0.5 rounded-full border border-[#FF4A70]/20">
               {matchesList.length}
             </span>
           </h2>
           <p className="text-xs text-[#8A767E] mt-0.5">
-            Slide left to delete • Hold to select multiple
+            {lang === 'fr'
+              ? 'Glisser à gauche pour supprimer • Maintenir pour sélectionner'
+              : 'Slide left to delete • Hold to select multiple'}
           </p>
         </div>
 
@@ -681,7 +705,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 : 'bg-white hover:bg-[#FAF4F0] text-[#2D151E] border-[#E5D7CE] shadow-2xs'
             }`}
           >
-            {isSelectionMode ? 'Done' : 'Select'}
+            {isSelectionMode ? (lang === 'fr' ? 'Terminer' : 'Done') : (lang === 'fr' ? 'Sélectionner' : 'Select')}
           </button>
         )}
       </div>
@@ -692,16 +716,16 @@ export const MatchView: React.FC<MatchViewProps> = ({
           <div className="flex items-center justify-between px-0.5">
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#FF4A70] flex items-center gap-1.5">
               <Heart size={12} className="fill-[#FF4A70] text-[#FF4A70] animate-pulse" />
-              New Matches & Likes ({newMatchesAndLikes.length})
+              {lang === 'fr' ? 'Nouveaux Matchs & J’aime' : 'New Matches & Likes'} ({newMatchesAndLikes.length})
             </span>
             <span className="text-[10px] text-[#8A767E] font-medium">
-              Tap to view & chat
+              {lang === 'fr' ? 'Appuyer pour voir & discuter' : 'Tap to view & chat'}
             </span>
           </div>
 
           <div className="flex items-center gap-3 overflow-x-auto pb-2 pt-1 no-scrollbar -mx-4 px-4">
             {newMatchesAndLikes.map(({ user, conv, type }) => {
-              const isLockedLikedYou = type === 'liked_you' && !currentUser.isPremium;
+              const isLockedLikedYou = type === 'liked_you' && !storage.hasVipAccess(currentUser);
               const isUnseenLike = type === 'liked_you' && !seenLikeUserIds.has(user.id);
               const likeRecord = likesReceived.find(l => l.fromUserId === user.id);
               const isSuperLike = likeRecord?.type === 'super_like';
@@ -723,7 +747,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
                     <div className="w-14 h-14 rounded-full p-0.5 bg-gradient-to-tr from-[#F73B66] via-[#FF5864] to-[#FF874F] group-hover:scale-105 transition-transform duration-200 shadow-md shadow-rose-500/20 overflow-hidden">
                       <img 
                         src={user.profilePicture} 
-                        alt={isLockedLikedYou ? 'Secret admirer' : user.displayName}
+                        alt={isLockedLikedYou ? txText('Secret admirer', 'Admirateur secret') : user.displayName}
                         className={`w-full h-full rounded-full object-cover border-2 border-white ${
                           isLockedLikedYou ? 'blur-md scale-110' : ''
                         }`} 
@@ -746,16 +770,16 @@ export const MatchView: React.FC<MatchViewProps> = ({
                         : 'bg-white text-[#FF4A70] border border-[#E5D7CE]'
                     }`}>
                       <Heart size={7} className="fill-current shrink-0" />
-                      <span>{isSuperLike ? 'Super' : type === 'liked_you' ? 'Liked' : 'Liked'}</span>
+                      <span>{isSuperLike ? 'Super' : txText('Liked', 'Aimé')}</span>
                     </div>
                   </div>
 
                   <div className="text-center w-16">
                     <p className="text-[11px] font-bold text-[#2D151E] truncate group-hover:text-[#FF4A70] transition">
-                      {isLockedLikedYou ? 'VIP Lock' : user.displayName}
+                      {isLockedLikedYou ? txText('VIP Lock', 'Verrou VIP') : user.displayName}
                     </p>
                     <p className="text-[9px] text-[#8A767E] truncate">
-                      {isLockedLikedYou ? 'Upgrade' : user.town}
+                      {isLockedLikedYou ? txText('Upgrade', 'Débloquer') : user.town}
                     </p>
                   </div>
                 </button>
@@ -780,17 +804,17 @@ export const MatchView: React.FC<MatchViewProps> = ({
               {selectedIds.size === matchesList.length ? (
                 <>
                   <CheckSquare size={14} className="text-[#FF7B60]" />
-                  <span>Deselect All</span>
+                  <span>{txText('Deselect All', 'Tout désélectionner')}</span>
                 </>
               ) : (
                 <>
                   <Square size={14} />
-                  <span>Select All</span>
+                  <span>{txText('Select All', 'Tout sélectionner')}</span>
                 </>
               )}
             </button>
             <span className="text-xs font-bold text-[#FF7B60]">
-              {selectedIds.size} selected
+              {selectedIds.size} {txText('selected', 'sélectionné(s)')}
             </span>
           </div>
 
@@ -802,7 +826,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
               className="px-3 py-1.5 rounded-xl bg-[#FF4A70] hover:bg-rose-600 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-rose-600/30 transition active:scale-95 cursor-pointer"
             >
               <Trash2 size={13} />
-              <span>Delete ({selectedIds.size})</span>
+              <span>{txText('Delete', 'Supprimer')} ({selectedIds.size})</span>
             </button>
             <button
               type="button"
@@ -811,7 +835,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 setSelectedIds(new Set());
               }}
               className="p-1.5 rounded-xl text-white/60 hover:text-white hover:bg-white/10 transition cursor-pointer"
-              title="Cancel"
+              title={txText('Cancel', 'Annuler')}
             >
               <X size={16} />
             </button>
@@ -825,12 +849,12 @@ export const MatchView: React.FC<MatchViewProps> = ({
           type="button"
           onClick={toggleAwaitingDropdown}
           className="w-full bg-white hover:bg-[#FAF4F0] border border-[#EFE3DB] hover:border-[#FF4A70]/40 rounded-2xl px-3.5 py-2.5 flex items-center justify-between transition-all group shadow-2xs text-left cursor-pointer"
-          title={isAwaitingDropdownOpen ? "Collapse Awaiting Messages" : "Expand Awaiting Messages"}
+          title={isAwaitingDropdownOpen ? txText('Collapse Awaiting Messages', 'Réduire les messages en attente') : txText('Expand Awaiting Messages', 'Afficher les messages en attente')}
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <div className={`w-2.5 h-2.5 rounded-full shrink-0 ${hasNewAwaitingAlert ? 'bg-[#FF4A70] animate-ping' : 'bg-[#FF4A70]'}`} />
             <h3 className="text-xs font-bold text-[#2D151E] uppercase tracking-wider">
-              Awaiting Messages
+              {lang === 'fr' ? 'Messages en Attente' : 'Awaiting Messages'}
             </h3>
             
             {/* Blinking / highlighted count pill when unseen new messages exist */}
@@ -844,14 +868,14 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
             {hasNewAwaitingAlert && (
               <span className="text-[10px] font-bold text-[#FF4A70] animate-pulse tracking-wide uppercase">
-                New
+                {lang === 'fr' ? 'Nouveau' : 'New'}
               </span>
             )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <span className="text-[10px] text-[#8A767E] font-medium hidden sm:inline">
-              Pending reply
+              {lang === 'fr' ? 'En attente de réponse' : 'Pending reply'}
             </span>
             <div className="w-6 h-6 rounded-full bg-[#FAF4F0] flex items-center justify-center text-[#8A767E] group-hover:text-[#2D151E] transition">
               <ChevronDown 
@@ -867,7 +891,9 @@ export const MatchView: React.FC<MatchViewProps> = ({
           <div className="space-y-2.5 animate-in fade-in slide-in-from-top-2 duration-200 pt-0.5">
             {awaitingReplyMatches.length === 0 ? (
               <div className="p-4 rounded-2xl bg-white border border-[#EFE3DB] text-center text-xs text-[#8A767E]">
-                No pending conversations awaiting your reply.
+                {lang === 'fr'
+                  ? 'Aucune conversation en attente de réponse.'
+                  : 'No pending conversations awaiting reply.'}
               </div>
             ) : (
               awaitingReplyMatches.map(conv => (
@@ -888,11 +914,11 @@ export const MatchView: React.FC<MatchViewProps> = ({
           <div className="flex items-center gap-2">
             <div className="w-2.5 h-2.5 rounded-full bg-[#FF4A70]" />
             <h3 className="text-xs font-bold text-[#2D151E] uppercase tracking-wider">
-              Active Messages ({activeConversations.length})
+              {lang === 'fr' ? 'Messages Actifs' : 'Active Messages'} ({activeConversations.length})
             </h3>
           </div>
           <span className="text-[10px] text-[#8A767E] font-medium">
-            Active conversations
+            {lang === 'fr' ? 'Conversations actives' : 'Active conversations'}
           </span>
         </div>
 
@@ -902,10 +928,12 @@ export const MatchView: React.FC<MatchViewProps> = ({
               <MessageCircle size={20} />
             </div>
             <h4 className="text-xs font-bold text-[#2D151E]">
-              No active conversations yet
+              {lang === 'fr' ? 'Aucune conversation active' : 'No active conversations yet'}
             </h4>
             <p className="text-[11px] text-[#8A767E] max-w-xs mx-auto">
-              Like more profiles in Discover to create new matches and start chatting!
+              {lang === 'fr'
+                ? 'Aimez plus de profils dans Découvrir pour créer des matchs et discuter !'
+                : 'Like more profiles in Discover to create new matches and start chatting!'}
             </p>
           </div>
         ) : (
@@ -937,10 +965,16 @@ export const MatchView: React.FC<MatchViewProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-[#2D151E]">
-                Delete {selectedIds.size} {selectedIds.size === 1 ? 'Conversation' : 'Conversations'}?
+                {txText(
+                  `Delete ${selectedIds.size} ${selectedIds.size === 1 ? 'Conversation' : 'Conversations'}?`,
+                  `Supprimer ${selectedIds.size} ${selectedIds.size === 1 ? 'conversation' : 'conversations'} ?`
+                )}
               </h3>
               <p className="text-xs text-[#8A767E] mt-1">
-                This will remove the selected {selectedIds.size === 1 ? 'conversation' : 'conversations'} and all related messages from your inbox.
+                {txText(
+                  `This will remove the selected ${selectedIds.size === 1 ? 'conversation' : 'conversations'} and all related messages from your inbox.`,
+                  `Cela supprimera ${selectedIds.size === 1 ? 'la conversation sélectionnée' : 'les conversations sélectionnées'} ainsi que tous les messages associés.`
+                )}
               </p>
             </div>
             <div className="flex gap-2.5 pt-1">
@@ -949,14 +983,14 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 onClick={() => setShowConfirmDeleteModal(false)}
                 className="flex-1 py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-xs font-bold text-[#2D151E] transition cursor-pointer"
               >
-                Cancel
+                {txText('Cancel', 'Annuler')}
               </button>
               <button
                 type="button"
                 onClick={handleDeleteMultiple}
                 className="flex-1 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white shadow-md shadow-rose-600/25 transition cursor-pointer"
               >
-                Delete
+                {txText('Delete', 'Supprimer')}
               </button>
             </div>
           </div>
@@ -978,10 +1012,13 @@ export const MatchView: React.FC<MatchViewProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-[#2D151E]">
-                Block {blockingTarget.user.displayName}?
+                {txText(`Block ${blockingTarget.user.displayName}?`, `Bloquer ${blockingTarget.user.displayName} ?`)}
               </h3>
               <p className="text-xs text-[#8A767E] mt-1 leading-relaxed">
-                They will immediately be blocked from texting you in Match and hidden from your feed.
+                {txText(
+                  'They will immediately be blocked from texting you in Match and hidden from your feed.',
+                  'Cette personne ne pourra plus vous écrire dans Match et sera masquée de votre fil.'
+                )}
               </p>
             </div>
             <div className="flex gap-2.5 pt-1">
@@ -990,14 +1027,14 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 onClick={() => setBlockingTarget(null)}
                 className="flex-1 py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-xs font-bold text-[#2D151E] transition cursor-pointer"
               >
-                Cancel
+                {txText('Cancel', 'Annuler')}
               </button>
               <button
                 type="button"
                 onClick={handleConfirmBlockUser}
                 className="flex-1 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white shadow-md shadow-rose-600/25 transition cursor-pointer"
               >
-                Block User
+                {txText('Block User', 'Bloquer')}
               </button>
             </div>
           </div>
@@ -1042,10 +1079,13 @@ export const MatchView: React.FC<MatchViewProps> = ({
             </div>
             <div className="space-y-1">
               <h3 className="text-base font-black text-[#2D151E]">
-                See Who Liked You
+                {txText('See Who Liked You', 'Voir qui vous a aimé')}
               </h3>
               <p className="text-xs text-[#8A767E] leading-relaxed">
-                Upgrade to Premium VIP or invite a friend to instantly reveal everyone who has already liked your profile.
+                {txText(
+                  'Upgrade to Premium VIP or invite a friend to instantly reveal everyone who has already liked your profile.',
+                  'Passez à VIP Premium ou invitez un ami pour révéler instantanément tous ceux qui ont aimé votre profil.'
+                )}
               </p>
             </div>
             <div className="flex gap-2 pt-1">
@@ -1054,7 +1094,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 onClick={() => setShowLikedYouLockModal(false)}
                 className="flex-1 py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-xs font-bold text-[#2D151E] cursor-pointer"
               >
-                Later
+                {txText('Later', 'Plus tard')}
               </button>
               <button
                 type="button"
@@ -1064,7 +1104,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 }}
                 className="flex-1 py-2.5 rounded-full bg-gradient-to-r from-[#F39C24] to-[#E99020] text-white text-xs font-extrabold shadow-md cursor-pointer"
               >
-                Unlock VIP
+                {txText('Unlock VIP', 'Débloquer VIP')}
               </button>
             </div>
           </div>

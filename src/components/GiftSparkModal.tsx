@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { UserProfile, WalletTransaction } from '../types';
 import { storage } from '../utils/storage';
 import { cfaToLocalAmount, formatMoney, getCurrencyMeta, localToCfaAmount } from '../utils/currency';
+import { useTranslation } from '../utils/i18n';
 import { Gift, X, CheckCircle2 } from 'lucide-react';
 
 interface GiftSparkModalProps {
@@ -19,22 +20,42 @@ export const GiftSparkModal: React.FC<GiftSparkModalProps> = ({
   onClose,
   onGiftSent
 }) => {
+  const { lang } = useTranslation();
+  const isFr = lang === 'fr';
+  const txText = (en: string, fr: string) => (isFr ? fr : en);
+
   const [amountCfa, setAmountCfa] = useState(1000);
+  const [amountInput, setAmountInput] = useState(() => String(cfaToLocalAmount(1000, currentUser)));
   const [note, setNote] = useState('');
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState('');
   const balanceCfa = storage.calculateAvailableBalanceCfa(currentUser.id);
   const currencyMeta = getCurrencyMeta(currentUser);
 
+  const handleSelectPreset = (cfaVal: number) => {
+    setAmountCfa(cfaVal);
+    setAmountInput(String(cfaToLocalAmount(cfaVal, currentUser)));
+  };
+
   const handleSendGift = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     if (amountCfa < 100) {
-      setError(`Minimum gift is ${formatMoney(100, currentUser)}.`);
+      setError(
+        txText(
+          `Minimum gift is ${formatMoney(100, currentUser)}.`,
+          `Le cadeau minimum est de ${formatMoney(100, currentUser)}.`
+        )
+      );
       return;
     }
     if (balanceCfa < amountCfa) {
-      setError('Insufficient available wallet balance. Please top up in your Wallet.');
+      setError(
+        txText(
+          'Insufficient available wallet balance. Please top up in your Wallet.',
+          'Solde disponible insuffisant. Veuillez recharger votre portefeuille.'
+        )
+      );
       return;
     }
 
@@ -84,8 +105,11 @@ export const GiftSparkModal: React.FC<GiftSparkModalProps> = ({
     storage.addNotification({
       id: `notif_${Date.now()}`,
       userId: recipient.id,
-      title: 'You received a Gift! 🎁',
-      message: `${currentUser.displayName} gifted you ${formatMoney(amountCfa, recipient)}.`,
+      title: txText('You received a Gift! 🎁', 'Vous avez reçu un cadeau ! 🎁'),
+      message: txText(
+        `${currentUser.displayName} gifted you ${formatMoney(amountCfa, recipient)}.`,
+        `${currentUser.displayName} vous a offert ${formatMoney(amountCfa, recipient)}.`
+      ),
       type: 'spark_received',
       read: false,
       createdAt: now
@@ -103,7 +127,7 @@ export const GiftSparkModal: React.FC<GiftSparkModalProps> = ({
         <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
           <div className="flex items-center gap-2 text-[#FF4A70] font-bold text-sm">
             <Gift size={18} />
-            <span>Send Gift to {recipient.displayName}</span>
+            <span>{txText(`Send Gift to ${recipient.displayName}`, `Offrir un cadeau à ${recipient.displayName}`)}</span>
           </div>
           <button type="button" onClick={onClose} className="text-[#8A767E] hover:text-[#2D151E] text-xs cursor-pointer">
             <X size={16} />
@@ -113,9 +137,12 @@ export const GiftSparkModal: React.FC<GiftSparkModalProps> = ({
         {success ? (
           <div className="py-6 text-center space-y-2">
             <CheckCircle2 size={36} className="text-emerald-600 mx-auto" />
-            <h4 className="text-sm font-bold text-[#2D151E]">Gift Sent!</h4>
+            <h4 className="text-sm font-bold text-[#2D151E]">{txText('Gift Sent!', 'Cadeau envoyé !')}</h4>
             <p className="text-xs text-[#8A767E]">
-              {formatMoney(amountCfa, currentUser)} gifted to {recipient.displayName}.
+              {txText(
+                `${formatMoney(amountCfa, currentUser)} gifted to ${recipient.displayName}.`,
+                `${formatMoney(amountCfa, currentUser)} offerts à ${recipient.displayName}.`
+              )}
             </p>
           </div>
         ) : (
@@ -130,21 +157,21 @@ export const GiftSparkModal: React.FC<GiftSparkModalProps> = ({
                 <h4 className="text-xs font-bold text-[#2D151E]">{recipient.displayName}</h4>
                 <span className="text-[11px] text-[#8A767E]">📍 {recipient.town}</span>
                 <span className="text-[11px] text-[#FF4A70] font-semibold block mt-0.5">
-                  Your balance: {formatMoney(balanceCfa, currentUser)}
+                  {txText('Your balance:', 'Votre solde :')} {formatMoney(balanceCfa, currentUser)}
                 </span>
               </div>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-[#2D151E] mb-2">
-                Choose Gift Amount ({currencyMeta.label})
+                {txText(`Choose Gift Amount (${currencyMeta.label})`, `Montant du cadeau (${currencyMeta.label})`)}
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {PRESET_CFA_AMOUNTS.map(val => (
                   <button
                     key={val}
                     type="button"
-                    onClick={() => setAmountCfa(val)}
+                    onClick={() => handleSelectPreset(val)}
                     className={`py-2 px-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
                       amountCfa === val
                         ? 'bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white border-transparent shadow-xs'
@@ -159,25 +186,27 @@ export const GiftSparkModal: React.FC<GiftSparkModalProps> = ({
                 type="number"
                 min={cfaToLocalAmount(100, currentUser)}
                 step={currencyMeta.isDecimal ? '0.01' : '50'}
-                value={cfaToLocalAmount(amountCfa, currentUser)}
+                value={amountInput}
                 onChange={(e) => {
-                  const localVal = parseFloat(e.target.value) || 0;
-                  setAmountCfa(localToCfaAmount(localVal, currentUser));
+                  const raw = e.target.value;
+                  setAmountInput(raw);
+                  const parsed = parseFloat(raw);
+                  setAmountCfa(Number.isFinite(parsed) && parsed > 0 ? localToCfaAmount(parsed, currentUser) : 0);
                 }}
                 className="w-full mt-2 bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-bold text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
-                placeholder={`Custom amount (${currencyMeta.label})`}
+                placeholder={txText(`Custom amount (${currencyMeta.label})`, `Montant personnalisé (${currencyMeta.label})`)}
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                Warm Note (Optional)
+                {txText('Warm Note (Optional)', 'Petit mot (Optionnel)')}
               </label>
               <input
                 type="text"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="e.g. For great conversation!"
+                placeholder={txText('e.g. For great conversation!', 'ex. Pour cette belle conversation !')}
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
               />
             </div>
@@ -193,7 +222,7 @@ export const GiftSparkModal: React.FC<GiftSparkModalProps> = ({
               disabled={balanceCfa < amountCfa || amountCfa < 100}
               className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 disabled:opacity-40 text-white font-extrabold text-xs shadow-md shadow-rose-500/20 transition cursor-pointer"
             >
-              Send {formatMoney(amountCfa, currentUser)} Gift
+              {txText(`Send ${formatMoney(amountCfa, currentUser)} Gift`, `Envoyer ${formatMoney(amountCfa, currentUser)}`)}
             </button>
           </form>
         )}

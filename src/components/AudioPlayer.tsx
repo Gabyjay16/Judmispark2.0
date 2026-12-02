@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Play, Pause, Volume2 } from 'lucide-react';
 import { formatAudioDuration, generateWaveformBars } from '../utils/audio';
+import { useTranslation } from '../utils/i18n';
 
 interface AudioPlayerProps {
   audioUrl?: string;
@@ -21,6 +22,8 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   seed = 42,
   compact = false
 }) => {
+  const { lang } = useTranslation();
+  const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
@@ -193,12 +196,12 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
           {isRegistrationVoice ? (
             <span className="flex items-center gap-1.5 text-[#FF4A70] bg-[#FF4A70]/10 px-2.5 py-0.5 rounded-full border border-[#FF4A70]/20 text-[10px] font-bold">
               <Volume2 size={11} />
-              Voice Intro (Verified)
+              {txText('Voice Intro (Verified)', 'Intro Vocale (Vérifiée)')}
             </span>
           ) : (
             <span className="text-[#8A767E] flex items-center gap-1.5 text-[11px] font-bold">
               <Volume2 size={11} className="text-[#FF4A70]" />
-              {label || `Voice note from ${userName}`}
+              {label || txText(`Voice note from ${userName}`, `Note vocale de ${userName}`)}
             </span>
           )}
         </div>

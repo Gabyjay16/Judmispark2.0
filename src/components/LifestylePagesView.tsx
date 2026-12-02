@@ -12,6 +12,7 @@ import {
   ModerationReport
 } from '../types';
 import { storage } from '../utils/storage';
+import { useTranslation } from '../utils/i18n';
 import { realtime } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
 import { PresenceBadge } from './PresenceBadge';
@@ -65,6 +66,8 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
   onNavigate,
   onOpenKYC
 }) => {
+  const { lang } = useTranslation();
+  const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
   const [subTab, setSubTab] = useState<'feed' | 'pages' | 'page_chats'>('feed');
   const [searchPeopleQuery, setSearchPeopleQuery] = useState('');
   const [showFindPeople, setShowFindPeople] = useState(false);
@@ -190,7 +193,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
     const isImage = file.type.startsWith('image/');
     const isVideo = file.type.startsWith('video/');
     if (!isImage && !isVideo) {
-      setFeedback('Please choose a photo or video file.');
+      setFeedback(txText('Please choose a photo or video file.', 'Veuillez choisir un fichier photo ou vidéo.'));
       return;
     }
     void processAndUploadMediaFile(file, { publicUpload: true }).then((url) => {
@@ -239,7 +242,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
   const handleCreateMoment = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newMoment.mediaUrl) {
-      setFeedback('Please upload a photo or video for your 24h Moment.');
+      setFeedback(txText('Please upload a photo or video for your 24h Moment.', 'Veuillez importer une photo ou vidéo pour votre Moment 24h.'));
       return;
     }
     const now = Date.now();
@@ -276,7 +279,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
   const handleCreatePost = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPost.mediaUrl || !newPost.caption.trim()) {
-      setFeedback('Please add both a photo or video and caption.');
+      setFeedback(txText('Please add both a photo or video and caption.', 'Veuillez ajouter une photo ou vidéo ainsi qu’une légende.'));
       return;
     }
 
@@ -286,7 +289,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
         : undefined;
 
     if (postingAsPage && (postingAsPage.status === 'suspended' || postingAsPage.status === 'banned')) {
-      setFeedback('This page is currently suspended awaiting admin review and cannot publish new posts.');
+      setFeedback(txText('This page is currently suspended awaiting admin review and cannot publish new posts.', 'Cette page est actuellement suspendue en attente d’examen par l’administrateur et ne peut pas publier.'));
       return;
     }
 
@@ -366,8 +369,8 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
       storage.addNotification({
         id: `notif_lcmt_${Date.now()}`,
         userId: post.authorId,
-        title: `${currentUser.displayName} commented on your post`,
-        message: text || 'Sent a photo in comments',
+        title: txText(`${currentUser.displayName} commented on your post`, `${currentUser.displayName} a commenté votre publication`),
+        message: text || txText('Sent a photo in comments', 'A envoyé une photo en commentaire'),
         type: 'system',
         relatedId: post.id,
         read: false,
@@ -427,8 +430,8 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
       storage.addNotification({
         id: `notif_lrep_${Date.now()}`,
         userId: targetAuthorId,
-        title: `${currentUser.displayName} replied to your comment`,
-        message: text || 'Sent a photo reply',
+        title: txText(`${currentUser.displayName} replied to your comment`, `${currentUser.displayName} a répondu à votre commentaire`),
+        message: text || txText('Sent a photo reply', 'A envoyé une photo en réponse'),
         type: 'system',
         relatedId: post.id,
         read: false,
@@ -444,13 +447,13 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
 
   const handleSharePost = async (post: LifestylePost) => {
     const shareUrl = `${window.location.origin}/?post=${post.id}`;
-    const shareText = `${post.authorName} on Judmi (${post.town}): "${post.caption}" — ${shareUrl}`;
+    const shareText = `${post.authorName} ${txText('on', 'sur')} Judmi (${post.town}): "${post.caption}" — ${shareUrl}`;
 
     let shared = false;
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `${post.authorName} on Judmi`,
+          title: `${post.authorName} ${txText('on', 'sur')} Judmi`,
           text: `${post.authorName}: ${post.caption}`,
           url: shareUrl
         });
@@ -479,16 +482,16 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
   const handleCreatePage = (e: React.FormEvent) => {
     e.preventDefault();
     if (currentUser.kycStatus !== 'approved') {
-      setFeedback('Identity Verification (KYC) is required before creating a Social Page.');
+      setFeedback(txText('Identity Verification (KYC) is required before creating a Social Page.', 'La vérification d’identité (KYC) est requise avant de créer une Page Sociale.'));
       return;
     }
     if (!newPage.name.trim() || !newPage.handle.trim()) {
-      setFeedback('Page name and @handle are required.');
+      setFeedback(txText('Page name and @handle are required.', 'Le nom de la page et le @pseudo sont requis.'));
       return;
     }
     const cleanHandle = newPage.handle.replace(/^@/, '').toLowerCase().replace(/[^a-z0-9_]/g, '');
     if (pages.some((p) => p.handle.toLowerCase() === cleanHandle)) {
-      setFeedback('That page @handle is already taken.');
+      setFeedback(txText('That page @handle is already taken.', 'Ce @pseudo de page est déjà utilisé.'));
       return;
     }
 
@@ -500,7 +503,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
       name: newPage.name.trim(),
       handle: cleanHandle,
       category: newPage.category,
-      bio: newPage.bio.trim() || 'Official page on Judmi',
+      bio: newPage.bio.trim() || txText('Official page on Judmi', 'Page officielle sur Judmi'),
       town: newPage.town,
       avatarUrl: newPage.avatarUrl || currentUser.profilePicture,
       isVerified: true,
@@ -519,7 +522,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
     });
     setIsCreatingPage(false);
     refreshAll();
-    setFeedback(`Social Page "${page.name}" launched!`);
+    setFeedback(txText(`Social Page "${page.name}" launched!`, `Page Sociale « ${page.name} » lancée !`));
   };
 
   const handleSubmitPageReport = (e: React.FormEvent) => {
@@ -546,8 +549,11 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
     setReportEvidencePhotos([]);
     setFeedback(
       res.autoSuspended
-        ? `Report submitted. Because more than 8 users reported this page, it has been automatically suspended awaiting admin action.`
-        : 'Page report submitted to Platform Admin with your evidence.'
+        ? txText(
+            'Report submitted. Because more than 8 users reported this page, it has been automatically suspended awaiting admin action.',
+            'Signalement envoyé. Plus de 8 utilisateurs ayant signalé cette page, elle a été automatiquement suspendue en attente d’action.'
+          )
+        : txText('Page report submitted to Platform Admin with your evidence.', 'Signalement envoyé à l’administrateur avec vos preuves.')
     );
   };
 
@@ -569,7 +575,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
         visitorId: currentUser.id,
         visitorName: currentUser.displayName,
         ownerId: page.ownerId,
-        lastMessageText: 'Started a page inquiry',
+        lastMessageText: txText('Started a page inquiry', 'A démarré une discussion'),
         lastMessageAt: new Date().toISOString()
       };
       const next = [thread, ...pageThreads];
@@ -596,7 +602,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
       senderId: currentUser.id,
       senderName:
         activeThread.ownerId === currentUser.id
-          ? `${activeThread.pageName} (Owner)`
+          ? `${activeThread.pageName} (${txText('Owner', 'Propriétaire')})`
           : currentUser.displayName,
       text: chatInput.trim(),
       replyTo: replyingTo || undefined,
@@ -621,7 +627,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
     storage.addNotification({
       id: `notif_pg_${Date.now()}`,
       userId: recipientId,
-      title: `New Page Message • ${activeThread.pageName}`,
+      title: `${txText('New Page Message', 'Nouveau message de page')} • ${activeThread.pageName}`,
       message: `${msg.senderName}: ${msg.text}`,
       type: 'page_message',
       relatedId: activeThread.id,
@@ -728,7 +734,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                 </p>
                 {isPagePost && (
                   <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 inline-flex items-center gap-0.5">
-                    <Building2 size={9} /> Page
+                    <Building2 size={9} /> {txText('Page', 'Page')}
                   </span>
                 )}
               </div>
@@ -738,11 +744,11 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                 </span>
                 {post.visibility === 'public' ? (
                   <span className="text-[#FF4A70] font-bold inline-flex items-center gap-0.5">
-                    · <Globe size={10} /> Public
+                    · <Globe size={10} /> {txText('Public', 'Public')}
                   </span>
                 ) : (
                   <span className="text-emerald-700 font-bold inline-flex items-center gap-0.5">
-                    · <Lock size={10} /> Followers
+                    · <Lock size={10} /> {txText('Followers', 'Abonnés')}
                   </span>
                 )}
               </p>
@@ -766,14 +772,14 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                 }`}
               >
                 {isFollowingAuthorOrPage ? <UserCheck size={11} /> : <UserPlus size={11} />}
-                <span>{isFollowingAuthorOrPage ? 'Following' : 'Follow'}</span>
+                <span>{isFollowingAuthorOrPage ? txText('Following', 'Abonné') : txText('Follow', 'Suivre')}</span>
               </button>
             )}
             {isPagePost && postPage && (
               <button
                 type="button"
                 onClick={() => setReportingPage(postPage)}
-                title="Report Page"
+                title={txText('Report Page', 'Signaler la page')}
                 className="p-1.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#8A767E] hover:text-rose-600 cursor-pointer"
               >
                 <Flag size={12} />
@@ -811,7 +817,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
             >
               <Heart size={16} className={isLiked ? 'fill-[#FF4A70]' : ''} />
               <span>
-                {post.likedBy.length} {post.likedBy.length === 1 ? 'Like' : 'Likes'}
+                {post.likedBy.length} {post.likedBy.length === 1 ? txText('Like', 'J’aime') : txText('Likes', 'J’aime')}
               </span>
             </button>
 
@@ -829,7 +835,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
             >
               <MessageCircle size={16} />
               <span>
-                {postComments.length} {postComments.length === 1 ? 'Comment' : 'Comments'}
+                {postComments.length} {postComments.length === 1 ? txText('Comment', 'Commentaire') : txText('Comments', 'Commentaires')}
               </span>
             </button>
 
@@ -842,7 +848,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
             >
               {isJustShared ? <Check size={16} /> : <Share2 size={16} />}
               <span>
-                {isJustShared ? 'Shared!' : shareCount > 0 ? `Share (${shareCount})` : 'Share'}
+                {isJustShared ? txText('Shared!', 'Partagé !') : shareCount > 0 ? `${txText('Share', 'Partager')} (${shareCount})` : txText('Share', 'Partager')}
               </span>
             </button>
           </div>
@@ -852,7 +858,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
             <div className="space-y-2.5 pt-2 border-t border-[#F4EAE3]">
               {postComments.length === 0 ? (
                 <p className="text-[11px] text-[#8A767E] text-center py-1">
-                  No comments yet. Be the first to comment!
+                  {txText('No comments yet. Be the first to comment!', 'Aucun commentaire. Soyez le premier à commenter !')}
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -902,7 +908,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => handleDeletePostComment(post.id, comment.id)}
-                                      title="Delete comment"
+                                      title={txText('Delete comment', 'Supprimer le commentaire')}
                                       className="text-[#8A767E] hover:text-rose-600 transition cursor-pointer"
                                     >
                                       <Trash2 size={11} />
@@ -918,7 +924,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                               {comment.imageUrl && (
                                 <img
                                   src={comment.imageUrl}
-                                  alt="Comment attachment"
+                                  alt={txText('Comment attachment', 'Pièce jointe')}
                                   onClick={() => setViewingCommentPhoto(comment.imageUrl || null)}
                                   className="mt-1.5 rounded-xl max-h-52 w-auto max-w-full object-cover border border-[#E5D7CE] cursor-pointer hover:opacity-95 transition"
                                 />
@@ -947,12 +953,12 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                                 }`}
                               >
                                 <CornerDownRight size={11} />
-                                <span>{isReplyingHere ? 'Cancel' : 'Reply'}</span>
+                                <span>{isReplyingHere ? txText('Cancel', 'Annuler') : txText('Reply', 'Répondre')}</span>
                               </button>
                               {commentReplies.length > 0 && (
                                 <span className="text-[10px] text-[#8A767E] font-medium">
                                   {commentReplies.length}{' '}
-                                  {commentReplies.length === 1 ? 'reply' : 'replies'}
+                                  {commentReplies.length === 1 ? txText('reply', 'réponse') : txText('replies', 'réponses')}
                                 </span>
                               )}
                             </div>
@@ -1000,7 +1006,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                                                   reply.id
                                                 )
                                               }
-                                              title="Delete reply"
+                                              title={txText('Delete reply', 'Supprimer la réponse')}
                                               className="text-[#8A767E] hover:text-rose-600 transition cursor-pointer"
                                             >
                                               <Trash2 size={10} />
@@ -1021,7 +1027,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                                       {reply.imageUrl && (
                                         <img
                                           src={reply.imageUrl}
-                                          alt="Reply attachment"
+                                          alt={txText('Reply attachment', 'Pièce jointe')}
                                           onClick={() =>
                                             setViewingCommentPhoto(reply.imageUrl || null)
                                           }
@@ -1041,7 +1047,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                                       }
                                       className="px-2 pt-0.5 text-[10px] font-bold text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
                                     >
-                                      Reply
+                                      {txText('Reply', 'Répondre')}
                                     </button>
                                   </div>
                                 </div>
@@ -1056,7 +1062,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                               <div className="relative inline-block">
                                 <img
                                   src={replyPhotoDrafts[comment.id]}
-                                  alt="Reply preview"
+                                  alt={txText('Reply preview', 'Aperçu')}
                                   className="h-16 w-16 rounded-xl object-cover border border-[#E5D7CE]"
                                 />
                                 <button
@@ -1079,7 +1085,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                               className="flex items-center gap-1.5"
                             >
                               <label
-                                title="Attach photo to reply"
+                                title={txText('Attach photo to reply', 'Joindre une photo')}
                                 className="p-1.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#8A767E] hover:text-[#FF4A70] transition cursor-pointer shrink-0"
                               >
                                 <ImageIcon size={13} />
@@ -1107,9 +1113,10 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                                     [comment.id]: e.target.value
                                   }))
                                 }
-                                placeholder={`Reply to ${
-                                  replyTarget?.targetAuthorName || comment.authorName
-                                }...`}
+                                placeholder={txText(
+                                  `Reply to ${replyTarget?.targetAuthorName || comment.authorName}...`,
+                                  `Répondre à ${replyTarget?.targetAuthorName || comment.authorName}...`
+                                )}
                                 className="flex-1 bg-[#FAF4F0] border border-[#E5D7CE] focus:border-[#FF4A70] focus:outline-none rounded-full px-3 py-1.5 text-[11px] text-[#2D151E]"
                               />
                               <button
@@ -1137,7 +1144,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                   <div className="ml-9 relative inline-block">
                     <img
                       src={commentPhotoDrafts[post.id]}
-                      alt="Comment attachment preview"
+                      alt={txText('Comment attachment preview', 'Aperçu')}
                       className="h-20 w-20 rounded-xl object-cover border border-[#E5D7CE]"
                     />
                     <button
@@ -1161,7 +1168,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                   className="flex items-center gap-1.5"
                 >
                   <label
-                    title="Attach photo"
+                    title={txText('Attach photo', 'Joindre une photo')}
                     className="p-2 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#8A767E] hover:text-[#FF4A70] transition cursor-pointer shrink-0"
                   >
                     <ImageIcon size={14} />
@@ -1187,7 +1194,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                     onChange={(e) =>
                       setCommentDrafts((prev) => ({ ...prev, [post.id]: e.target.value }))
                     }
-                    placeholder="Write a comment..."
+                    placeholder={txText('Write a comment...', 'Écrire un commentaire...')}
                     className="flex-1 bg-[#FAF4F0] border border-[#E5D7CE] focus:border-[#FF4A70] focus:outline-none rounded-full px-3.5 py-2 text-xs text-[#2D151E]"
                   />
                   <button
@@ -1213,7 +1220,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
       {/* Top Row */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <h2 className="text-xl sm:text-2xl font-black tracking-tight text-[#2D151E] whitespace-nowrap">
-          Your circle
+          {txText('Your circle', 'Votre cercle')}
         </h2>
 
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -1234,7 +1241,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                 className="px-3 py-2 rounded-full bg-white hover:bg-[#F8EFEA] border border-[#E5D7CE] text-[#2D151E] text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Car size={13} className="text-[#FF4A70]" />
-                <span>Travel</span>
+                <span>{txText('Travel', 'Trajets')}</span>
               </button>
 
               <button
@@ -1260,7 +1267,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
             setSearchPeopleQuery(e.target.value);
             if (e.target.value.trim()) setShowFindPeople(true);
           }}
-          placeholder="Search people or pages..."
+          placeholder={txText('Search people or pages...', 'Rechercher des personnes ou des pages...')}
           className="w-full pl-10 pr-4 py-2.5 bg-white border border-[#EFE3DB] rounded-full text-xs text-[#2D151E] placeholder:text-[#8A767E] shadow-2xs focus:outline-none focus:border-[#FF4A70]"
         />
       </div>
@@ -1280,7 +1287,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-extrabold text-[#2D151E]">Moments</h3>
             <span className="text-[11px] text-[#8A767E] flex items-center gap-1">
-              <Clock size={11} /> 24h stories
+              <Clock size={11} /> {txText('24h stories', 'Stories 24h')}
             </span>
           </div>
           <button
@@ -1299,7 +1306,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
             className="px-3 py-1.5 rounded-full text-xs font-bold text-[#2D151E] hover:bg-white border border-transparent hover:border-[#E5D7CE] flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
           >
             <Plus size={14} />
-            <span>{subTab === 'pages' ? 'New Page' : 'Post'}</span>
+            <span>{subTab === 'pages' ? txText('New Page', 'Nouvelle page') : txText('Post', 'Publier')}</span>
           </button>
         </div>
 
@@ -1312,7 +1319,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
             <div className="w-14 h-14 rounded-full border-2 border-dashed border-[#FF4A70] bg-white flex items-center justify-center text-[#FF4A70] group-hover:scale-105 transition">
               <Plus size={20} />
             </div>
-            <span className="text-[11px] font-semibold text-[#2D151E]">Your Moment</span>
+            <span className="text-[11px] font-semibold text-[#2D151E]">{txText('Your Moment', 'Votre Moment')}</span>
           </button>
 
           {visibleMoments.map((m) => (
@@ -1341,7 +1348,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
 
       {/* Section Header */}
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-extrabold text-[#2D151E]">Latest posts</h3>
+        <h3 className="text-sm font-extrabold text-[#2D151E]">{txText('Latest posts', 'Dernières publications')}</h3>
         <button
           type="button"
           onClick={() => {
@@ -1354,7 +1361,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
               : 'bg-white text-[#2D151E] border-[#E5D7CE] hover:bg-[#F8EFEA]'
           }`}
         >
-          Find people & pages
+          {txText('Find people & pages', 'Trouver membres & pages')}
         </button>
       </div>
 
@@ -1368,7 +1375,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
           }`}
         >
           <Users size={13} />
-          <span>Feed</span>
+          <span>{txText('Feed', 'Fil')}</span>
         </button>
         <button
           type="button"
@@ -1378,7 +1385,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
           }`}
         >
           <Store size={13} />
-          <span>Social Pages</span>
+          <span>{txText('Social Pages', 'Pages Sociales')}</span>
         </button>
         <button
           type="button"
@@ -1388,7 +1395,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
           }`}
         >
           <MessageCircle size={13} />
-          <span>Page Chats ({myThreads.length})</span>
+          <span>{txText('Page Chats', 'Chats Pages')} ({myThreads.length})</span>
         </button>
       </div>
 
@@ -1396,8 +1403,8 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
       {(showFindPeople || subTab === 'feed') && (
         <div className="bg-white border border-[#EFE3DB] rounded-3xl p-3.5 space-y-2 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-extrabold text-[#2D151E]">People You Can Follow</span>
-            <span className="text-[11px] text-[#8A767E]">Following {followedIds.length}</span>
+            <span className="text-xs font-extrabold text-[#2D151E]">{txText('People You Can Follow', 'Membres à suivre')}</span>
+            <span className="text-[11px] text-[#8A767E]">{txText('Following', 'Abonnements')} {followedIds.length}</span>
           </div>
           <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
             {allUsers.map((u) => {
@@ -1429,7 +1436,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                     }`}
                   >
                     {isFollowing ? <UserCheck size={11} /> : <UserPlus size={11} />}
-                    <span>{isFollowing ? 'Following' : 'Follow'}</span>
+                    <span>{isFollowing ? txText('Following', 'Abonné') : txText('Follow', 'Suivre')}</span>
                   </button>
                 </div>
               );
@@ -1445,9 +1452,9 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
             <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center space-y-3">
               <Users size={28} className="mx-auto text-[#FF4A70]" />
               <div>
-                <p className="text-sm font-extrabold text-[#2D151E]">A little quiet here</p>
+                <p className="text-sm font-extrabold text-[#2D151E]">{txText('A little quiet here', 'Un peu calme par ici')}</p>
                 <p className="text-xs text-[#8A767E] mt-1 max-w-xs mx-auto">
-                  Follow people and pages, or share something from your day.
+                  {txText('Follow people and pages, or share something from your day.', 'Suivez des personnes et des pages, ou partagez un moment de votre journée.')}
                 </p>
               </div>
               <button
@@ -1455,7 +1462,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                 onClick={() => setIsCreatingPost(true)}
                 className="px-6 py-2.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF7558] text-white text-xs font-extrabold shadow-md shadow-rose-500/20 cursor-pointer"
               >
-                Share a post
+                {txText('Share a post', 'Partager une publication')}
               </button>
             </div>
           ) : (
@@ -1473,7 +1480,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
               onClick={() => setIsCreatingPage(true)}
               className="py-2 px-4 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer shadow-xs"
             >
-              <Plus size={14} /> Create Social Page
+              <Plus size={14} /> {txText('Create Social Page', 'Créer une Page Sociale')}
             </button>
           </div>
           {filteredPages.map((pg) => {
@@ -1507,13 +1514,13 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                           <span className="flex items-center gap-0.5">
                             <MapPin size={10} /> {pg.town}
                           </span>
-                          <span>· {pg.followerIds.length} followers</span>
+                          <span>· {pg.followerIds.length} {txText('followers', 'abonnés')}</span>
                           {pg.hideOwnerIdentity ? (
                             <span className="inline-flex items-center gap-0.5 text-[#8A767E]">
-                              · <EyeOff size={10} /> Owner Hidden
+                              · <EyeOff size={10} /> {txText('Owner Hidden', 'Propriétaire masqué')}
                             </span>
                           ) : (
-                            <span>· Managed by {pg.ownerName}</span>
+                            <span>· {txText('Managed by', 'Géré par')} {pg.ownerName}</span>
                           )}
                         </div>
                       </div>
@@ -1531,13 +1538,13 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                               : 'bg-[#FF4A70] text-white'
                           }`}
                         >
-                          {isFollowing ? 'Following' : 'Follow'}
+                          {isFollowing ? txText('Following', 'Abonné') : txText('Follow', 'Suivre')}
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => setReportingPage(pg)}
-                        title="Report Page"
+                        title={txText('Report Page', 'Signaler la page')}
                         className="p-2 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#8A767E] hover:text-rose-600 cursor-pointer"
                       >
                         <Flag size={13} />
@@ -1553,8 +1560,8 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                       <div>
                         <p className="font-extrabold">
                           {pg.status === 'banned'
-                            ? 'Page Banned by Admin'
-                            : 'Suspended — Awaiting Admin Action'}
+                            ? txText('Page Banned by Admin', 'Page bannie par l’administrateur')
+                            : txText('Suspended — Awaiting Admin Action', 'Suspendue — En attente d’action admin')}
                         </p>
                         {pg.suspensionReason && (
                           <p className="text-[10px] text-amber-800 mt-0.5">{pg.suspensionReason}</p>
@@ -1578,7 +1585,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                         className="flex-1 py-2 rounded-full bg-[#2D151E] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <Plus size={13} />
-                        <span>Post as Page</span>
+                        <span>{txText('Post as Page', 'Publier en tant que page')}</span>
                       </button>
                     )}
                     <button
@@ -1587,7 +1594,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                       className="flex-1 py-2 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
                     >
                       <MessageCircle size={13} />
-                      <span>{isOwner ? 'View Inbox' : 'Message Page'}</span>
+                      <span>{isOwner ? txText('View Inbox', 'Voir la boîte') : txText('Message Page', 'Écrire à la page')}</span>
                     </button>
                   </div>
                 </div>
@@ -1610,9 +1617,9 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
           {myThreads.length === 0 ? (
             <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center space-y-2">
               <MessageCircle size={24} className="mx-auto text-[#FF4A70]" />
-              <p className="text-sm font-bold text-[#2D151E]">No Page Chats Yet</p>
+              <p className="text-sm font-bold text-[#2D151E]">{txText('No Page Chats Yet', 'Aucune discussion de page')}</p>
               <p className="text-xs text-[#8A767E]">
-                Message any Social Page for customer service, bookings, or business inquiries.
+                {txText('Message any Social Page for customer service, bookings, or business inquiries.', 'Écrivez à n’importe quelle Page Sociale pour le service client, des réservations ou des demandes.')}
               </p>
             </div>
           ) : (
@@ -1649,7 +1656,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                       <p className="text-[11px] text-[#8A767E] truncate mt-0.5">{t.lastMessageText}</p>
                     </div>
                   </div>
-                  <span className="text-[11px] font-bold text-[#FF4A70] shrink-0">Open Chat →</span>
+                  <span className="text-[11px] font-bold text-[#FF4A70] shrink-0">{txText('Open Chat →', 'Ouvrir →')}</span>
                 </button>
               );
             })
@@ -1665,7 +1672,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
             className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-[#2D151E]">Share 24h Moment</h3>
+              <h3 className="text-sm font-extrabold text-[#2D151E]">{txText('Share 24h Moment', 'Partager un Moment 24h')}</h3>
               <button type="button" onClick={() => setIsCreatingMoment(false)} className="cursor-pointer">
                 <X size={16} />
               </button>
@@ -1697,7 +1704,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
             ) : (
               <label className="flex flex-col items-center justify-center gap-2 py-8 border-2 border-dashed border-[#E5D7CE] rounded-2xl bg-[#FAF4F0] cursor-pointer text-xs font-bold text-[#8A767E]">
                 <Upload size={20} className="text-[#FF4A70]" />
-                <span>Upload Moment Photo or Video</span>
+                <span>{txText('Upload Moment Photo or Video', 'Importer photo ou vidéo')}</span>
                 <input
                   type="file"
                   accept="image/*,video/*"
@@ -1714,7 +1721,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
               type="text"
               value={newMoment.caption}
               onChange={(e) => setNewMoment({ ...newMoment, caption: e.target.value })}
-              placeholder="Optional caption (disappears in 24h)..."
+              placeholder={txText('Optional caption (disappears in 24h)...', 'Légende optionnelle (disparaît après 24h)...')}
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
             />
 
@@ -1726,9 +1733,12 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                 className="accent-[#FF4A70] w-4 h-4 mt-0.5 shrink-0 cursor-pointer"
               />
               <div>
-                <p className="text-xs font-bold text-[#2D151E]">Visible to all users (Public)</p>
+                <p className="text-xs font-bold text-[#2D151E]">{txText('Visible to all users (Public)', 'Visible par tous (Public)')}</p>
                 <p className="text-[10px] text-[#8A767E] leading-snug">
-                  Anyone on Judmi can see this, not only people who follow you. Your choice is remembered.
+                  {txText(
+                    'Anyone on Judmi can see this, not only people who follow you. Your choice is remembered.',
+                    'Tout le monde sur Judmi peut voir ceci, pas seulement vos abonnés. Votre choix est mémorisé.'
+                  )}
                 </p>
               </div>
             </label>
@@ -1737,7 +1747,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
               type="submit"
               className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer"
             >
-              Publish 24h Moment
+              {txText('Publish 24h Moment', 'Publier le Moment 24h')}
             </button>
           </form>
         </div>
@@ -1757,7 +1767,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                 <div>
                   <p className="text-xs font-bold">{viewingMoment.userName}</p>
                   <p className="text-[10px] text-white/60">
-                    24h Moment · {viewingMoment.viewedBy.length} views
+                    {txText('24h Moment', 'Moment 24h')} · {viewingMoment.viewedBy.length} {txText('views', 'vues')}
                   </p>
                 </div>
               </div>
@@ -1801,10 +1811,10 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-extrabold text-[#2D151E]">
                 {newPost.authorType === 'page'
-                  ? 'Create Social Page Post'
+                  ? txText('Create Social Page Post', 'Publier sur la Page Sociale')
                   : isPublicVisibility
-                  ? 'Create Public Lifestyle Post'
-                  : 'Post to Followers Feed'}
+                  ? txText('Create Public Lifestyle Post', 'Créer une publication publique')
+                  : txText('Post to Followers Feed', 'Publier pour vos abonnés')}
               </h3>
               <button type="button" onClick={() => setIsCreatingPost(false)} className="cursor-pointer">
                 <X size={16} />
@@ -1813,7 +1823,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
 
             {myOwnedPages.length > 0 && (
               <div className="p-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] space-y-2">
-                <p className="text-[11px] font-bold text-[#2D151E]">Post As:</p>
+                <p className="text-[11px] font-bold text-[#2D151E]">{txText('Post As:', 'Publier en tant que :')}</p>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -1824,7 +1834,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                         : 'bg-white text-[#8A767E] border-[#E5D7CE]'
                     }`}
                   >
-                    Myself
+                    {txText('Myself', 'Moi-même')}
                   </button>
                   <button
                     type="button"
@@ -1835,7 +1845,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                         : 'bg-white text-[#8A767E] border-[#E5D7CE]'
                     }`}
                   >
-                    My Page
+                    {txText('My Page', 'Ma Page')}
                   </button>
                 </div>
                 {newPost.authorType === 'page' && (
@@ -1881,7 +1891,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
             ) : (
               <label className="flex flex-col items-center justify-center gap-2 py-8 border-2 border-dashed border-[#E5D7CE] rounded-2xl bg-[#FAF4F0] cursor-pointer text-xs font-bold text-[#8A767E]">
                 <Upload size={20} className="text-[#FF4A70]" />
-                <span>Upload Photo or Video</span>
+                <span>{txText('Upload Photo or Video', 'Importer photo ou vidéo')}</span>
                 <input
                   type="file"
                   accept="image/*,video/*"
@@ -1901,8 +1911,8 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
               onChange={(e) => setNewPost({ ...newPost, caption: e.target.value })}
               placeholder={
                 isPublicVisibility
-                  ? 'Share a lifestyle update with everyone...'
-                  : 'Share a lifestyle update with followers...'
+                  ? txText('Share a lifestyle update with everyone...', 'Partagez une actualité avec tout le monde...')
+                  : txText('Share a lifestyle update with followers...', 'Partagez une actualité avec vos abonnés...')
               }
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
             />
@@ -1915,9 +1925,12 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                 className="accent-[#FF4A70] w-4 h-4 mt-0.5 shrink-0 cursor-pointer"
               />
               <div>
-                <p className="text-xs font-bold text-[#2D151E]">Visible to all users (Public)</p>
+                <p className="text-xs font-bold text-[#2D151E]">{txText('Visible to all users (Public)', 'Visible par tous (Public)')}</p>
                 <p className="text-[10px] text-[#8A767E] leading-snug">
-                  Check to share publicly with all users, not only followers. Choice is remembered for future posts.
+                  {txText(
+                    'Check to share publicly with all users, not only followers. Choice is remembered for future posts.',
+                    'Cochez pour partager publiquement avec tous, pas uniquement vos abonnés. Choix mémorisé.'
+                  )}
                 </p>
               </div>
             </label>
@@ -1926,7 +1939,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
               type="submit"
               className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer"
             >
-              {isPublicVisibility ? 'Publish to All Users' : 'Publish to Followers'}
+              {isPublicVisibility ? txText('Publish to All Users', 'Publier pour tous') : txText('Publish to Followers', 'Publier aux abonnés')}
             </button>
           </form>
         </div>
@@ -1944,10 +1957,13 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
               </div>
               <ShieldCheck size={36} className="mx-auto text-[#FF4A70]" />
               <h3 className="text-base font-black text-[#2D151E]">
-                Identity Verification Required
+                {txText('Identity Verification Required', 'Vérification d’identité requise')}
               </h3>
               <p className="text-xs text-[#8A767E] leading-relaxed">
-                For community safety, users must complete Identity Verification (KYC) before creating a Social Page.
+                {txText(
+                  'For community safety, users must complete Identity Verification (KYC) before creating a Social Page.',
+                  'Pour la sécurité de la communauté, la vérification d’identité (KYC) est requise avant de créer une Page Sociale.'
+                )}
               </p>
               {onOpenKYC && (
                 <button
@@ -1958,7 +1974,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                   }}
                   className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer"
                 >
-                  Verify My Identity Now
+                  {txText('Verify My Identity Now', 'Vérifier mon identité')}
                 </button>
               )}
             </div>
@@ -1968,7 +1984,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
               className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-3.5 shadow-2xl max-h-[90vh] overflow-y-auto"
             >
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-extrabold text-[#2D151E]">Create Public Social Page</h3>
+                <h3 className="text-sm font-extrabold text-[#2D151E]">{txText('Create Public Social Page', 'Créer une Page Sociale publique')}</h3>
                 <button type="button" onClick={() => setIsCreatingPage(false)} className="cursor-pointer">
                   <X size={16} />
                 </button>
@@ -1979,7 +1995,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                 required
                 value={newPage.name}
                 onChange={(e) => setNewPage({ ...newPage, name: e.target.value })}
-                placeholder="Business or Creator Page Name"
+                placeholder={txText('Business or Creator Page Name', 'Nom de l’entreprise ou page créateur')}
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
               />
               <input
@@ -1987,7 +2003,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                 required
                 value={newPage.handle}
                 onChange={(e) => setNewPage({ ...newPage, handle: e.target.value })}
-                placeholder="Custom @handle (e.g. bamenda_bakes)"
+                placeholder={txText('Custom @handle (e.g. bamenda_bakes)', 'Pseudo @personnalisé (ex. bamenda_bakes)')}
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] font-mono"
               />
               <div className="grid grid-cols-2 gap-2">
@@ -1995,7 +2011,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                   type="text"
                   value={newPage.category}
                   onChange={(e) => setNewPage({ ...newPage, category: e.target.value })}
-                  placeholder="Category"
+                  placeholder={txText('Category', 'Catégorie')}
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
                 />
                 <select
@@ -2014,15 +2030,15 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                 rows={2}
                 value={newPage.bio}
                 onChange={(e) => setNewPage({ ...newPage, bio: e.target.value })}
-                placeholder="Describe what your page offers..."
+                placeholder={txText('Describe what your page offers...', 'Décrivez ce que propose votre page...')}
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
               />
 
               <label className="flex items-center justify-between p-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] cursor-pointer">
                 <div>
-                  <p className="text-xs font-bold text-[#2D151E]">Hide Personal Owner Identity</p>
+                  <p className="text-xs font-bold text-[#2D151E]">{txText('Hide Personal Owner Identity', 'Masquer l’identité du propriétaire')}</p>
                   <p className="text-[10px] text-[#8A767E]">
-                    Visitors see your page name without revealing your personal profile.
+                    {txText('Visitors see your page name without revealing your personal profile.', 'Les visiteurs voient le nom de la page sans voir votre profil personnel.')}
                   </p>
                 </div>
                 <input
@@ -2037,7 +2053,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                 type="submit"
                 className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer"
               >
-                Launch Social Page
+                {txText('Launch Social Page', 'Lancer la Page Sociale')}
               </button>
             </form>
           )}
@@ -2054,7 +2070,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
                 <Flag size={16} className="text-rose-600" />
-                <span>Report Page: {reportingPage.name}</span>
+                <span>{txText(`Report Page: ${reportingPage.name}`, `Signaler la page : ${reportingPage.name}`)}</span>
               </h3>
               <button type="button" onClick={() => setReportingPage(null)} className="cursor-pointer">
                 <X size={16} />
@@ -2062,7 +2078,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-[#8A767E] mb-1">Reason Category</label>
+              <label className="block text-[11px] font-bold text-[#8A767E] mb-1">{txText('Reason Category', 'Motif du signalement')}</label>
               <select
                 value={reportCategory}
                 onChange={(e) =>
@@ -2070,32 +2086,32 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                 }
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
               >
-                <option value="Scam">Scam / Fraud</option>
-                <option value="Fake identity">Fake identity / Impersonation</option>
-                <option value="Spam">Spam / Misleading</option>
-                <option value="Harassment">Harassment</option>
-                <option value="Inappropriate content">Inappropriate content</option>
-                <option value="Other">Other</option>
+                <option value="Scam">{txText('Scam / Fraud', 'Arnaque / Fraude')}</option>
+                <option value="Fake identity">{txText('Fake identity / Impersonation', 'Fausse identité / Usurpation')}</option>
+                <option value="Spam">{txText('Spam / Misleading', 'Spam / Contenu trompeur')}</option>
+                <option value="Harassment">{txText('Harassment', 'Harcèlement')}</option>
+                <option value="Inappropriate content">{txText('Inappropriate content', 'Contenu inapproprié')}</option>
+                <option value="Other">{txText('Other', 'Autre')}</option>
               </select>
             </div>
 
             <div>
               <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
-                Describe what happened
+                {txText('Describe what happened', 'Décrivez ce qui s’est passé')}
               </label>
               <textarea
                 rows={3}
                 required
                 value={reportReason}
                 onChange={(e) => setReportReason(e.target.value)}
-                placeholder="Explain why you are reporting this page..."
+                placeholder={txText('Explain why you are reporting this page...', 'Expliquez pourquoi vous signalez cette page...')}
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
               />
             </div>
 
             <label className="flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed border-[#D7C4B8] bg-[#FAF4F0] text-xs font-bold text-[#2D151E] cursor-pointer">
               <ImageIcon size={14} className="text-[#FF4A70]" />
-              <span>Attach Evidence Photos ({reportEvidencePhotos.length}/6)</span>
+              <span>{txText(`Attach Evidence Photos (${reportEvidencePhotos.length}/6)`, `Joindre des captures (${reportEvidencePhotos.length}/6)`)}</span>
               <input
                 type="file"
                 accept="image/*"
@@ -2109,7 +2125,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
               <div className="grid grid-cols-3 gap-2">
                 {reportEvidencePhotos.map((src, i) => (
                   <div key={i} className="relative rounded-xl overflow-hidden aspect-square border border-[#E5D7CE]">
-                    <img src={src} alt={`Evidence ${i + 1}`} className="w-full h-full object-cover" />
+                    <img src={src} alt={`${txText('Evidence', 'Preuve')} ${i + 1}`} className="w-full h-full object-cover" />
                     <button
                       type="button"
                       onClick={() =>
@@ -2128,7 +2144,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
               type="submit"
               className="w-full py-3 rounded-full bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs cursor-pointer"
             >
-              Submit Report to Admin
+              {txText('Submit Report to Admin', 'Envoyer le signalement à l’admin')}
             </button>
           </form>
         </div>
@@ -2178,7 +2194,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
             <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[#FAF4F0]/50">
               {threadMessages.length === 0 ? (
                 <p className="text-center text-xs text-[#8A767E] mt-8">
-                  Send a message to {activeThread.pageName}.
+                  {txText(`Send a message to ${activeThread.pageName}.`, `Envoyez un message à ${activeThread.pageName}.`)}
                 </p>
               ) : (
                 threadMessages.map((msg) => {
@@ -2206,7 +2222,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                                   setPageThreads(storage.getPageChatThreads());
                                 }
                               }}
-                              title="Delete message"
+                              title={txText('Delete message', 'Supprimer le message')}
                               className="text-[#8A767E] hover:text-rose-600 transition cursor-pointer"
                             >
                               <Trash2 size={11} />
@@ -2258,7 +2274,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                     realtime.sendTyping(roomId, currentUser.id, currentUser.displayName, false);
                   }
                 }}
-                placeholder="Write a customer inquiry..."
+                placeholder={txText('Write a customer inquiry...', 'Écrire un message client...')}
                 className="flex-1 bg-[#FAF4F0] border border-[#E5D7CE] rounded-full px-3.5 py-2 text-xs text-[#2D151E] focus:outline-none"
               />
               <button
@@ -2286,14 +2302,14 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
             <button
               type="button"
               onClick={() => setViewingCommentPhoto(null)}
-              aria-label="Close photo"
+              aria-label={txText('Close photo', 'Fermer la photo')}
               className="absolute top-3 right-3 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 cursor-pointer"
             >
               <X size={16} />
             </button>
             <img
               src={viewingCommentPhoto}
-              alt="Comment photo"
+              alt={txText('Comment photo', 'Photo du commentaire')}
               className="w-full max-h-[75vh] object-contain bg-[#FAF4F0]"
             />
           </div>

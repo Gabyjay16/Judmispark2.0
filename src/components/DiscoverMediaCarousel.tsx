@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { UserProfile, ProfileVideo, TownLocation } from '../types';
+import { storage } from '../utils/storage';
+import { useTranslation } from '../utils/i18n';
 import { 
   Camera, 
   Video as VideoIcon, 
@@ -60,6 +62,8 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
   onNextUser,
   onPrevUser
 }) => {
+  const { lang } = useTranslation();
+  const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
   const [activeMediaIndex, setActiveMediaIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
@@ -277,7 +281,7 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
               type="button"
               onClick={toggleVideoPlayback}
               className="w-7 h-7 rounded-full bg-black/75 backdrop-blur-md text-white flex items-center justify-center hover:bg-black/90 transition shadow-lg border border-white/10"
-              title={isPlaying ? 'Pause Video' : 'Play Video'}
+              title={isPlaying ? txText('Pause Video', 'Mettre en pause') : txText('Play Video', 'Lire la vidéo')}
             >
               {isPlaying ? <Pause size={12} /> : <Play size={12} className="ml-0.5" />}
             </button>
@@ -286,7 +290,7 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
               type="button"
               onClick={toggleSound}
               className="w-7 h-7 rounded-full bg-black/75 backdrop-blur-md text-white flex items-center justify-center hover:bg-black/90 transition shadow-lg border border-white/10"
-              title={isMuted ? 'Unmute Video' : 'Mute Video'}
+              title={isMuted ? txText('Unmute Video', 'Activer le son') : txText('Mute Video', 'Couper le son')}
             >
               {isMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
             </button>
@@ -348,11 +352,11 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
                 ? 'bg-rose-500 text-white border-rose-400/50 shadow-rose-500/30'
                 : 'bg-black/70 text-neutral-200 border-white/20 hover:bg-black/90 hover:text-white'
             }`}
-            title="Open Matching Algorithm & Age/Location Filters"
+            title={txText('Open Matching Algorithm & Age/Location Filters', 'Ouvrir les filtres de rencontre et de localisation')}
           >
             <Sliders size={12} className={selectedTownFilter !== 'All' ? 'text-white' : 'text-rose-400'} />
             <span className="max-w-[130px] truncate">
-              {filterSummary || (selectedTownFilter === 'All' ? 'Filter & Match' : selectedTownFilter)}
+              {filterSummary || (selectedTownFilter === 'All' ? txText('Filter & Match', 'Filtrer & Match') : selectedTownFilter)}
             </span>
           </button>
         </div>
@@ -366,7 +370,7 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
               title={matchReasons.join(' • ')}
             >
               <Sparkles size={11} className="text-amber-300" />
-              <span>{matchScore}% Match</span>
+              <span>{matchScore}% {txText('Match', 'Compatibilité')}</span>
             </div>
           )}
 
@@ -374,7 +378,7 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
             {isVideo ? (
               <>
                 <VideoIcon size={11} className="text-rose-400 animate-pulse" />
-                <span>Video {activeMediaIndex + 1}/{mediaItems.length}</span>
+                <span>{txText('Video', 'Vidéo')} {activeMediaIndex + 1}/{mediaItems.length}</span>
               </>
             ) : (
               <>
@@ -387,7 +391,7 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
           {/* View Full Profile Button */}
           <button
             type="button"
-            title="View Full Profile"
+            title={txText('View Full Profile', 'Voir le Profil Complet')}
             onClick={(e) => {
               e.stopPropagation();
               onOpenProfile();
@@ -400,7 +404,7 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
           {/* Report Button */}
           <button
             type="button"
-            title="Report User"
+            title={txText('Report User', 'Signaler l’utilisateur')}
             onClick={(e) => {
               e.stopPropagation();
               onReportUser();
@@ -425,7 +429,7 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
             onPrevUser?.();
           }}
           className="w-1/2 h-full cursor-pointer flex items-center justify-start pl-2 select-none"
-          title="Tap to swap to previous user card"
+          title={txText('Tap to swap to previous user card', 'Appuyer pour le profil précédent')}
         >
           <div className="w-8 h-8 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center backdrop-blur-sm border border-white/20 opacity-40 hover:opacity-100 hover:scale-110 active:scale-95 transition shadow-lg">
             <ChevronLeft size={18} />
@@ -439,7 +443,7 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
             onNextUser?.();
           }}
           className="w-1/2 h-full cursor-pointer flex items-center justify-end pr-2 select-none"
-          title="Tap to swap to next user card"
+          title={txText('Tap to swap to next user card', 'Appuyer pour le profil suivant')}
         >
           <div className="w-8 h-8 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center backdrop-blur-sm border border-white/20 opacity-40 hover:opacity-100 hover:scale-110 active:scale-95 transition shadow-lg">
             <ChevronRight size={18} />
@@ -471,12 +475,12 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
               {user.displayName}, {user.age}
             </h2>
             {(user.isVerified || user.kycStatus === 'approved') && (
-              <span title={user.kycStatus === 'approved' ? 'ID & Voice Verified' : 'Voice Verified User'} className={user.kycBadgeTier === 'gold' ? 'text-amber-400 shrink-0' : 'text-sky-400 shrink-0'}>
+              <span title={user.kycStatus === 'approved' ? txText('ID & Voice Verified', 'Identité & Voix Vérifiées') : txText('Voice Verified User', 'Voix Vérifiée')} className={user.kycBadgeTier === 'gold' ? 'text-amber-400 shrink-0' : 'text-sky-400 shrink-0'}>
                 <ShieldCheck size={16} className="fill-current/20" />
               </span>
             )}
-            {user.isPremium && (
-              <span title="VIP Member" className="text-amber-400 shrink-0">
+            {storage.hasVipAccess(user) && (
+              <span title={txText('VIP Member', 'Membre VIP')} className="text-amber-400 shrink-0">
                 <Crown size={15} />
               </span>
             )}
@@ -491,7 +495,7 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
 
         {/* Relationship Intention Badge */}
         <div className="inline-flex items-center gap-1 bg-rose-500/25 border border-rose-500/40 text-rose-200 text-[10px] font-semibold px-2 py-0.5 rounded-full mb-1">
-          <span>Looking for: {user.relationshipIntention}</span>
+          <span>{txText('Looking for:', 'Recherche :')} {user.relationshipIntention}</span>
         </div>
 
         {/* Bio (compact 1 line clamp) */}

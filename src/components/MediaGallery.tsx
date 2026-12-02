@@ -20,6 +20,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
+import { useTranslation } from '../utils/i18n';
 
 interface MediaGalleryProps {
   user: UserProfile;
@@ -54,6 +55,8 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
   isEditable = true,
   onUpdateMedia
 }) => {
+  const { lang } = useTranslation();
+  const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
   const [activeTab, setActiveTab] = useState<'photos' | 'videos'>('photos');
   
   // Upload modal states
@@ -84,12 +87,12 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
     if (!file) return;
 
     if (photos.length >= 7) {
-      setErrorMessage('You can only have up to 7 photos. Please delete one before adding another.');
+      setErrorMessage(txText('You can only have up to 7 photos. Please delete one before adding another.', 'Vous pouvez ajouter jusqu’à 7 photos maximum. Supprimez-en une avant d’en ajouter une autre.'));
       return;
     }
 
     if (!file.type.startsWith('image/')) {
-      setErrorMessage('Please select a valid image file (JPEG, PNG, WEBP).');
+      setErrorMessage(txText('Please select a valid image file (JPEG, PNG, WEBP).', 'Veuillez sélectionner une image valide (JPEG, PNG, WEBP).'));
       return;
     }
 
@@ -102,10 +105,10 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
       onUpdateMedia(updatedPhotos, videos);
       setIsAddPhotoOpen(false);
       setIsLoading(false);
-      setStatusMessage('Photo uploaded successfully.');
+      setStatusMessage(txText('Photo uploaded successfully.', 'Photo ajoutée avec succès.'));
       setTimeout(() => setStatusMessage(null), 3000);
     } catch {
-      setErrorMessage('Failed to read image file. Please try another image.');
+      setErrorMessage(txText('Failed to read image file. Please try another image.', 'Impossible de lire cette image. Veuillez en choisir une autre.'));
       setIsLoading(false);
     }
 
@@ -116,7 +119,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
   const handleAddPhotoByUrl = (urlToAdd: string) => {
     if (!urlToAdd.trim()) return;
     if (photos.length >= 7) {
-      setErrorMessage('You can only have up to 7 photos. Please delete one before adding another.');
+      setErrorMessage(txText('You can only have up to 7 photos. Please delete one before adding another.', 'Vous pouvez ajouter jusqu’à 7 photos maximum. Supprimez-en une avant d’en ajouter une autre.'));
       return;
     }
 
@@ -125,7 +128,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
     setPhotoUrlInput('');
     setIsAddPhotoOpen(false);
     setErrorMessage(null);
-    setStatusMessage('Photo added successfully.');
+    setStatusMessage(txText('Photo added successfully.', 'Photo ajoutée avec succès.'));
     setTimeout(() => setStatusMessage(null), 3000);
   };
 
@@ -143,7 +146,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
     if (previewPhotoIndex !== null) {
       setPreviewPhotoIndex(null);
     }
-    setStatusMessage('Photo removed from your profile.');
+    setStatusMessage(txText('Photo removed from your profile.', 'Photo retirée de votre profil.'));
     setTimeout(() => setStatusMessage(null), 3000);
   };
 
@@ -151,7 +154,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
     if (!photoUrl) return;
     const nextPhotos = photos.includes(photoUrl) ? photos : [photoUrl, ...photos];
     onUpdateMedia(nextPhotos, videos, photoUrl);
-    setStatusMessage('Updated your profile pic!');
+    setStatusMessage(txText('Updated your profile pic!', 'Photo de profil mise à jour !'));
     setTimeout(() => setStatusMessage(null), 3500);
   };
 
@@ -161,12 +164,12 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
     if (!file) return;
 
     if (videos.length >= 2) {
-      setErrorMessage('You can only upload up to 2 videos. Please remove an existing video first.');
+      setErrorMessage(txText('You can only upload up to 2 videos. Please remove an existing video first.', 'Vous pouvez ajouter jusqu’à 2 vidéos maximum. Supprimez-en une d’abord.'));
       return;
     }
 
     if (!file.type.startsWith('video/')) {
-      setErrorMessage('Please select a valid video file (MP4, WebM, MOV).');
+      setErrorMessage(txText('Please select a valid video file (MP4, WebM, MOV).', 'Veuillez sélectionner une vidéo valide (MP4, WebM, MOV).'));
       return;
     }
 
@@ -187,7 +190,10 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
       if (rawDuration > 60.5) {
         setIsLoading(false);
         setErrorMessage(
-          `Video is ${Math.round(rawDuration)} seconds long. Videos must be maximum 1 minute (60 seconds) in length.`
+          txText(
+            `Video is ${Math.round(rawDuration)} seconds long. Videos must be maximum 1 minute (60 seconds) in length.`,
+            `La vidéo dure ${Math.round(rawDuration)} secondes. La durée maximale est de 1 minute (60 s).`
+          )
         );
         return;
       }
@@ -199,7 +205,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
             id: `vid_${Date.now()}`,
             url: mediaUrl || objectUrl,
             duration: Math.round(rawDuration),
-            title: videoTitleInput.trim() || `Video #${videos.length + 1}`,
+            title: videoTitleInput.trim() || `${txText('Video', 'Vidéo')} #${videos.length + 1}`,
             createdAt: new Date().toISOString()
           };
 
@@ -210,14 +216,14 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
           setIsLoading(false);
         })
         .catch(() => {
-          setErrorMessage('Failed to process video file.');
+          setErrorMessage(txText('Failed to process video file.', 'Impossible de traiter la vidéo.'));
           setIsLoading(false);
         });
     };
 
     tempVideo.onerror = () => {
       URL.revokeObjectURL(objectUrl);
-      setErrorMessage('Could not determine video length. Please verify it is a standard video format.');
+      setErrorMessage(txText('Could not determine video length. Please verify it is a standard video format.', 'Impossible de lire la durée de la vidéo. Vérifiez le format.'));
       setIsLoading(false);
     };
 
@@ -226,7 +232,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
 
   const handleAddVideoByPreset = (preset: { title: string; url: string; duration: number }) => {
     if (videos.length >= 2) {
-      setErrorMessage('You can only upload up to 2 videos.');
+      setErrorMessage(txText('You can only upload up to 2 videos.', 'Maximum 2 vidéos autorisées.'));
       return;
     }
 
@@ -246,7 +252,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
   const handleAddVideoByUrl = () => {
     if (!videoUrlInput.trim()) return;
     if (videos.length >= 2) {
-      setErrorMessage('You can only upload up to 2 videos.');
+      setErrorMessage(txText('You can only upload up to 2 videos.', 'Maximum 2 vidéos autorisées.'));
       return;
     }
 
@@ -263,7 +269,10 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
       if (rawDuration > 60.5) {
         setIsLoading(false);
         setErrorMessage(
-          `Video is ${Math.round(rawDuration)} seconds long. Maximum length is 1 minute (60s).`
+          txText(
+            `Video is ${Math.round(rawDuration)} seconds long. Maximum length is 1 minute (60s).`,
+            `La vidéo dure ${Math.round(rawDuration)} secondes. La durée max est de 1 minute (60s).`
+          )
         );
         return;
       }
@@ -272,7 +281,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
         id: `vid_${Date.now()}`,
         url: videoUrlInput.trim(),
         duration: Math.round(rawDuration) || 30,
-        title: videoTitleInput.trim() || `Video #${videos.length + 1}`,
+        title: videoTitleInput.trim() || `${txText('Video', 'Vidéo')} #${videos.length + 1}`,
         createdAt: new Date().toISOString()
       };
 
@@ -289,7 +298,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
         id: `vid_${Date.now()}`,
         url: videoUrlInput.trim(),
         duration: 30,
-        title: videoTitleInput.trim() || `Video #${videos.length + 1}`,
+        title: videoTitleInput.trim() || `${txText('Video', 'Vidéo')} #${videos.length + 1}`,
         createdAt: new Date().toISOString()
       };
       onUpdateMedia(photos, [...videos, newVideo]);
@@ -312,15 +321,15 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
   };
 
   return (
-    <div className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-4 shadow-sm">
+    <div className="bg-white border border-[#EFE3DB] rounded-3xl p-4 sm:p-5 space-y-4 shadow-sm overflow-hidden">
       {/* Header with Tabs */}
-      <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFE3DB] pb-3">
+        <div className="flex items-center gap-2 min-w-0">
           <div className="flex items-center p-1 bg-[#FAF4F0] rounded-2xl border border-[#E5D7CE]">
             <button
               type="button"
               onClick={() => setActiveTab('photos')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+              className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                 activeTab === 'photos'
                   ? 'bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white shadow-xs'
                   : 'text-[#8A767E] hover:text-[#2D151E]'
@@ -338,14 +347,14 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('videos')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+              className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                 activeTab === 'videos'
                   ? 'bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white shadow-xs'
                   : 'text-[#8A767E] hover:text-[#2D151E]'
               }`}
             >
               <VideoIcon size={14} />
-              <span>Videos</span>
+              <span>{lang === 'fr' ? 'Vidéos' : 'Videos'}</span>
               <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
                 activeTab === 'videos' ? 'bg-white/25 text-white' : 'bg-white text-[#8A767E] border border-[#E5D7CE]'
               }`}>
@@ -357,7 +366,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
 
         {/* Action Button for Current Tab */}
         {isEditable && (
-          <div>
+          <div className="shrink-0">
             {activeTab === 'photos' ? (
               photos.length < 7 ? (
                 <button
@@ -366,14 +375,14 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                     setErrorMessage(null);
                     setIsAddPhotoOpen(true);
                   }}
-                  className="py-1.5 px-3 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] border border-[#E5D7CE] text-xs font-bold flex items-center gap-1 transition shadow-2xs cursor-pointer"
+                  className="py-1.5 px-3 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] border border-[#E5D7CE] text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs cursor-pointer whitespace-nowrap"
                 >
-                  <Plus size={14} className="text-[#FF4A70]" />
-                  <span>Add Photo</span>
+                  <Plus size={14} className="text-[#FF4A70] shrink-0" />
+                  <span>{lang === 'fr' ? 'Ajouter Photo' : 'Add Photo'}</span>
                 </button>
               ) : (
-                <span className="text-[10px] font-bold text-[#8A767E] bg-[#FAF4F0] px-2 py-1 rounded-full border border-[#E5D7CE]">
-                  Max 7 Photos
+                <span className="text-[10px] font-bold text-[#8A767E] bg-[#FAF4F0] px-2.5 py-1 rounded-full border border-[#E5D7CE] whitespace-nowrap inline-block">
+                  {lang === 'fr' ? 'Max 7 Photos' : 'Max 7 Photos'}
                 </span>
               )
             ) : (
@@ -384,14 +393,14 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                     setErrorMessage(null);
                     setIsAddVideoOpen(true);
                   }}
-                  className="py-1.5 px-3 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] border border-[#E5D7CE] text-xs font-bold flex items-center gap-1 transition shadow-2xs cursor-pointer"
+                  className="py-1.5 px-3 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] border border-[#E5D7CE] text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs cursor-pointer whitespace-nowrap"
                 >
-                  <Plus size={14} className="text-[#FF4A70]" />
-                  <span>Add Video (≤1m)</span>
+                  <Plus size={14} className="text-[#FF4A70] shrink-0" />
+                  <span>{lang === 'fr' ? 'Ajouter Vidéo (≤1m)' : 'Add Video (≤1m)'}</span>
                 </button>
               ) : (
-                <span className="text-[10px] font-bold text-[#8A767E] bg-[#FAF4F0] px-2 py-1 rounded-full border border-[#E5D7CE]">
-                  Max 2 Videos
+                <span className="text-[10px] font-bold text-[#8A767E] bg-[#FAF4F0] px-2.5 py-1 rounded-full border border-[#E5D7CE] whitespace-nowrap inline-block">
+                  {lang === 'fr' ? 'Max 2 Vidéos' : 'Max 2 Videos'}
                 </span>
               )
             )}
@@ -420,8 +429,8 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
           )}
 
           <div className="flex items-center justify-between text-[11px] text-[#8A767E]">
-            <span>Showcase your personality, hobbies & daily life in Cameroon.</span>
-            <span className="font-semibold text-[#FF4A70]">{7 - photos.length} slots free</span>
+            <span>{txText('Showcase your personality, hobbies & daily life.', 'Montrez votre personnalité, vos passions et votre quotidien.')}</span>
+            <span className="font-semibold text-[#FF4A70]">{7 - photos.length} {txText('slots free', 'places libres')}</span>
           </div>
 
           {/* Empty state when 0 photos */}
@@ -431,9 +440,9 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                 <Camera size={24} />
               </div>
               <div>
-                <h4 className="text-xs font-bold text-[#2D151E]">No Photos Added Yet</h4>
+                <h4 className="text-xs font-bold text-[#2D151E]">{txText('No Photos Added Yet', 'Aucune photo ajoutée')}</h4>
                 <p className="text-[11px] text-[#8A767E] max-w-xs mx-auto mt-0.5">
-                  Upload up to 7 photos to showcase your lifestyle, vibes, and authentic personality!
+                  {txText('Upload up to 7 photos to showcase your lifestyle, vibes, and authentic personality!', 'Ajoutez jusqu’à 7 photos pour montrer votre style de vie et votre personnalité !')}
                 </p>
               </div>
               {isEditable && (
@@ -446,7 +455,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                   className="py-2.5 px-4 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] hover:opacity-95 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-rose-500/20 transition cursor-pointer"
                 >
                   <Plus size={14} />
-                  <span>Upload First Photo</span>
+                  <span>{txText('Upload First Photo', 'Ajouter la première photo')}</span>
                 </button>
               )}
             </div>
@@ -463,7 +472,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                     <div className="relative aspect-[3/4] w-full overflow-hidden">
                       <img
                         src={photoUrl}
-                        alt={`User photo ${idx + 1}`}
+                        alt={`${txText('User photo', 'Photo utilisateur')} ${idx + 1}`}
                         className="w-full h-full object-cover cursor-pointer"
                         onClick={() => setPreviewPhotoIndex(idx)}
                       />
@@ -471,11 +480,11 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                       {/* Top-Left: Primary Profile Pic badge */}
                       {isPrimary && (
                         <div
-                          title="Current Profile Pic"
+                          title={txText('Current Profile Pic', 'Photo de profil actuelle')}
                           className="absolute top-1.5 left-1.5 z-20 px-2 py-0.5 rounded-lg bg-amber-400 text-neutral-950 flex items-center gap-1 shadow-md pointer-events-none text-[10px] font-black"
                         >
                           <Star size={10} className="fill-current" />
-                          <span>Profile Pic</span>
+                          <span>{txText('Profile Pic', 'Photo profil')}</span>
                         </div>
                       )}
 
@@ -487,8 +496,8 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                             e.stopPropagation();
                             handleDeletePhoto(idx);
                           }}
-                          title="Delete this photo"
-                          aria-label="Delete this photo"
+                          title={txText('Delete this photo', 'Supprimer cette photo')}
+                          aria-label={txText('Delete this photo', 'Supprimer cette photo')}
                           className="absolute top-1.5 right-1.5 z-20 w-7 h-7 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center shadow-md transition transform active:scale-90 cursor-pointer backdrop-blur-xs"
                         >
                           <Trash2 size={13} />
@@ -509,7 +518,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                           className="pointer-events-auto text-[10px] text-white/95 bg-black/55 hover:bg-black/80 px-2 py-0.5 rounded-md flex items-center gap-1 transition cursor-pointer"
                         >
                           <Maximize2 size={10} />
-                          <span>View</span>
+                          <span>{txText('View', 'Voir')}</span>
                         </button>
                       </div>
                     </div>
@@ -519,7 +528,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                         {isPrimary ? (
                           <div className="w-full py-1.5 px-2 rounded-xl bg-emerald-50 text-emerald-700 text-[10px] font-extrabold flex items-center justify-center gap-1">
                             <Check size={11} />
-                            <span>Current Profile Pic</span>
+                            <span>{txText('Current Profile Pic', 'Photo actuelle')}</span>
                           </div>
                         ) : (
                           <button
@@ -531,7 +540,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                             className="w-full py-1.5 px-2 rounded-xl bg-[#FAF4F0] hover:bg-amber-400 text-[#2D151E] hover:text-neutral-950 border border-[#E5D7CE] text-[10px] font-extrabold flex items-center justify-center gap-1 transition cursor-pointer"
                           >
                             <Star size={11} />
-                            <span>Set as Profile Pic</span>
+                            <span>{txText('Set as Profile Pic', 'Définir comme profil')}</span>
                           </button>
                         )}
                       </div>
@@ -553,8 +562,8 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                   <div className="w-8 h-8 rounded-full bg-white border border-[#E5D7CE] group-hover:border-[#FF4A70]/50 flex items-center justify-center transition shadow-2xs">
                     <Plus size={16} />
                   </div>
-                  <span className="text-[10px] font-bold text-[#2D151E]">Add Photo</span>
-                  <span className="text-[9px] text-[#8A767E]">Slot {photos.length + 1}/7</span>
+                  <span className="text-[10px] font-bold text-[#2D151E]">{txText('Add Photo', 'Ajouter Photo')}</span>
+                  <span className="text-[9px] text-[#8A767E]">{txText('Slot', 'Emplacement')} {photos.length + 1}/7</span>
                 </button>
               )}
             </div>
@@ -568,9 +577,9 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
           <div className="flex items-center justify-between text-[11px] text-[#8A767E]">
             <span className="flex items-center gap-1">
               <Clock size={12} className="text-amber-600" />
-              <span>Record or upload personal intro videos (max 1 minute / 60s long).</span>
+              <span>{txText('Record or upload personal intro videos (max 1 minute / 60s long).', 'Enregistrez ou importez des vidéos de présentation (max 1 min / 60 s).')}</span>
             </span>
-            <span className="font-semibold text-[#FF4A70]">{2 - videos.length} slots free</span>
+            <span className="font-semibold text-[#FF4A70]">{2 - videos.length} {txText('slots free', 'places libres')}</span>
           </div>
 
           {videos.length === 0 ? (
@@ -579,9 +588,9 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                 <VideoIcon size={24} />
               </div>
               <div>
-                <h4 className="text-xs font-bold text-[#2D151E]">No Profile Videos Added Yet</h4>
+                <h4 className="text-xs font-bold text-[#2D151E]">{txText('No Profile Videos Added Yet', 'Aucune vidéo ajoutée')}</h4>
                 <p className="text-[11px] text-[#8A767E] max-w-xs mx-auto mt-0.5">
-                  Show your authentic vibe! Users with a short 30-60 second video get 3x more replies and matches.
+                  {txText('Show your authentic vibe! Users with a short 30-60 second video get 3x more replies and matches.', 'Montrez votre vraie personnalité ! Les profils avec vidéo reçoivent 3x plus de réponses.')}
                 </p>
               </div>
               {isEditable && (
@@ -594,7 +603,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                   className="py-2 px-4 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-bold text-xs shadow-md shadow-rose-500/20 inline-flex items-center gap-1.5 transition cursor-pointer hover:opacity-95"
                 >
                   <Plus size={14} />
-                  <span>Upload Video (Max 1 min)</span>
+                  <span>{txText('Upload Video (Max 1 min)', 'Importer une vidéo (Max 1 min)')}</span>
                 </button>
               )}
             </div>
@@ -634,7 +643,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                       <button
                         type="button"
                         onClick={() => handleDeleteVideo(vid.id)}
-                        title="Delete Video"
+                        title={txText('Delete Video', 'Supprimer la vidéo')}
                         className="absolute top-2 right-2 w-7 h-7 rounded-lg bg-black/70 hover:bg-rose-600 text-neutral-300 hover:text-white flex items-center justify-center transition cursor-pointer"
                       >
                         <Trash2 size={13} />
@@ -645,10 +654,10 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                   <div className="p-3 flex items-center justify-between">
                     <div>
                       <h5 className="text-xs font-bold text-[#2D151E] truncate max-w-[200px]">
-                        {vid.title || 'Profile Video'}
+                        {vid.title || txText('Profile Video', 'Vidéo de profil')}
                       </h5>
                       <span className="text-[10px] text-[#8A767E]">
-                        Max 1 min duration enforced
+                        {txText('Max 1 min duration enforced', 'Durée max 1 min respectée')}
                       </span>
                     </div>
 
@@ -657,7 +666,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                       onClick={() => setActiveVideoModal(vid)}
                       className="text-xs font-bold text-[#FF4A70] hover:opacity-80 flex items-center gap-1 cursor-pointer"
                     >
-                      <span>Play</span>
+                      <span>{txText('Play', 'Lire')}</span>
                       <ChevronRight size={14} />
                     </button>
                   </div>
@@ -677,8 +686,8 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                   <div className="w-9 h-9 rounded-full bg-white border border-[#E5D7CE] group-hover:border-[#FF4A70]/50 flex items-center justify-center transition shadow-2xs">
                     <Plus size={18} />
                   </div>
-                  <span className="text-xs font-bold text-[#2D151E]">Add 2nd Video</span>
-                  <span className="text-[10px] text-[#8A767E]">Max 1 minute (60 seconds)</span>
+                  <span className="text-xs font-bold text-[#2D151E]">{txText('Add 2nd Video', 'Ajouter une 2e vidéo')}</span>
+                  <span className="text-[10px] text-[#8A767E]">{txText('Max 1 minute (60 seconds)', 'Max 1 minute (60 secondes)')}</span>
                 </button>
               )}
             </div>
@@ -693,7 +702,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-2">
               <div className="flex items-center gap-2">
                 <Camera size={16} className="text-[#FF4A70]" />
-                <h3 className="text-sm font-bold text-[#2D151E]">Add Photo (Up to 7)</h3>
+                <h3 className="text-sm font-bold text-[#2D151E]">{txText('Add Photo (Up to 7)', 'Ajouter une photo (Max 7)')}</h3>
               </div>
               <button
                 type="button"
@@ -717,7 +726,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
             {/* Upload from device */}
             <div className="space-y-2">
               <span className="text-xs font-bold text-[#2D151E] block">
-                Option 1: Upload from Device / Camera
+                {txText('Option 1: Upload from Device / Camera', 'Option 1 : Importer depuis l’appareil / caméra')}
               </span>
               <input
                 ref={photoFileInputRef}
@@ -733,14 +742,14 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                 className="w-full py-3 px-4 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] hover:border-[#FF4A70] hover:bg-[#F2E7DF] text-[#2D151E] text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <Upload size={16} className="text-[#FF4A70]" />
-                <span>{isLoading ? 'Processing Photo...' : 'Choose Photo File or Snap Camera'}</span>
+                <span>{isLoading ? txText('Processing Photo...', 'Traitement en cours...') : txText('Choose Photo File or Snap Camera', 'Choisir une photo ou appareil photo')}</span>
               </button>
             </div>
 
             {/* Option 2: Image URL */}
             <div className="space-y-2 border-t border-[#EFE3DB] pt-3">
               <span className="text-xs font-bold text-[#2D151E] block">
-                Option 2: Add by Web URL
+                {txText('Option 2: Add by Web URL', 'Option 2 : Ajouter via lien URL')}
               </span>
               <div className="flex items-center gap-2">
                 <input
@@ -755,7 +764,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                   onClick={() => handleAddPhotoByUrl(photoUrlInput)}
                   className="py-2.5 px-4 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] hover:opacity-95 text-white font-bold text-xs shadow-xs cursor-pointer"
                 >
-                  Add
+                  {txText('Add', 'Ajouter')}
                 </button>
               </div>
             </div>
@@ -763,7 +772,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
             {/* Option 3: Presets */}
             <div className="space-y-1.5 border-t border-[#EFE3DB] pt-3">
               <span className="text-[11px] font-bold text-[#8A767E] uppercase tracking-wider block">
-                Quick Cameroon Presets
+                {txText('Quick Cameroon Presets', 'Modèles rapides Cameroun')}
               </span>
               <div className="grid grid-cols-2 gap-1.5">
                 {SAMPLE_PHOTO_PRESETS.map((p, idx) => (
@@ -789,7 +798,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-2">
               <div className="flex items-center gap-2">
                 <VideoIcon size={16} className="text-[#FF4A70]" />
-                <h3 className="text-sm font-bold text-[#2D151E]">Add Video (Max 1 Minute)</h3>
+                <h3 className="text-sm font-bold text-[#2D151E]">{txText('Add Video (Max 1 Minute)', 'Ajouter une vidéo (Max 1 min)')}</h3>
               </div>
               <button
                 type="button"
@@ -813,18 +822,18 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
             <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-3 text-[11px] text-[#8A767E] flex items-center gap-2">
               <Clock size={16} className="text-amber-600 shrink-0" />
               <span>
-                <strong className="text-[#2D151E]">1-Minute Limit:</strong> Videos longer than 60 seconds are automatically detected and rejected to ensure fast loading for everyone.
+                <strong className="text-[#2D151E]">{txText('1-Minute Limit:', 'Limite 1 minute :')}</strong> {txText('Videos longer than 60 seconds are automatically detected and rejected to ensure fast loading for everyone.', 'Les vidéos de plus de 60 secondes sont refusées pour garantir un chargement rapide.')}
               </span>
             </div>
 
             {/* Video Title */}
             <div>
               <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                Video Title / Caption (Optional)
+                {txText('Video Title / Caption (Optional)', 'Titre / Légende (Optionnel)')}
               </label>
               <input
                 type="text"
-                placeholder="e.g. My Sunday cooking vibe in Douala"
+                placeholder={txText('e.g. My Sunday cooking vibe in Douala', 'ex. Mon dimanche cuisine à Douala')}
                 value={videoTitleInput}
                 onChange={(e) => setVideoTitleInput(e.target.value)}
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] placeholder-[#8A767E] focus:outline-none focus:border-[#FF4A70]"
@@ -834,7 +843,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
             {/* Option 1: File Upload */}
             <div className="space-y-2">
               <span className="text-xs font-bold text-[#2D151E] block">
-                Upload Video File
+                {txText('Upload Video File', 'Importer un fichier vidéo')}
               </span>
               <input
                 ref={videoFileInputRef}
@@ -850,14 +859,14 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                 className="w-full py-3 px-4 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] hover:border-[#FF4A70] hover:bg-[#F2E7DF] text-[#2D151E] text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <Upload size={16} className="text-[#FF4A70]" />
-                <span>{isLoading ? 'Checking Duration & Loading...' : 'Choose Video (≤ 60s)'}</span>
+                <span>{isLoading ? txText('Checking Duration & Loading...', 'Vérification et chargement...') : txText('Choose Video (≤ 60s)', 'Choisir une vidéo (≤ 60 s)')}</span>
               </button>
             </div>
 
             {/* Option 2: Presets for instant test */}
             <div className="space-y-1.5 border-t border-[#EFE3DB] pt-3">
               <span className="text-[11px] font-bold text-[#8A767E] uppercase tracking-wider block">
-                Sample Verified Short Videos (Under 1 min)
+                {txText('Sample Verified Short Videos (Under 1 min)', 'Exemples de courtes vidéos (Moins de 1 min)')}
               </span>
               <div className="space-y-1.5">
                 {SAMPLE_VIDEO_PRESETS.map((preset, idx) => (
@@ -905,19 +914,19 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
           <div className="max-w-3xl max-h-[80vh] flex flex-col items-center">
             <img
               src={photos[previewPhotoIndex]}
-              alt={`Full photo ${previewPhotoIndex + 1}`}
+              alt={`${txText('Full photo', 'Photo complète')} ${previewPhotoIndex + 1}`}
               className="max-w-full max-h-[75vh] object-contain rounded-2xl shadow-2xl"
             />
             <div className="mt-3 flex flex-wrap items-center justify-center gap-3">
               <span className="text-xs font-bold text-white">
-                Photo {previewPhotoIndex + 1} of {photos.length}
+                {txText(`Photo ${previewPhotoIndex + 1} of ${photos.length}`, `Photo ${previewPhotoIndex + 1} sur ${photos.length}`)}
               </span>
               {isEditable && (
                 <>
                   {photos[previewPhotoIndex] === user.profilePicture ? (
                     <span className="py-1.5 px-3.5 rounded-full bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md">
                       <Check size={12} />
-                      <span>Current Profile Pic</span>
+                      <span>{txText('Current Profile Pic', 'Photo actuelle')}</span>
                     </span>
                   ) : (
                     <button
@@ -929,7 +938,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                       className="py-1.5 px-3.5 rounded-full bg-amber-400 hover:bg-amber-300 text-neutral-950 text-xs font-bold flex items-center gap-1.5 shadow-md transition cursor-pointer"
                     >
                       <Star size={12} className="fill-current" />
-                      <span>Set as Profile Pic</span>
+                      <span>{txText('Set as Profile Pic', 'Définir comme profil')}</span>
                     </button>
                   )}
                   <button
@@ -938,7 +947,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                     className="py-1.5 px-3.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-md transition cursor-pointer"
                   >
                     <Trash2 size={12} />
-                    <span>Delete Photo</span>
+                    <span>{txText('Delete Photo', 'Supprimer la photo')}</span>
                   </button>
                 </>
               )}
@@ -966,7 +975,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
               <div className="flex items-center gap-2">
                 <VideoIcon size={16} className="text-[#FF4A70]" />
                 <h4 className="text-sm font-bold text-[#2D151E] truncate max-w-[240px]">
-                  {activeVideoModal.title || 'Profile Video'}
+                  {activeVideoModal.title || txText('Profile Video', 'Vidéo de profil')}
                 </h4>
               </div>
               <button
@@ -990,14 +999,14 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
             <div className="p-3 bg-[#FAF4F0] flex items-center justify-between text-xs text-[#8A767E]">
               <span className="flex items-center gap-1">
                 <Clock size={12} className="text-amber-600" />
-                <span>Duration: {formatSeconds(activeVideoModal.duration)} (Limit: 1m)</span>
+                <span>{txText(`Duration: ${formatSeconds(activeVideoModal.duration)} (Limit: 1m)`, `Durée : ${formatSeconds(activeVideoModal.duration)} (Limite : 1 min)`)}</span>
               </span>
               <button
                 type="button"
                 onClick={() => setActiveVideoModal(null)}
                 className="px-4 py-1.5 bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[#2D151E] rounded-full text-xs font-semibold cursor-pointer"
               >
-                Close
+                {txText('Close', 'Fermer')}
               </button>
             </div>
           </div>

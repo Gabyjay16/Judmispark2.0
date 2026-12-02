@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Reply } from 'lucide-react';
 import { ChatReplyQuote } from '../types';
+import { useTranslation } from '../utils/i18n';
 
 interface SwipeToReplyBubbleProps {
   onReply: () => void;
@@ -141,12 +142,13 @@ export const ReplyComposerBanner: React.FC<ReplyComposerBannerProps> = ({
   replyingTo,
   onCancel
 }) => {
+  const { lang } = useTranslation();
   if (!replyingTo) return null;
   return (
     <div className="px-3.5 py-2 bg-[#FAF4F0] border-t border-[#EFE3DB] flex items-center justify-between gap-2 text-xs">
       <div className="min-w-0 border-l-3 border-[#FF4A70] pl-2.5">
         <p className="text-[10px] font-extrabold text-[#FF4A70] truncate">
-          Replying to {replyingTo.senderName}
+          {lang === 'fr' ? `Réponse à ${replyingTo.senderName}` : `Replying to ${replyingTo.senderName}`}
         </p>
         <p className="text-[11px] text-[#5C454F] truncate">{replyingTo.textPreview}</p>
       </div>
@@ -155,7 +157,7 @@ export const ReplyComposerBanner: React.FC<ReplyComposerBannerProps> = ({
         onClick={onCancel}
         className="px-2 py-1 rounded-full bg-white border border-[#E5D7CE] text-[10px] font-bold text-[#8A767E] hover:text-[#2D151E] cursor-pointer shrink-0"
       >
-        Cancel
+        {lang === 'fr' ? 'Annuler' : 'Cancel'}
       </button>
     </div>
   );

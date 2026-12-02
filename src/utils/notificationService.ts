@@ -56,7 +56,7 @@ class NotificationService {
 
       const currentUser = storage.getCurrentUser();
       const useDiscreteTalk = notif.type === 'talk_reply' && (currentUser.discreteTalkNotifications ?? true);
-      const pushTitle = useDiscreteTalk ? 'JudmiSpark Support Update' : notif.title;
+      const pushTitle = useDiscreteTalk ? 'Judmi Support Update' : notif.title;
       const pushBody = useDiscreteTalk
         ? 'You have a new private reply in your support community.'
         : notif.message;
@@ -200,7 +200,7 @@ class NotificationService {
     setTimeout(() => {
       this.sendSystemNotification(
         '🔥 Test Out-of-App Notification',
-        'Success! JudmiSpark can reach you on your phone or desktop even when you are on another tab or app.',
+        'Success! Judmi can reach you on your phone or desktop even when you are on another tab or app.',
         { tag: 'test-notification', force: true }
       );
 
@@ -245,13 +245,13 @@ class NotificationService {
               type: 'message' as const
             },
             {
-              title: `✨ New Match on JudmiSpark!`,
+              title: `✨ New Match on Judmi!`,
               body: `${randomName} liked your profile. You two are now connected!`,
               type: 'match' as const
             },
             {
-              title: `⚡ Spark Gift Received!`,
-              body: `${randomName} sent you 2 Sparks (1,000 CFA value) as a gift!`,
+              title: `🎁 Cash Gift Received!`,
+              body: `${randomName} sent you 1,000 CFA as a gift!`,
               type: 'spark_received' as const
             }
           ];

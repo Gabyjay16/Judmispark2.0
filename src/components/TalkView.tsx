@@ -6,6 +6,7 @@ import {
   TalkCategory 
 } from '../types';
 import { storage } from '../utils/storage';
+import { useTranslation } from '../utils/i18n';
 import { AudioPlayer } from './AudioPlayer';
 import { AudioRecorder } from './AudioRecorder';
 import { RecordedAudioData } from '../utils/audio';
@@ -50,6 +51,8 @@ export const TalkView: React.FC<TalkViewProps> = ({
   onReportContent,
   onRefreshUser
 }) => {
+  const { lang } = useTranslation();
+  const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
   const [activeCategory, setActiveCategory] = useState<ActiveTalkTab>('Depressed');
   const [selectedPost, setSelectedPost] = useState<TalkPost | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -113,7 +116,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
     const post: TalkPost = {
       id: `talk_${Date.now()}`,
       userId: currentUser.id,
-      userDisplayName: newPost.isAnonymous ? 'Anonymous Member' : currentUser.displayName,
+      userDisplayName: newPost.isAnonymous ? txText('Anonymous Member', 'Membre anonyme') : currentUser.displayName,
       userPhoto: newPost.isAnonymous ? '' : currentUser.profilePicture,
       isAnonymous: newPost.isAnonymous,
       category: newPost.category,
@@ -146,7 +149,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
       userDisplayName: currentUser.displayName,
       userPhoto: currentUser.profilePicture,
       isAnonymous: false,
-      content: replyText.trim() || (voiceData ? '🎙️ Voice note response' : ''),
+      content: replyText.trim() || (voiceData ? txText('🎙️ Voice note response', '🎙️ Réponse vocale') : ''),
       voiceUrl: voiceData?.blobUrl,
       voiceDuration: voiceData?.duration,
       createdAt: new Date().toISOString()
@@ -167,8 +170,8 @@ export const TalkView: React.FC<TalkViewProps> = ({
       storage.addNotification({
         id: `notif_talk_${Date.now()}`,
         userId: selectedPost.userId,
-        title: 'New Support Activity',
-        message: 'Someone sent a supportive reply in Talk.',
+        title: txText('New Support Activity', 'Nouvelle réponse de soutien'),
+        message: txText('Someone sent a supportive reply in Talk.', 'Quelqu’un a envoyé une réponse bienveillante dans Talk.'),
         type: 'talk_reply',
         relatedId: selectedPost.id,
         read: false,
@@ -190,6 +193,12 @@ export const TalkView: React.FC<TalkViewProps> = ({
   const postReplies = selectedPost 
     ? storage.getTalkReplies().filter(r => r.talkPostId === selectedPost.id) 
     : [];
+
+  const formatCategory = (cat: TalkCategory | string) => {
+    if (cat === 'Lonely') return txText('Lonely', 'Solitude');
+    if (cat === 'Need Advice') return txText('Need Advice', 'Besoin de conseils');
+    return txText('Depressed', 'Déprimé(e)');
+  };
 
   const getCategoryTheme = (category: TalkCategory) => {
     switch (category) {
@@ -231,10 +240,10 @@ export const TalkView: React.FC<TalkViewProps> = ({
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-black text-[#2D151E] flex items-center gap-2">
-            <span>Talk Community</span>
+            <span>{txText('Talk Community', 'Communauté Talk')}</span>
           </h2>
           <p className="text-xs text-[#8A767E] mt-0.5">
-            Safe, supportive space for feelings, companionship & advice
+            {txText('Safe, supportive space for feelings, companionship & advice', 'Espace sûr et bienveillant pour émotions, compagnie et conseils')}
           </p>
         </div>
 
@@ -242,7 +251,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
           <button
             type="button"
             onClick={handleToggleDiscrete}
-            title="Toggle Discrete Push Alerts (hides post details on lock screen)"
+            title={txText('Toggle Discrete Push Alerts (hides post details on lock screen)', 'Activer/désactiver les alertes discrètes (masque les détails sur l’écran verrouillé)')}
             className={`px-2.5 py-2 rounded-xl border text-[11px] font-bold flex items-center gap-1 transition cursor-pointer ${
               discreteEnabled
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
@@ -250,13 +259,13 @@ export const TalkView: React.FC<TalkViewProps> = ({
             }`}
           >
             <Bell size={13} />
-            <span>{discreteEnabled ? 'Discrete On' : 'Discrete Off'}</span>
+            <span>{discreteEnabled ? txText('Discrete On', 'Discret Activé') : txText('Discrete Off', 'Discret Désactivé')}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowHelplineModal(true)}
-            title="Helplines & Crisis Support"
+            title={txText('Helplines & Crisis Support', 'Lignes d’aide et soutien')}
             className="p-2 rounded-xl bg-[#FAF4F0] border border-[#E5D7CE] text-[#FF4A70] hover:bg-[#F2E7DF] text-xs transition cursor-pointer"
           >
             <LifeBuoy size={16} />
@@ -272,7 +281,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
             className="py-2 px-4 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-md shadow-rose-500/20 transition cursor-pointer"
           >
             <Plus size={15} />
-            <span>Post</span>
+            <span>{txText('Post', 'Publier')}</span>
           </button>
         </div>
       </div>
@@ -292,10 +301,10 @@ export const TalkView: React.FC<TalkViewProps> = ({
         >
           <div className="flex items-center gap-1">
             <CloudRain size={13} className={activeCategory === 'Depressed' ? 'text-white' : 'text-[#FF4A70]'} />
-            <span className="truncate">Depressed</span>
+            <span className="truncate">{txText('Depressed', 'Déprimé(e)')}</span>
           </div>
           <span className="text-[10px] opacity-80">
-            {depressedCount} posts
+            {depressedCount} {txText('posts', 'sujets')}
           </span>
         </button>
 
@@ -312,10 +321,10 @@ export const TalkView: React.FC<TalkViewProps> = ({
         >
           <div className="flex items-center gap-1">
             <Compass size={13} className={activeCategory === 'Lonely' ? 'text-white' : 'text-[#FF4A70]'} />
-            <span className="truncate">Lonely</span>
+            <span className="truncate">{txText('Lonely', 'Solitude')}</span>
           </div>
           <span className="text-[10px] opacity-80">
-            {lonelyCount} posts
+            {lonelyCount} {txText('posts', 'sujets')}
           </span>
         </button>
 
@@ -332,10 +341,10 @@ export const TalkView: React.FC<TalkViewProps> = ({
         >
           <div className="flex items-center gap-1">
             <HelpCircle size={13} className={activeCategory === 'Need Advice' ? 'text-white' : 'text-[#FF4A70]'} />
-            <span className="truncate">Need Advice</span>
+            <span className="truncate">{txText('Need Advice', 'Conseils')}</span>
           </div>
           <span className="text-[10px] opacity-80">
-            {adviceCount} posts
+            {adviceCount} {txText('posts', 'sujets')}
           </span>
         </button>
       </div>
@@ -349,14 +358,14 @@ export const TalkView: React.FC<TalkViewProps> = ({
         </div>
         <div className="flex-1 min-w-0">
           <span className="font-bold block text-[#2D151E] text-[11px]">
-            {activeCategory === 'Depressed' && 'Depression & Heavy Emotions Hub'}
-            {activeCategory === 'Lonely' && 'Loneliness & Solitude Hub'}
-            {activeCategory === 'Need Advice' && 'Community Guidance & Advice Hub'}
+            {activeCategory === 'Depressed' && txText('Depression & Heavy Emotions Hub', 'Espace Dépression & Émotions Lourdes')}
+            {activeCategory === 'Lonely' && txText('Loneliness & Solitude Hub', 'Espace Solitude & Isolement')}
+            {activeCategory === 'Need Advice' && txText('Community Guidance & Advice Hub', 'Espace Conseils & Entraide')}
           </span>
           <p className="text-[11px] text-[#8A767E] mt-0.5">
-            {activeCategory === 'Depressed' && 'A gentle space to release stress, fatigue, or low moods without judgment.'}
-            {activeCategory === 'Lonely' && 'For those wanting companionship, quiet evening company, or genuine connection.'}
-            {activeCategory === 'Need Advice' && 'Ask life dilemmas, relationship questions, and gather honest peer feedback.'}
+            {activeCategory === 'Depressed' && txText('A gentle space to release stress, fatigue, or low moods without judgment.', 'Un espace doux pour exprimer stress, fatigue ou baisse de moral sans jugement.')}
+            {activeCategory === 'Lonely' && txText('For those wanting companionship, quiet evening company, or genuine connection.', 'Pour ceux qui recherchent de la compagnie, une écoute ou un lien sincère.')}
+            {activeCategory === 'Need Advice' && txText('Ask life dilemmas, relationship questions, and gather honest peer feedback.', 'Posez vos questions de vie ou de couple et recevez des avis sincères.')}
           </p>
         </div>
       </div>
@@ -371,12 +380,12 @@ export const TalkView: React.FC<TalkViewProps> = ({
               {activeCategory === 'Need Advice' && <HelpCircle size={24} />}
             </div>
             <h3 className="text-sm font-bold text-[#2D151E]">
-              No posts in {activeCategory} yet
+              {txText(`No posts in ${activeCategory} yet`, `Aucun message dans ${formatCategory(activeCategory)}`)}
             </h3>
             <p className="text-xs text-[#8A767E] max-w-xs mx-auto">
-              {activeCategory === 'Depressed' && 'Be the first to share how you are feeling. The community is here to listen.'}
-              {activeCategory === 'Lonely' && 'Reach out and break the silence. You might inspire someone else to connect.'}
-              {activeCategory === 'Need Advice' && 'Got a situation on your mind? Ask the Judmi community for advice.'}
+              {activeCategory === 'Depressed' && txText('Be the first to share how you are feeling. The community is here to listen.', 'Soyez le premier à partager ce que vous ressentez. La communauté est là pour vous écouter.')}
+              {activeCategory === 'Lonely' && txText('Reach out and break the silence. You might inspire someone else to connect.', 'Brisez le silence. Vous pourriez encourager quelqu’un d’autre à échanger.')}
+              {activeCategory === 'Need Advice' && txText('Got a situation on your mind? Ask the Judmi community for advice.', 'Une situation en tête ? Demandez conseil à la communauté Judmi.')}
             </p>
             <button
               type="button"
@@ -386,7 +395,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
               }}
               className="py-2 px-4 rounded-full text-xs font-bold text-white transition bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] shadow-md shadow-rose-500/20 cursor-pointer"
             >
-              Post in {activeCategory}
+              {txText(`Post in ${activeCategory}`, `Publier dans ${formatCategory(activeCategory)}`)}
             </button>
           </div>
         ) : (
@@ -418,7 +427,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
                         </h4>
                         {post.isAnonymous && (
                           <span className="text-[9px] font-bold bg-[#FAF4F0] text-[#8A767E] px-1 py-0.2 rounded border border-[#E5D7CE]">
-                            Anon
+                            {txText('Anon', 'Anonyme')}
                           </span>
                         )}
                       </div>
@@ -429,7 +438,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
                   </div>
 
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${theme.pillBg}`}>
-                    {post.category === 'Depressed / Lonely' ? 'Depressed' : post.category}
+                    {formatCategory(post.category)}
                   </span>
                 </div>
 
@@ -445,15 +454,15 @@ export const TalkView: React.FC<TalkViewProps> = ({
                 <div className="flex items-center justify-between pt-2 border-t border-[#EFE3DB] text-xs text-[#8A767E]">
                   <div className="flex items-center gap-3">
                     <span className="flex items-center gap-1 text-[11px]">
-                      <MessageCircle size={13} /> {post.repliesCount} replies
+                      <MessageCircle size={13} /> {post.repliesCount} {txText('replies', 'réponses')}
                     </span>
                     <span className="flex items-center gap-1 text-[11px]">
-                      <Heart size={13} className="text-[#FF4A70]" /> {post.likesCount} support
+                      <Heart size={13} className="text-[#FF4A70]" /> {post.likesCount} {txText('support', 'soutien')}
                     </span>
                   </div>
 
                   <span className="text-[11px] font-bold text-[#FF4A70] group-hover:translate-x-0.5 transition-transform flex items-center gap-1">
-                    <span>View Discussion</span>
+                    <span>{txText('View Discussion', 'Voir la discussion')}</span>
                     <ArrowRight size={12} />
                   </span>
                 </div>
@@ -470,9 +479,9 @@ export const TalkView: React.FC<TalkViewProps> = ({
             {/* Modal Header */}
             <div className="p-4 border-b border-[#EFE3DB] flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-[#2D151E]">Talk Discussion</span>
+                <span className="text-xs font-bold text-[#2D151E]">{txText('Talk Discussion', 'Discussion Talk')}</span>
                 <span className={`text-[10px] px-2 py-0.5 rounded-full border font-bold ${getCategoryTheme(selectedPost.category).pillBg}`}>
-                  {selectedPost.category}
+                  {formatCategory(selectedPost.category)}
                 </span>
               </div>
               <button
@@ -480,7 +489,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
                 onClick={() => setSelectedPost(null)}
                 className="text-[#8A767E] hover:text-[#2D151E] text-xs px-2.5 py-1 rounded-full border border-[#E5D7CE] bg-[#FAF4F0] cursor-pointer"
               >
-                Close
+                {txText('Close', 'Fermer')}
               </button>
             </div>
 
@@ -496,7 +505,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
                     onClick={() => onReportContent('talk_post', selectedPost.id, selectedPost.title)}
                     className="text-[10px] text-[#8A767E] hover:text-rose-500 transition cursor-pointer"
                   >
-                    Report
+                    {txText('Report', 'Signaler')}
                   </button>
                 </div>
                 <h3 className="text-base font-bold text-[#2D151E]">{selectedPost.title}</h3>
@@ -507,15 +516,15 @@ export const TalkView: React.FC<TalkViewProps> = ({
 
               {/* Replies Header */}
               <div className="text-xs font-bold text-[#8A767E] flex items-center justify-between">
-                <span>Community Replies ({postReplies.length})</span>
-                <span className="text-[10px] text-[#8A767E]">Tap reply to chat privately</span>
+                <span>{txText(`Community Replies (${postReplies.length})`, `Réponses (${postReplies.length})`)}</span>
+                <span className="text-[10px] text-[#8A767E]">{txText('Tap reply to chat privately', 'Appuyez pour discuter en privé')}</span>
               </div>
 
               {/* Replies List */}
               <div className="space-y-2.5">
                 {postReplies.length === 0 ? (
                   <p className="text-xs text-[#8A767E] text-center py-4">
-                    No replies yet. Be the first to offer advice or supportive words.
+                    {txText('No replies yet. Be the first to offer advice or supportive words.', 'Aucune réponse pour le moment. Soyez le premier à soutenir ou conseiller.')}
                   </p>
                 ) : (
                   postReplies.map(reply => (
@@ -543,7 +552,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
                                 );
                               }
                             }}
-                            title="Delete reply"
+                            title={txText('Delete reply', 'Supprimer la réponse')}
                             className="text-[#8A767E] hover:text-rose-600 transition cursor-pointer p-1"
                           >
                             <Trash2 size={12} />
@@ -551,10 +560,18 @@ export const TalkView: React.FC<TalkViewProps> = ({
                         ) : (
                           <button
                             type="button"
-                            onClick={() => onOpenPrivateTalkChat(reply.userId, `Saw your thoughtful reply on "${selectedPost.title}"`)}
+                            onClick={() =>
+                              onOpenPrivateTalkChat(
+                                reply.userId,
+                                txText(
+                                  `Saw your thoughtful reply on "${selectedPost.title}"`,
+                                  `J’ai lu votre réponse bienveillante sur « ${selectedPost.title} »`
+                                )
+                              )
+                            }
                             className="text-[10px] font-bold text-[#FF4A70] hover:opacity-80 flex items-center gap-1 cursor-pointer"
                           >
-                            <span>Chat Privately</span>
+                            <span>{txText('Chat Privately', 'Discuter en privé')}</span>
                             <ArrowRight size={10} />
                           </button>
                         )}
@@ -583,13 +600,13 @@ export const TalkView: React.FC<TalkViewProps> = ({
               {isVoiceReplyOpen ? (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs text-[#8A767E]">
-                    <span className="font-bold text-[#2D151E]">Record Supportive Voice Note</span>
+                    <span className="font-bold text-[#2D151E]">{txText('Record Supportive Voice Note', 'Enregistrer une note vocale')}</span>
                     <button
                       type="button"
                       onClick={() => setIsVoiceReplyOpen(false)}
                       className="text-xs text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
                     >
-                      Switch to Text
+                      {txText('Switch to Text', 'Passer au texte')}
                     </button>
                   </div>
                   <AudioRecorder 
@@ -603,7 +620,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsVoiceReplyOpen(true)}
-                    title="Send Voice Reply"
+                    title={txText('Send Voice Reply', 'Envoyer une réponse vocale')}
                     className="p-2.5 rounded-full bg-white text-[#FF4A70] border border-[#E5D7CE] hover:bg-[#F2E7DF] transition cursor-pointer"
                   >
                     <Mic size={16} />
@@ -614,7 +631,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
                     value={replyText}
                     onChange={(e) => setReplyText(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleSendReply()}
-                    placeholder="Write a supportive, kind reply..."
+                    placeholder={txText('Write a supportive, kind reply...', 'Écrire une réponse bienveillante...')}
                     className="flex-1 bg-white border border-[#E5D7CE] rounded-full px-3.5 py-2 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70] placeholder-[#8A767E]"
                   />
 
@@ -639,14 +656,14 @@ export const TalkView: React.FC<TalkViewProps> = ({
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <h3 className="text-sm font-bold text-[#2D151E] flex items-center gap-1.5">
-                <span>Create a Talk Post</span>
+                <span>{txText('Create a Talk Post', 'Créer un message Talk')}</span>
               </h3>
               <button
                 type="button"
                 onClick={() => setIsCreateModalOpen(false)}
                 className="text-[#8A767E] hover:text-[#2D151E] text-xs cursor-pointer"
               >
-                Cancel
+                {txText('Cancel', 'Annuler')}
               </button>
             </div>
 
@@ -654,7 +671,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
               {/* Category selector */}
               <div>
                 <label className="block text-xs font-semibold text-[#2D151E] mb-1.5">
-                  Select Section
+                  {txText('Select Section', 'Choisir la rubrique')}
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {(['Depressed', 'Lonely', 'Need Advice'] as const).map(cat => (
@@ -668,7 +685,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
                           : 'bg-[#FAF4F0] text-[#8A767E] hover:text-[#2D151E] border border-[#E5D7CE]'
                       }`}
                     >
-                      {cat}
+                      {formatCategory(cat)}
                     </button>
                   ))}
                 </div>
@@ -676,7 +693,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  Topic Title
+                  {txText('Topic Title', 'Titre du sujet')}
                 </label>
                 <input
                   type="text"
@@ -685,10 +702,10 @@ export const TalkView: React.FC<TalkViewProps> = ({
                   onChange={(e) => setNewPost({ ...newPost, title: e.target.value })}
                   placeholder={
                     newPost.category === 'Depressed'
-                      ? 'e.g. Feeling overwhelmed and exhausted lately'
+                      ? txText('e.g. Feeling overwhelmed and exhausted lately', 'ex. Fatigué(e) et dépassé(e) ces derniers temps')
                       : newPost.category === 'Lonely'
-                      ? 'e.g. Spending weekends alone in a new city'
-                      : 'e.g. How do you handle setting boundaries in relationships?'
+                      ? txText('e.g. Spending weekends alone in a new city', 'ex. Passer le week-end seul(e) dans une nouvelle ville')
+                      : txText('e.g. How do you handle setting boundaries in relationships?', 'ex. Comment poser des limites dans une relation ?')
                   }
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
                 />
@@ -696,14 +713,14 @@ export const TalkView: React.FC<TalkViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  Share Your Story or Question
+                  {txText('Share Your Story or Question', 'Partagez votre histoire ou question')}
                 </label>
                 <textarea
                   rows={4}
                   required
                   value={newPost.content}
                   onChange={(e) => setNewPost({ ...newPost, content: e.target.value })}
-                  placeholder="Write freely. Judmi is a supportive community."
+                  placeholder={txText('Write freely. Judmi is a supportive community.', 'Écrivez librement. Judmi est une communauté bienveillante.')}
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70] resize-none"
                 />
               </div>
@@ -713,10 +730,12 @@ export const TalkView: React.FC<TalkViewProps> = ({
                 <div>
                   <div className="text-xs font-semibold text-[#2D151E] flex items-center gap-1.5">
                     {newPost.isAnonymous ? <EyeOff size={13} className="text-[#FF4A70]" /> : <User size={13} className="text-[#8A767E]" />}
-                    <span>{newPost.isAnonymous ? 'Post Anonymously' : 'Post With My Profile'}</span>
+                    <span>{newPost.isAnonymous ? txText('Post Anonymously', 'Publier anonymement') : txText('Post With My Profile', 'Publier avec mon profil')}</span>
                   </div>
                   <p className="text-[10px] text-[#8A767E] mt-0.5">
-                    {newPost.isAnonymous ? 'Your identity is shielded from other users.' : 'Your name and photo will be displayed.'}
+                    {newPost.isAnonymous
+                      ? txText('Your identity is shielded from other users.', 'Votre identité reste cachée aux autres utilisateurs.')
+                      : txText('Your name and photo will be displayed.', 'Votre nom et votre photo seront affichés.')}
                   </p>
                 </div>
                 <button
@@ -736,7 +755,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
                 type="submit"
                 className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs shadow-md shadow-rose-500/20 transition cursor-pointer"
               >
-                Publish to {newPost.category}
+                {txText(`Publish to ${newPost.category}`, `Publier dans ${formatCategory(newPost.category)}`)}
               </button>
             </form>
           </div>
@@ -750,38 +769,41 @@ export const TalkView: React.FC<TalkViewProps> = ({
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <div className="flex items-center gap-2 text-[#FF4A70] font-bold text-sm">
                 <LifeBuoy size={18} />
-                <span>Support & Helpline Resources</span>
+                <span>{txText('Support & Helpline Resources', 'Lignes d’aide et soutien')}</span>
               </div>
               <button
                 type="button"
                 onClick={() => setShowHelplineModal(false)}
                 className="text-[#8A767E] hover:text-[#2D151E] text-xs cursor-pointer"
               >
-                Close
+                {txText('Close', 'Fermer')}
               </button>
             </div>
 
             <p className="text-xs text-[#5C454F] leading-relaxed">
-              Judmi is a peer community platform. If you are experiencing severe distress, crisis, or suicidal thoughts, please reach out to trusted professional support:
+              {txText(
+                'Judmi is a peer community platform. If you are experiencing severe distress, crisis, or suicidal thoughts, please reach out to trusted professional support:',
+                'Judmi est une communauté d’entraide. En cas de détresse sévère, de crise ou de pensées suicidaires, contactez un soutien professionnel :'
+              )}
             </p>
 
             <div className="space-y-2">
               <div className="p-3 bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl">
                 <h4 className="text-xs font-bold text-[#2D151E] flex items-center gap-1.5">
                   <PhoneCall size={12} className="text-emerald-600" />
-                  <span>Cameroon Red Cross & Health Line</span>
+                  <span>{txText('Cameroon Red Cross & Health Line', 'Croix-Rouge Cameroun & Ligne Santé')}</span>
                 </h4>
-                <p className="text-xs text-emerald-600 font-semibold mt-0.5">Call: 1510 / 119</p>
-                <p className="text-[10px] text-[#8A767E]">Toll-free emergency & medical psychological assistance</p>
+                <p className="text-xs text-emerald-600 font-semibold mt-0.5">{txText('Call: 1510 / 119', 'Appeler : 1510 / 119')}</p>
+                <p className="text-[10px] text-[#8A767E]">{txText('Toll-free emergency & medical psychological assistance', 'Assistance médicale et psychologique gratuite')}</p>
               </div>
 
               <div className="p-3 bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl">
                 <h4 className="text-xs font-bold text-[#2D151E] flex items-center gap-1.5">
                   <ShieldAlert size={12} className="text-[#FF4A70]" />
-                  <span>Befrienders Worldwide Crisis Helpline</span>
+                  <span>{txText('Befrienders Worldwide Crisis Helpline', 'Ligne d’écoute Befrienders Worldwide')}</span>
                 </h4>
                 <p className="text-xs text-[#FF4A70] font-semibold mt-0.5">befrienders.org</p>
-                <p className="text-[10px] text-[#8A767E]">Free, confidential emotional support 24/7</p>
+                <p className="text-[10px] text-[#8A767E]">{txText('Free, confidential emotional support 24/7', 'Soutien émotionnel gratuit et confidentiel 24h/24')}</p>
               </div>
             </div>
 
@@ -790,7 +812,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
               onClick={() => setShowHelplineModal(false)}
               className="w-full py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[#2D151E] text-xs font-bold transition cursor-pointer"
             >
-              I Understand
+              {txText('I Understand', 'J’ai compris')}
             </button>
           </div>
         </div>

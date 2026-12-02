@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { InAppNotification } from '../types';
 import { notificationService, NotificationSettings } from '../utils/notificationService';
+import { useTranslation } from '../utils/i18n';
 import { 
   Bell, 
   Heart, 
@@ -8,11 +9,9 @@ import {
   Zap, 
   Calendar, 
   X, 
-  Check, 
   ExternalLink, 
   Smartphone, 
   Sparkles, 
-  Volume2, 
   Clock, 
   ShieldCheck, 
   AlertCircle,
@@ -35,6 +34,10 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   onClearAll,
   onSelectNotification
 }) => {
+  const { lang } = useTranslation();
+  const isFr = lang === 'fr';
+  const txText = (en: string, fr: string) => (isFr ? fr : en);
+
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('default');
   const [settings, setSettings] = useState<NotificationSettings>(notificationService.getSettings());
   const [testCountdown, setTestCountdown] = useState<number | null>(null);
@@ -100,25 +103,25 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
       case 'match':
       case 'message':
       case 'voice_requirement':
-        return { label: 'Open Chat', color: 'text-rose-400 bg-rose-500/10 border-rose-500/20' };
+        return { label: txText('Open Chat', 'Ouvrir Chat'), color: 'text-rose-400 bg-rose-500/10 border-rose-500/20' };
       case 'spark_received':
       case 'spark_gift':
       case 'withdrawal_status':
-        return { label: 'Wallet', color: 'text-amber-400 bg-amber-500/10 border-amber-500/20' };
+        return { label: txText('Wallet', 'Portefeuille'), color: 'text-amber-400 bg-amber-500/10 border-amber-500/20' };
       case 'talk_reply':
-        return { label: 'Talk Forum', color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' };
+        return { label: txText('Talk Forum', 'Forum Talk'), color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' };
       case 'event_join':
-        return { label: 'Event Chat', color: 'text-purple-400 bg-purple-500/10 border-purple-500/20' };
+        return { label: txText('Event Chat', 'Chat Événement'), color: 'text-purple-400 bg-purple-500/10 border-purple-500/20' };
       case 'linkup_reply':
         return { label: 'Link Up', color: 'text-amber-400 bg-amber-500/10 border-amber-500/20' };
       case 'premium_unlocked':
-        return { label: 'Profile Perks', color: 'text-amber-400 bg-amber-500/10 border-amber-500/20' };
+        return { label: txText('Profile Perks', 'Avantages Profil'), color: 'text-amber-400 bg-amber-500/10 border-amber-500/20' };
       default:
-        if (relatedId?.startsWith('evt_')) return { label: 'Event', color: 'text-purple-400 bg-purple-500/10 border-purple-500/20' };
+        if (relatedId?.startsWith('evt_')) return { label: txText('Event', 'Événement'), color: 'text-purple-400 bg-purple-500/10 border-purple-500/20' };
         if (relatedId?.startsWith('talk_')) return { label: 'Talk', color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' };
         if (relatedId?.startsWith('match_') || relatedId?.startsWith('usr_')) return { label: 'Chat', color: 'text-rose-400 bg-rose-500/10 border-rose-500/20' };
-        if (relatedId?.startsWith('tx_') || relatedId?.startsWith('SPK')) return { label: 'Wallet', color: 'text-amber-400 bg-amber-500/10 border-amber-500/20' };
-        return { label: 'View', color: 'text-neutral-400 bg-neutral-800 border-neutral-700' };
+        if (relatedId?.startsWith('tx_') || relatedId?.startsWith('SPK')) return { label: txText('Wallet', 'Portefeuille'), color: 'text-amber-400 bg-amber-500/10 border-amber-500/20' };
+        return { label: txText('View', 'Voir'), color: 'text-neutral-400 bg-neutral-800 border-neutral-700' };
     }
   };
 
@@ -139,7 +142,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-[#2D151E]">Notifications</h3>
-              <p className="text-[10px] text-[#8A767E]">In-app & out-of-app alerts</p>
+              <p className="text-[10px] text-[#8A767E]">{txText('In-app & out-of-app alerts', 'Alertes intégrées & système')}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -152,7 +155,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                   : 'bg-[#FAF4F0] text-[#8A767E] hover:text-[#2D151E] border-[#E5D7CE]'
               }`}
             >
-              {showSettings ? 'View List' : 'OS Settings'}
+              {showSettings ? txText('View List', 'Voir la Liste') : txText('OS Settings', 'Paramètres OS')}
             </button>
             <button 
               type="button" 
@@ -169,27 +172,30 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Smartphone size={15} className="text-[#FF4A70]" />
-              <span className="text-xs font-bold text-[#2D151E]">Out-of-App OS Alerts</span>
+              <span className="text-xs font-bold text-[#2D151E]">{txText('Out-of-App OS Alerts', 'Alertes Système Externes')}</span>
             </div>
             {permission === 'granted' ? (
               <span className="text-[10px] font-bold bg-emerald-50 border border-emerald-200 text-emerald-700 px-2 py-0.5 rounded-full flex items-center gap-1">
                 <ShieldCheck size={11} />
-                <span>Active</span>
+                <span>{txText('Active', 'Actif')}</span>
               </span>
             ) : permission === 'denied' ? (
               <span className="text-[10px] font-bold bg-red-50 border border-red-200 text-red-700 px-2 py-0.5 rounded-full flex items-center gap-1">
                 <AlertCircle size={11} />
-                <span>Blocked</span>
+                <span>{txText('Blocked', 'Bloquées')}</span>
               </span>
             ) : (
               <span className="text-[10px] font-bold bg-amber-50 border border-amber-200 text-amber-800 px-2 py-0.5 rounded-full">
-                Not Enabled
+                {txText('Not Enabled', 'Non Activées')}
               </span>
             )}
           </div>
 
           <p className="text-[11px] text-[#8A767E] leading-relaxed">
-            Get instant lock screen and banner notifications when someone matches with you, sends a voice message, or sends a wallet gift—even when your browser is minimized or in another tab.
+            {txText(
+              'Get instant lock screen and banner notifications when someone matches with you, sends a voice message, or sends a wallet gift—even when your browser is minimized or in another tab.',
+              'Recevez des alertes instantanées lors d’un match, message vocal ou don portefeuille—même lorsque le navigateur est réduit.'
+            )}
           </p>
 
           <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -200,7 +206,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                 className="py-1.5 px-3 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs shadow-xs transition flex items-center gap-1.5 cursor-pointer"
               >
                 <Bell size={13} />
-                <span>Enable Out-of-App Alerts</span>
+                <span>{txText('Enable Out-of-App Alerts', 'Activer les Alertes Système')}</span>
               </button>
             ) : (
               <button
@@ -212,8 +218,8 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                 <Clock size={13} className="text-[#FF4A70]" />
                 <span>
                   {testCountdown !== null 
-                    ? `Switch tabs! Alert in ${testCountdown}s...` 
-                    : 'Test Out-of-App Alert (5s)'}
+                    ? txText(`Switch tabs! Alert in ${testCountdown}s...`, `Changez d’onglet ! Alerte dans ${testCountdown}s...`)
+                    : txText('Test Out-of-App Alert (5s)', 'Tester Alerte Système (5s)')}
                 </span>
               </button>
             )}
@@ -224,9 +230,9 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 className="py-1.5 px-2.5 rounded-full bg-white hover:bg-[#F2E7DF] text-[#2D151E] font-medium text-xs border border-[#E5D7CE] transition flex items-center gap-1 cursor-pointer shadow-2xs"
-                title="Open in new browser tab for full native OS notification privileges"
+                title={txText('Open in new browser tab for full native OS notification privileges', 'Ouvrir dans un nouvel onglet pour les alertes natives')}
               >
-                <span>Open in Tab</span>
+                <span>{txText('Open in Tab', 'Ouvrir Onglet')}</span>
                 <ExternalLink size={12} />
               </a>
             )}
@@ -237,14 +243,14 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
         {showSettings ? (
           <div className="flex-1 overflow-y-auto space-y-3">
             <div className="text-[11px] font-bold text-[#8A767E] uppercase tracking-wider">
-              Notification Preferences
+              {txText('Notification Preferences', 'Préférences de Notification')}
             </div>
 
             <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-3 space-y-2.5">
               <label className="flex items-center justify-between cursor-pointer">
                 <div>
-                  <div className="text-xs font-semibold text-[#2D151E]">System Alerts Master Toggle</div>
-                  <div className="text-[10px] text-[#8A767E]">Receive alerts outside the app</div>
+                  <div className="text-xs font-semibold text-[#2D151E]">{txText('System Alerts Master Toggle', 'Interrupteur Général')}</div>
+                  <div className="text-[10px] text-[#8A767E]">{txText('Receive alerts outside the app', 'Recevoir des alertes hors application')}</div>
                 </div>
                 <input
                   type="checkbox"
@@ -256,7 +262,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
 
               <div className="border-t border-[#E5D7CE] pt-2 space-y-2">
                 <label className="flex items-center justify-between cursor-pointer">
-                  <span className="text-xs text-[#2D151E]">New Mutual Matches</span>
+                  <span className="text-xs text-[#2D151E]">{txText('New Mutual Matches', 'Nouveaux Matchs')}</span>
                   <input
                     type="checkbox"
                     checked={settings.notifyOnMatches}
@@ -266,7 +272,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                 </label>
 
                 <label className="flex items-center justify-between cursor-pointer">
-                  <span className="text-xs text-[#2D151E]">Voice Chat Messages</span>
+                  <span className="text-xs text-[#2D151E]">{txText('Voice Chat Messages', 'Messages Vocaux')}</span>
                   <input
                     type="checkbox"
                     checked={settings.notifyOnMessages}
@@ -276,7 +282,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                 </label>
 
                 <label className="flex items-center justify-between cursor-pointer">
-                  <span className="text-xs text-[#2D151E]">Gifts & Digital Wallet</span>
+                  <span className="text-xs text-[#2D151E]">{txText('Gifts & Digital Wallet', 'Cadeaux & Portefeuille')}</span>
                   <input
                     type="checkbox"
                     checked={settings.notifyOnGifts}
@@ -287,8 +293,8 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
 
                 <label className="flex items-center justify-between cursor-pointer">
                   <div>
-                    <div className="text-xs text-[#2D151E]">Background Activity Alerts</div>
-                    <div className="text-[10px] text-[#8A767E]">Alerts when you minimize the tab</div>
+                    <div className="text-xs text-[#2D151E]">{txText('Background Activity Alerts', 'Alertes en Arrière-plan')}</div>
+                    <div className="text-[10px] text-[#8A767E]">{txText('Alerts when you minimize the tab', 'Alertes quand l’onglet est réduit')}</div>
                   </div>
                   <input
                     type="checkbox"
@@ -301,11 +307,11 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
             </div>
 
             <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-3 text-[11px] text-[#8A767E] space-y-1">
-              <p className="font-semibold text-[#2D151E]">📱 Mobile & Desktop Compatibility:</p>
+              <p className="font-semibold text-[#2D151E]">📱 {txText('Mobile & Desktop Compatibility:', 'Compatibilité Mobile & Bureau :')}</p>
               <ul className="list-disc pl-4 space-y-0.5 text-[10px] text-[#8A767E]">
-                <li><strong>Desktop (Chrome, Safari, Edge, Firefox):</strong> Native OS push banners when tab is minimized or in background.</li>
-                <li><strong>Android (Chrome):</strong> Full lock screen, sound, and notification tray alerts.</li>
-                <li><strong>iPhone / iPad (iOS 16.4+):</strong> Tap Share &gt; "Add to Home Screen" to receive Web Push alerts like a native app.</li>
+                <li><strong>{txText('Desktop (Chrome, Safari, Edge, Firefox):', 'Ordinateur (Chrome, Safari, Edge, Firefox) :')}</strong> {txText('Native OS push banners when tab is minimized or in background.', 'Bannières push natives lorsque l’onglet est en arrière-plan.')}</li>
+                <li><strong>{txText('Android (Chrome):', 'Android (Chrome) :')}</strong> {txText('Full lock screen, sound, and notification tray alerts.', 'Alertes écran verrouillé, sonores et tiroir de notifications.')}</li>
+                <li><strong>{txText('iPhone / iPad (iOS 16.4+):', 'iPhone / iPad (iOS 16.4+) :')}</strong> {txText('Tap Share > "Add to Home Screen" to receive Web Push alerts like a native app.', 'Appuyez sur Partager > « Sur l’écran d’accueil » pour recevoir les alertes Push.')}</li>
               </ul>
             </div>
           </div>
@@ -314,7 +320,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           <div className="flex-1 overflow-y-auto space-y-2">
             <div className="flex items-center justify-between px-1">
               <span className="text-[11px] font-bold text-[#8A767E] uppercase tracking-wider">
-                Recent In-App Activity
+                {txText('Recent In-App Activity', 'Activité Récente')}
               </span>
               {notifications.length > 0 && (
                 <button
@@ -322,14 +328,14 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                   onClick={onClearAll}
                   className="text-[11px] text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
                 >
-                  Clear All
+                  {txText('Clear All', 'Tout effacer')}
                 </button>
               )}
             </div>
 
             {notifications.length === 0 ? (
               <div className="py-8 text-center text-xs text-[#8A767E]">
-                No new notifications.
+                {txText('No new notifications.', 'Aucune nouvelle notification.')}
               </div>
             ) : (
               notifications.map(notif => {
@@ -365,7 +371,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                           {new Date(notif.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </span>
                         <span className="text-[#FF4A70] font-semibold flex items-center gap-0.5">
-                          Tap to view <ChevronRight size={10} />
+                          {txText('Tap to view', 'Appuyer pour voir')} <ChevronRight size={10} />
                         </span>
                       </div>
                     </div>

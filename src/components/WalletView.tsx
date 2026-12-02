@@ -6,10 +6,13 @@ import {
   EscrowPlan,
   SavingsVault,
   JointSavingsVault,
+  JointSavingsContractMode,
   AllowanceScheduleType
 } from '../types';
 import { storage } from '../utils/storage';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
+import { useTranslation } from '../utils/i18n';
+import { EscrowConfirmModal } from './EscrowConfirmModal';
 import {
   cfaToLocalAmount,
   formatMoney,
@@ -23,7 +26,6 @@ import {
   ArrowLeft,
   Send,
   Download,
-  Clock,
   CheckCircle2,
   ShieldCheck,
   Copy,
@@ -47,7 +49,12 @@ import {
   RotateCcw,
   Bell,
   BellOff,
-  Wallet
+  Wallet,
+  Settings,
+  UserPlus,
+  Smartphone,
+  ExternalLink,
+  Loader2
 } from 'lucide-react';
 
 interface MemberLookupInputProps {
@@ -57,6 +64,7 @@ interface MemberLookupInputProps {
   placeholder: string;
   required?: boolean;
   label?: string;
+  lang?: 'en' | 'fr';
 }
 
 const resolveMemberFromQuery = (query: string, currentUserId: string): UserProfile | undefined => {
@@ -86,7 +94,8 @@ const MemberLookupInput: React.FC<MemberLookupInputProps> = ({
   currentUserId,
   placeholder,
   required,
-  label
+  label,
+  lang = 'en'
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -166,7 +175,7 @@ const MemberLookupInput: React.FC<MemberLookupInputProps> = ({
               onChange('');
               setIsOpen(true);
             }}
-            aria-label="Clear member"
+            aria-label={lang === 'fr' ? 'Effacer' : 'Clear member'}
             className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8A767E] hover:text-[#2D151E] cursor-pointer p-0.5"
           >
             <X size={13} />
@@ -177,19 +186,23 @@ const MemberLookupInput: React.FC<MemberLookupInputProps> = ({
       {isOpen && (
         <div className="absolute left-0 right-0 top-full mt-1 z-40 bg-white border border-[#E5D7CE] rounded-2xl shadow-xl overflow-hidden">
           <div className="px-3 py-1.5 bg-[#FAF4F0] border-b border-[#EFE3DB] flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#8A767E]">
-            <span>Select Member ({filteredMembers.length})</span>
+            <span>
+              {lang === 'fr' ? 'Choisir un membre' : 'Select Member'} ({filteredMembers.length})
+            </span>
             <button
               type="button"
               onClick={() => setIsOpen(false)}
               className="text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
             >
-              Close
+              {lang === 'fr' ? 'Fermer' : 'Close'}
             </button>
           </div>
 
           {filteredMembers.length === 0 ? (
             <div className="p-3.5 text-center text-xs text-[#8A767E]">
-              No active members match "{value.trim()}"
+              {lang === 'fr'
+                ? `Aucun membre actif trouvé pour "${value.trim()}"`
+                : `No active members match "${value.trim()}"`}
             </div>
           ) : (
             <div className="max-h-60 overflow-y-auto divide-y divide-[#F5EAE3]">
@@ -224,7 +237,7 @@ const MemberLookupInput: React.FC<MemberLookupInputProps> = ({
                         {member.kycStatus === 'approved' && (
                           <ShieldCheck size={12} className="text-sky-500 shrink-0" />
                         )}
-                        {member.isPremium && (
+                        {storage.hasVipAccess(member) && (
                           <Crown size={11} className="text-amber-500 shrink-0" />
                         )}
                       </div>
@@ -247,7 +260,13 @@ const MemberLookupInput: React.FC<MemberLookupInputProps> = ({
                     </div>
 
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] shrink-0">
-                      {isSelected ? 'Selected' : 'Pick'}
+                      {isSelected
+                        ? lang === 'fr'
+                          ? 'Sélectionné'
+                          : 'Selected'
+                        : lang === 'fr'
+                        ? 'Choisir'
+                        : 'Pick'}
                     </span>
                   </button>
                 );
@@ -302,6 +321,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   onOpenKYC,
   initialTab = 'overview'
 }) => {
+  const { lang } = useTranslation();
   const [activeTab, setActiveTab] = useState<WalletTabType>(initialTab);
   useEffect(() => {
     setActiveTab(initialTab);
@@ -319,46 +339,76 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const gatewayConfig = storage.getGatewayConfig();
   const intlConfig = storage.getIntlPaymentConfig();
 
-  // Instant Topup (Cameroon)
-  const [instantTopupCfa, setInstantTopupCfa] = useState<number>(2500);
+  // Instant Topup (Cameroon / Fapshi Live) — string-backed numeric state
+  const [instantTopupCfaStr, setInstantTopupCfaStr] = useState<string>('2500');
+  const instantTopupCfa = Math.max(0, parseInt(instantTopupCfaStr, 10) || 0);
   const [instantChannel, setInstantChannel] = useState<'MTN_MOMO' | 'ORANGE_MONEY'>('MTN_MOMO');
   const [instantCheckoutOpen, setInstantCheckoutOpen] = useState(false);
+  const [fapshiConfigured, setFapshiConfigured] = useState<boolean | null>(null);
+  const [fapshiPhone, setFapshiPhone] = useState<string>(currentUser.phoneNumber || '');
+  const [fapshiLoading, setFapshiLoading] = useState(false);
+  const [fapshiChecking, setFapshiChecking] = useState(false);
+  const [fapshiError, setFapshiError] = useState<string | null>(null);
+  const [fapshiCanFallbackCheckout, setFapshiCanFallbackCheckout] = useState(false);
+  const [fapshiPendingTx, setFapshiPendingTx] = useState<{
+    transId: string;
+    status: string;
+    mode: 'direct_pay' | 'hosted_checkout';
+    link?: string;
+    amountCfa: number;
+    message?: string;
+  } | null>(() => {
+    try {
+      const saved = sessionStorage.getItem(`judmi_fapshi_pending_${currentUser.id}`);
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
 
   // International Manual Deposit Form State
   const [intlDeposit, setIntlDeposit] = useState({
-    localAmount: cfaToLocalAmount(5000, currentUser),
+    localAmountStr: String(cfaToLocalAmount(5000, currentUser)),
     senderRef: '',
     screenshotUrl: '',
     note: ''
   });
+  const intlDepositLocalNum = parseFloat(intlDeposit.localAmountStr) || 0;
 
   // Send / Transfer Form State
   const [sendForm, setSendForm] = useState({
     recipientQuery: '',
-    localAmount: cfaToLocalAmount(1000, currentUser),
+    localAmountStr: String(cfaToLocalAmount(1000, currentUser)),
     note: ''
   });
+  const sendLocalNum = parseFloat(sendForm.localAmountStr) || 0;
 
-  // Withdraw Form State
+  // Withdraw Form State (Flutterwave + Intl)
   const [withdrawForm, setWithdrawForm] = useState({
-    localAmount: cfaToLocalAmount(2000, currentUser),
-    provider: 'MTN_MOMO' as 'MTN_MOMO' | 'ORANGE_MONEY',
-    momoNumber: currentUser.phoneNumber || '',
-    momoNumberConfirm: currentUser.phoneNumber || '',
-    momoAccountName: currentUser.fullName || currentUser.displayName || '',
-    intlMethod: 'BITCOIN' as 'BITCOIN' | 'INTL_MANUAL',
+    localAmountStr: String(cfaToLocalAmount(2000, currentUser)),
+    phone: currentUser.phoneNumber || '',
+    phoneConfirm: currentUser.phoneNumber || '',
+    intlMethod: 'FLUTTERWAVE' as 'FLUTTERWAVE' | 'BITCOIN' | 'INTL_MANUAL',
     intlAddress: '',
     intlAddressConfirm: ''
   });
+  const withdrawLocalNum = parseFloat(withdrawForm.localAmountStr) || 0;
 
   // Escrow State
   const [escrowForm, setEscrowForm] = useState({
     workerQuery: '',
     title: '',
-    localAmount: cfaToLocalAmount(5000, currentUser),
+    localAmountStr: String(cfaToLocalAmount(5000, currentUser)),
     plan: 'full_hold' as EscrowPlan
   });
-  const [partialReleaseById, setPartialReleaseById] = useState<Record<string, number>>({});
+  const escrowLocalNum = parseFloat(escrowForm.localAmountStr) || 0;
+  const [pendingEscrowConfirm, setPendingEscrowConfirm] = useState<{
+    worker: UserProfile;
+    title: string;
+    totalCfa: number;
+    plan: EscrowPlan;
+  } | null>(null);
+  const [partialReleaseStrById, setPartialReleaseStrById] = useState<Record<string, string>>({});
   const [disputingEscrow, setDisputingEscrow] = useState<EscrowContract | null>(null);
   const [escrowDisputeReason, setEscrowDisputeReason] = useState('');
 
@@ -366,33 +416,48 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [savingsType, setSavingsType] = useState<'personal' | 'joint'>('personal');
   const [personalForm, setPersonalForm] = useState({
     title: '',
-    targetLocal: cfaToLocalAmount(10000, currentUser),
+    targetLocalStr: String(cfaToLocalAmount(10000, currentUser)),
     targetDate: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0]
   });
   const [jointForm, setJointForm] = useState({
     partnerQuery: '',
     extraPartnerQuery: '',
     title: '',
-    targetLocal: cfaToLocalAmount(20000, currentUser),
-    targetDate: new Date(Date.now() + 60 * 86400000).toISOString().split('T')[0]
+    targetLocalStr: String(cfaToLocalAmount(20000, currentUser)),
+    targetDate: new Date(Date.now() + 60 * 86400000).toISOString().split('T')[0],
+    contractMode: 'all_agree' as JointSavingsContractMode,
+    partnerPctStr: '10',
+    extraPartnerPctStr: '10'
   });
-  const [depositAmtLocalByVault, setDepositAmtLocalByVault] = useState<Record<string, number>>({});
+  const [depositAmtLocalStrByVault, setDepositAmtLocalStrByVault] = useState<Record<string, string>>({});
+
+  // Controlled Joint Savings States
+  const [ctrlWithdrawAmtStrByVault, setCtrlWithdrawAmtStrByVault] = useState<Record<string, string>>({});
+  const [ctrlWithdrawReasonByVault, setCtrlWithdrawReasonByVault] = useState<Record<string, string>>({});
+  const [ctrlAdminOpenByVault, setCtrlAdminOpenByVault] = useState<Record<string, boolean>>({});
+  const [addMemberQueryByVault, setAddMemberQueryByVault] = useState<Record<string, string>>({});
+  const [addMemberPctStrByVault, setAddMemberPctStrByVault] = useState<Record<string, string>>({});
+  const [editLimitsByVault, setEditLimitsByVault] = useState<Record<string, Record<string, string>>>({});
+  const [editModeByVault, setEditModeByVault] = useState<Record<string, JointSavingsContractMode>>({});
 
   // Scheduled Allowances State
   const [allowanceTab, setAllowanceTab] = useState<'send' | 'received' | 'sent'>('received');
   const [allowanceForm, setAllowanceForm] = useState({
     recipientQuery: '',
-    totalLocal: cfaToLocalAmount(10000, currentUser),
+    totalLocalStr: String(cfaToLocalAmount(10000, currentUser)),
     scheduleType: 'daily' as AllowanceScheduleType,
-    perPeriodLocal: cfaToLocalAmount(1000, currentUser),
+    perPeriodLocalStr: String(cfaToLocalAmount(1000, currentUser)),
     releaseDate: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
     note: ''
   });
-  const [withdrawAllowanceAmtById, setWithdrawAllowanceAmtById] = useState<Record<string, number>>({});
+  const allowanceTotalLocalNum = parseFloat(allowanceForm.totalLocalStr) || 0;
+  const allowancePerPeriodLocalNum = parseFloat(allowanceForm.perPeriodLocalStr) || 0;
+
+  const [withdrawAllowanceAmtStrById, setWithdrawAllowanceAmtStrById] = useState<Record<string, string>>({});
   const [extraReqOpenById, setExtraReqOpenById] = useState<Record<string, boolean>>({});
-  const [extraReqAmtById, setExtraReqAmtById] = useState<Record<string, number>>({});
+  const [extraReqAmtStrById, setExtraReqAmtStrById] = useState<Record<string, string>>({});
   const [extraReqReasonById, setExtraReqReasonById] = useState<Record<string, string>>({});
-  const [partialApproveByReqId, setPartialApproveByReqId] = useState<Record<string, number>>({});
+  const [partialApproveStrByReqId, setPartialApproveStrByReqId] = useState<Record<string, string>>({});
 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -438,7 +503,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setFeedback({ type: 'error', message: 'Please upload a valid image file (PNG, JPG, JPEG).' });
+      setFeedback({
+        type: 'error',
+        message:
+          lang === 'fr'
+            ? 'Veuillez importer une image valide (PNG, JPG, JPEG).'
+            : 'Please upload a valid image file (PNG, JPG, JPEG).'
+      });
       return;
     }
     void processAndUploadMediaFile(file).then((result) => {
@@ -449,49 +520,264 @@ export const WalletView: React.FC<WalletViewProps> = ({
     });
   };
 
-  // Instant Topup Submit (Cameroon ONLY)
+  // Sync Fapshi backend availability + resume pending verification
+  useEffect(() => {
+    let active = true;
+    fetch('/api/fapshi/config')
+      .then((r) => r.json())
+      .then((d) => {
+        if (active && typeof d?.configured === 'boolean') {
+          setFapshiConfigured(d.configured);
+        }
+      })
+      .catch(() => {
+        if (active) setFapshiConfigured(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      const key = `judmi_fapshi_pending_${currentUser.id}`;
+      if (fapshiPendingTx) {
+        sessionStorage.setItem(key, JSON.stringify(fapshiPendingTx));
+      } else {
+        sessionStorage.removeItem(key);
+      }
+    } catch {
+      // ignore sessionStorage failures
+    }
+  }, [fapshiPendingTx, currentUser.id]);
+
+  const verifyFapshiStatus = async (transId: string, silent = false) => {
+    if (!transId || fapshiChecking) return;
+    if (!silent) setFapshiChecking(true);
+    try {
+      const res = await fetch(
+        `/api/fapshi/status/${encodeURIComponent(transId)}?userId=${encodeURIComponent(currentUser.id)}`
+      );
+      const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+      if (!res.ok) {
+        if (!silent) {
+          setFapshiError(
+            data?.error ||
+              (lang === 'fr'
+                ? 'Impossible de vérifier le statut Fapshi.'
+                : 'Unable to check Fapshi payment status.')
+          );
+        }
+        return;
+      }
+
+      const nextStatus = String(data.status || 'PENDING').toUpperCase();
+      if (nextStatus === 'SUCCESSFUL') {
+        const confirmedAmount = Number(data.amountCfa) || fapshiPendingTx?.amountCfa || instantTopupCfa;
+        const creditRes = storage.completeFapshiTopUp({
+          userId: currentUser.id,
+          walletId: currentUser.walletId,
+          cfaAmount: confirmedAmount,
+          transId,
+          medium: typeof data.medium === 'string' ? data.medium : undefined,
+          financialTransId:
+            typeof data.financialTransId === 'string' ? data.financialTransId : undefined
+        });
+        setFapshiPendingTx(null);
+        setInstantCheckoutOpen(false);
+        setFapshiError(null);
+        setFeedback({
+          type: 'success',
+          message: creditRes.alreadyCredited
+            ? lang === 'fr'
+              ? `Paiement ${transId} déjà crédité sur votre portefeuille.`
+              : `Payment ${transId} was already credited to your wallet.`
+            : lang === 'fr'
+              ? `${formatMoney(confirmedAmount, currentUser)} crédité via Fapshi !`
+              : `${formatMoney(confirmedAmount, currentUser)} credited via Fapshi!`
+        });
+        onRefreshUser();
+        setActiveTab('overview');
+        return;
+      }
+
+      if (nextStatus === 'FAILED' || nextStatus === 'EXPIRED') {
+        setFapshiPendingTx((prev) => (prev ? { ...prev, status: nextStatus } : null));
+        setFapshiError(
+          nextStatus === 'EXPIRED'
+            ? lang === 'fr'
+              ? 'La demande de paiement a expiré. Veuillez réessayer.'
+              : 'Payment request expired. Please try again.'
+            : lang === 'fr'
+              ? 'Paiement refusé ou annulé sur le téléphone.'
+              : 'Payment failed or was canceled on mobile money.'
+        );
+        return;
+      }
+
+      setFapshiPendingTx((prev) => (prev ? { ...prev, status: nextStatus } : null));
+    } catch {
+      if (!silent) {
+        setFapshiError(
+          lang === 'fr'
+            ? 'Erreur réseau lors de la vérification du paiement.'
+            : 'Network error while verifying payment.'
+        );
+      }
+    } finally {
+      if (!silent) setFapshiChecking(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!fapshiPendingTx) return;
+    if (fapshiPendingTx.status === 'FAILED' || fapshiPendingTx.status === 'EXPIRED') return;
+    const timer = setInterval(() => {
+      void verifyFapshiStatus(fapshiPendingTx.transId, true);
+    }, 3500);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fapshiPendingTx?.transId, fapshiPendingTx?.status]);
+
+  // Instant Topup Submit (Cameroon ONLY via Fapshi)
   const handleStartInstantTopup = (e: React.FormEvent) => {
     e.preventDefault();
     if (!isCameroon) {
       setFeedback({
         type: 'error',
-        message: 'Instant mobile money topup is coming soon to your country.'
+        message:
+          lang === 'fr'
+            ? 'La recharge mobile instantanée arrive bientôt dans votre pays.'
+            : 'Instant mobile money topup is coming soon to your country.'
       });
       return;
     }
     if (instantTopupCfa < 500) {
-      setFeedback({ type: 'error', message: 'Minimum instant topup is 500 CFA.' });
+      setFeedback({
+        type: 'error',
+        message: lang === 'fr' ? 'Le montant minimum de recharge est de 500 CFA.' : 'Minimum top-up amount is 500 CFA.'
+      });
       return;
     }
+    setFapshiError(null);
+    setFapshiCanFallbackCheckout(false);
     setInstantCheckoutOpen(true);
   };
 
-  const handleCompleteInstantTopup = () => {
-    storage.processInstantTopUp(currentUser.id, currentUser.walletId, instantTopupCfa, instantChannel);
-    setInstantCheckoutOpen(false);
-    setFeedback({
-      type: 'success',
-      message: `${formatMoney(instantTopupCfa, currentUser)} credited via Instant Topup!`
-    });
-    onRefreshUser();
-    setActiveTab('overview');
+  const handleFapshiDirectPay = async () => {
+    setFapshiError(null);
+    setFapshiCanFallbackCheckout(false);
+    setFapshiLoading(true);
+    try {
+      const res = await fetch('/api/fapshi/direct-pay', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: instantTopupCfa,
+          phone: fapshiPhone,
+          medium: instantChannel === 'ORANGE_MONEY' ? 'orange money' : 'mobile money',
+          name: currentUser.fullName || currentUser.displayName,
+          email: currentUser.email,
+          userId: currentUser.id,
+          walletId: currentUser.walletId
+        })
+      });
+      const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+      if (!res.ok || !data?.transId) {
+        setFapshiError(
+          data?.error ||
+            (lang === 'fr'
+              ? 'Échec du déclenchement du paiement Mobile Money.'
+              : 'Failed to initiate Mobile Money prompt.')
+        );
+        if (data?.canFallbackToCheckout) {
+          setFapshiCanFallbackCheckout(true);
+        }
+        return;
+      }
+      setFapshiPendingTx({
+        transId: String(data.transId),
+        status: String(data.status || 'CREATED'),
+        mode: 'direct_pay',
+        amountCfa: instantTopupCfa,
+        message: typeof data.message === 'string' ? data.message : undefined
+      });
+    } catch {
+      setFapshiError(
+        lang === 'fr'
+          ? 'Impossible de contacter le serveur Fapshi.'
+          : 'Could not connect to payment server.'
+      );
+      setFapshiCanFallbackCheckout(true);
+    } finally {
+      setFapshiLoading(false);
+    }
+  };
+
+  const handleFapshiHostedCheckout = async () => {
+    setFapshiError(null);
+    setFapshiLoading(true);
+    try {
+      const res = await fetch('/api/fapshi/initiate-pay', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: instantTopupCfa,
+          email: currentUser.email,
+          userId: currentUser.id,
+          walletId: currentUser.walletId
+        })
+      });
+      const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+      if (!res.ok || !data?.transId || !data?.link) {
+        setFapshiError(
+          data?.error ||
+            (lang === 'fr'
+              ? 'Impossible de générer le lien de paiement Fapshi.'
+              : 'Unable to create Fapshi checkout link.')
+        );
+        return;
+      }
+      setFapshiPendingTx({
+        transId: String(data.transId),
+        status: String(data.status || 'CREATED'),
+        mode: 'hosted_checkout',
+        link: String(data.link),
+        amountCfa: instantTopupCfa,
+        message: typeof data.message === 'string' ? data.message : undefined
+      });
+    } catch {
+      setFapshiError(
+        lang === 'fr'
+          ? 'Impossible de contacter le serveur Fapshi.'
+          : 'Could not connect to payment server.'
+      );
+    } finally {
+      setFapshiLoading(false);
+    }
   };
 
   // International Manual Deposit Submit
   const handleIntlDepositSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const cfaAmt = localToCfaAmount(intlDeposit.localAmount, currentUser);
+    const cfaAmt = localToCfaAmount(intlDepositLocalNum, currentUser);
     if (cfaAmt < 500) {
       setFeedback({
         type: 'error',
-        message: `Minimum deposit is ${formatMoney(500, currentUser)}.`
+        message:
+          lang === 'fr'
+            ? `Le dépôt minimum est de ${formatMoney(500, currentUser)}.`
+            : `Minimum deposit is ${formatMoney(500, currentUser)}.`
       });
       return;
     }
     if (!intlDeposit.senderRef.trim() || !intlDeposit.screenshotUrl) {
       setFeedback({
         type: 'error',
-        message: 'Transaction hash/reference and payment screenshot are required.'
+        message:
+          lang === 'fr'
+            ? 'La référence de transaction et la capture de paiement sont requises.'
+            : 'Transaction hash/reference and payment screenshot are required.'
       });
       return;
     }
@@ -509,10 +795,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
       });
       setFeedback({
         type: 'success',
-        message: `Deposit proof for ${formatMoney(cfaAmt, currentUser)} sent to Admin! Processed within 2 hours.`
+        message:
+          lang === 'fr'
+            ? `Preuve de dépôt (${formatMoney(cfaAmt, currentUser)}) envoyée à l'Admin ! Traitement sous 2 heures.`
+            : `Deposit proof for ${formatMoney(cfaAmt, currentUser)} sent to Admin! Processed within 2 hours.`
       });
       setIntlDeposit({
-        localAmount: cfaToLocalAmount(5000, currentUser),
+        localAmountStr: String(cfaToLocalAmount(5000, currentUser)),
         senderRef: '',
         screenshotUrl: '',
         note: ''
@@ -526,7 +815,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
       setIsSubmitting(false);
       setFeedback({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to submit deposit request.'
+        message:
+          err instanceof Error
+            ? err.message
+            : lang === 'fr'
+            ? "Échec de l'envoi de la demande de dépôt."
+            : 'Failed to submit deposit request.'
       });
     }
   };
@@ -534,15 +828,24 @@ export const WalletView: React.FC<WalletViewProps> = ({
   // Transfer Money
   const handleSendSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const amountCfa = localToCfaAmount(sendForm.localAmount, currentUser);
+    const amountCfa = localToCfaAmount(sendLocalNum, currentUser);
     if (amountCfa < 100) {
-      setFeedback({ type: 'error', message: `Minimum transfer is ${formatMoney(100, currentUser)}.` });
+      setFeedback({
+        type: 'error',
+        message:
+          lang === 'fr'
+            ? `Le transfert minimum est de ${formatMoney(100, currentUser)}.`
+            : `Minimum transfer is ${formatMoney(100, currentUser)}.`
+      });
       return;
     }
     if (availableBalanceCfa < amountCfa) {
       setFeedback({
         type: 'error',
-        message: `Insufficient available balance (${formatMoney(availableBalanceCfa, currentUser)} available).`
+        message:
+          lang === 'fr'
+            ? `Solde disponible insuffisant (${formatMoney(availableBalanceCfa, currentUser)} disponible).`
+            : `Insufficient available balance (${formatMoney(availableBalanceCfa, currentUser)} available).`
       });
       return;
     }
@@ -552,11 +855,23 @@ export const WalletView: React.FC<WalletViewProps> = ({
       storage.findUserByUsernameOrWallet(sendForm.recipientQuery);
 
     if (!recipient) {
-      setFeedback({ type: 'error', message: 'Recipient @username, Wallet ID, email, or phone not found.' });
+      setFeedback({
+        type: 'error',
+        message:
+          lang === 'fr'
+            ? 'Destinataire introuvable (@pseudo, ID portefeuille, e-mail ou téléphone).'
+            : 'Recipient @username, Wallet ID, email, or phone not found.'
+      });
       return;
     }
     if (recipient.id === currentUser.id) {
-      setFeedback({ type: 'error', message: 'You cannot transfer money to yourself.' });
+      setFeedback({
+        type: 'error',
+        message:
+          lang === 'fr'
+            ? 'Vous ne pouvez pas vous transférer de l’argent à vous-même.'
+            : 'You cannot transfer money to yourself.'
+      });
       return;
     }
 
@@ -612,15 +927,22 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
     setFeedback({
       type: 'success',
-      message: `Sent ${formatMoney(amountCfa, currentUser)} to ${recipient.displayName}!`
+      message:
+        lang === 'fr'
+          ? `${formatMoney(amountCfa, currentUser)} envoyé à ${recipient.displayName} !`
+          : `Sent ${formatMoney(amountCfa, currentUser)} to ${recipient.displayName}!`
     });
-    setSendForm({ recipientQuery: '', localAmount: cfaToLocalAmount(1000, currentUser), note: '' });
+    setSendForm({
+      recipientQuery: '',
+      localAmountStr: String(cfaToLocalAmount(1000, currentUser)),
+      note: ''
+    });
     onRefreshUser();
     setActiveTab('overview');
   };
 
-  // Withdraw Submit (KYC only required if daily total > 15,000 CFA)
-  const requestedWithdrawCfa = localToCfaAmount(withdrawForm.localAmount, currentUser);
+  // Withdraw Submit (Flutterwave + Intl)
+  const requestedWithdrawCfa = localToCfaAmount(withdrawLocalNum, currentUser);
   const wouldExceedDailyNoKyc = dailyWithdrawnCfa + requestedWithdrawCfa > 15000;
   const kycBlockedForThisAmount = wouldExceedDailyNoKyc && !isKYCApproved;
 
@@ -629,36 +951,62 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const totalFeeCfa = gatewayFeeCfa + platformFeeCfa;
   const netWithdrawCfa = Math.max(0, requestedWithdrawCfa - totalFeeCfa);
 
+  const useFlutterwavePhone = isCameroon || withdrawForm.intlMethod === 'FLUTTERWAVE';
+
   const handleWithdrawSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (requestedWithdrawCfa < 500) {
-      setFeedback({ type: 'error', message: `Minimum withdrawal is ${formatMoney(500, currentUser)}.` });
+    if (requestedWithdrawCfa < 550) {
+      setFeedback({
+        type: 'error',
+        message:
+          lang === 'fr'
+            ? `Le retrait minimum est de ${formatMoney(550, currentUser)}.`
+            : `Minimum withdrawal is ${formatMoney(550, currentUser)}.`
+      });
       return;
     }
     if (kycBlockedForThisAmount) {
       setFeedback({
         type: 'error',
-        message: `ID Verification (KYC) is required before withdrawing more than ${formatMoney(15000, currentUser)} in a single day.`
+        message:
+          lang === 'fr'
+            ? `La vérification d'identité (KYC) est requise avant de retirer plus de ${formatMoney(15000, currentUser)} par jour.`
+            : `ID Verification (KYC) is required before withdrawing more than ${formatMoney(15000, currentUser)} in a single day.`
       });
       return;
     }
     if (availableBalanceCfa < requestedWithdrawCfa) {
       setFeedback({
         type: 'error',
-        message: `Insufficient available balance (${formatMoney(availableBalanceCfa, currentUser)} available).`
+        message:
+          lang === 'fr'
+            ? `Solde disponible insuffisant (${formatMoney(availableBalanceCfa, currentUser)} disponible).`
+            : `Insufficient available balance (${formatMoney(availableBalanceCfa, currentUser)} available).`
       });
       return;
     }
 
-    if (isCameroon) {
-      const cleanPhone = withdrawForm.momoNumber.replace(/\s+/g, '');
-      const cleanConfirm = withdrawForm.momoNumberConfirm.replace(/\s+/g, '');
-      if (!cleanPhone || cleanPhone !== cleanConfirm) {
-        setFeedback({ type: 'error', message: 'Phone numbers do not match! Please confirm your MoMo number.' });
+    if (useFlutterwavePhone) {
+      const cleanPhone = withdrawForm.phone.replace(/\s+/g, '');
+      const cleanConfirm = withdrawForm.phoneConfirm.replace(/\s+/g, '');
+      if (!cleanPhone || cleanPhone.length < 6) {
+        setFeedback({
+          type: 'error',
+          message:
+            lang === 'fr'
+              ? 'Veuillez saisir un numéro de téléphone valide.'
+              : 'Please enter a valid phone number.'
+        });
         return;
       }
-      if (!withdrawForm.momoAccountName.trim()) {
-        setFeedback({ type: 'error', message: 'Please enter the registered MoMo account name.' });
+      if (cleanPhone !== cleanConfirm) {
+        setFeedback({
+          type: 'error',
+          message:
+            lang === 'fr'
+              ? 'Les numéros de téléphone ne correspondent pas. Veuillez confirmer.'
+              : 'Phone numbers do not match! Please re-type your phone number to confirm.'
+        });
         return;
       }
 
@@ -668,28 +1016,41 @@ export const WalletView: React.FC<WalletViewProps> = ({
         cfaAmount: requestedWithdrawCfa,
         feeCfa: totalFeeCfa,
         netCfaAmount: netWithdrawCfa,
-        provider: withdrawForm.provider,
+        provider: 'FLUTTERWAVE',
         momoNumber: cleanPhone,
-        momoAccountName: withdrawForm.momoAccountName.trim()
+        momoAccountName: currentUser.fullName || currentUser.displayName || 'Account Holder'
       });
 
       if (res.success) {
         setFeedback({
           type: 'success',
           message: res.queuedLowFloat
-            ? `Gateway float is low — your ${formatMoney(netWithdrawCfa, currentUser)} cashout entered the priority queue.`
-            : `Withdrawal request for ${formatMoney(netWithdrawCfa, currentUser)} net sent to ${cleanPhone}!`
+            ? lang === 'fr'
+              ? `Liquidité temporairement basse — votre retrait Flutterwave de ${formatMoney(netWithdrawCfa, currentUser)} est en file prioritaire.`
+              : `Gateway float is low — your ${formatMoney(netWithdrawCfa, currentUser)} Flutterwave cashout entered the priority queue.`
+            : lang === 'fr'
+            ? `Retrait Flutterwave de ${formatMoney(netWithdrawCfa, currentUser)} net envoyé au ${cleanPhone} !`
+            : `Flutterwave withdrawal of ${formatMoney(netWithdrawCfa, currentUser)} net sent to ${cleanPhone}!`
         });
         onRefreshUser();
         setActiveTab('overview');
       } else {
-        setFeedback({ type: 'error', message: res.message || 'Failed to submit withdrawal request.' });
+        setFeedback({
+          type: 'error',
+          message: res.message || (lang === 'fr' ? 'Échec de la demande de retrait.' : 'Failed to submit withdrawal request.')
+        });
       }
     } else {
       const addr = withdrawForm.intlAddress.trim();
       const addrConfirm = withdrawForm.intlAddressConfirm.trim();
       if (!addr || addr !== addrConfirm) {
-        setFeedback({ type: 'error', message: 'Payout destination addresses do not match.' });
+        setFeedback({
+          type: 'error',
+          message:
+            lang === 'fr'
+              ? 'Les adresses de destination ne correspondent pas.'
+              : 'Payout destination addresses do not match.'
+        });
         return;
       }
       const res = storage.createWithdrawalRequest({
@@ -700,48 +1061,100 @@ export const WalletView: React.FC<WalletViewProps> = ({
         netCfaAmount: netWithdrawCfa,
         provider: withdrawForm.intlMethod,
         momoNumber: addr,
-        momoAccountName: withdrawForm.momoAccountName.trim() || currentUser.displayName
+        momoAccountName: currentUser.fullName || currentUser.displayName
       });
 
       if (res.success) {
         setFeedback({
           type: 'success',
-          message: `International withdrawal of ${formatMoney(netWithdrawCfa, currentUser)} sent to Platform Admin (processed within 2 hours).`
+          message:
+            lang === 'fr'
+              ? `Retrait international de ${formatMoney(netWithdrawCfa, currentUser)} envoyé à l'Admin (traitement sous 2 heures).`
+              : `International withdrawal of ${formatMoney(netWithdrawCfa, currentUser)} sent to Platform Admin (processed within 2 hours).`
         });
         onRefreshUser();
         setActiveTab('overview');
       } else {
-        setFeedback({ type: 'error', message: res.message || 'Failed to submit withdrawal request.' });
+        setFeedback({
+          type: 'error',
+          message: res.message || (lang === 'fr' ? 'Échec de la demande de retrait.' : 'Failed to submit withdrawal request.')
+        });
       }
     }
   };
 
-  // Escrow Handlers
+  // Escrow Handlers (with Item 7 Confirmation Prompt)
   const handleCreateEscrow = (e: React.FormEvent) => {
     e.preventDefault();
     const worker = resolveMemberFromQuery(escrowForm.workerQuery, currentUser.id);
     if (!worker) {
-      setFeedback({ type: 'error', message: 'Member not found by that @username or Wallet ID.' });
+      setFeedback({
+        type: 'error',
+        message:
+          lang === 'fr'
+            ? 'Membre introuvable avec ce @pseudo ou ID portefeuille.'
+            : 'Member not found by that @username or Wallet ID.'
+      });
       return;
     }
     if (!escrowForm.title.trim()) {
-      setFeedback({ type: 'error', message: 'Please enter a contract / milestone title.' });
+      setFeedback({
+        type: 'error',
+        message:
+          lang === 'fr'
+            ? 'Veuillez saisir un titre de contrat ou de tâche.'
+            : 'Please enter a contract / milestone title.'
+      });
       return;
     }
-    const totalCfa = localToCfaAmount(escrowForm.localAmount, currentUser);
-    const res = storage.createEscrowContract({
-      client: currentUser,
+    const totalCfa = localToCfaAmount(escrowLocalNum, currentUser);
+    if (totalCfa < 500) {
+      setFeedback({
+        type: 'error',
+        message:
+          lang === 'fr'
+            ? `Le montant minimum du séquestre est de ${formatMoney(500, currentUser)}.`
+            : `Minimum escrow amount is ${formatMoney(500, currentUser)}.`
+      });
+      return;
+    }
+    if (availableBalanceCfa < totalCfa) {
+      setFeedback({
+        type: 'error',
+        message:
+          lang === 'fr'
+            ? `Solde insuffisant (${formatMoney(availableBalanceCfa, currentUser)} disponible).`
+            : `Insufficient balance (${formatMoney(availableBalanceCfa, currentUser)} available).`
+      });
+      return;
+    }
+
+    setPendingEscrowConfirm({
       worker,
       title: escrowForm.title.trim(),
       totalCfa,
       plan: escrowForm.plan
+    });
+  };
+
+  const handleConfirmCreateEscrow = () => {
+    if (!pendingEscrowConfirm) return;
+    const { worker, title, totalCfa, plan } = pendingEscrowConfirm;
+    setPendingEscrowConfirm(null);
+
+    const res = storage.createEscrowContract({
+      client: currentUser,
+      worker,
+      title,
+      totalCfa,
+      plan
     });
     setFeedback({ type: res.success ? 'success' : 'error', message: res.message });
     if (res.success) {
       setEscrowForm({
         workerQuery: '',
         title: '',
-        localAmount: cfaToLocalAmount(5000, currentUser),
+        localAmountStr: String(cfaToLocalAmount(5000, currentUser)),
         plan: 'full_hold'
       });
       onRefreshUser();
@@ -761,7 +1174,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
     storage.disputeEscrow(disputingEscrow.id, escrowDisputeReason.trim());
     setDisputingEscrow(null);
     setEscrowDisputeReason('');
-    setFeedback({ type: 'success', message: 'Escrow marked disputed and sent to Admin Arbitration.' });
+    setFeedback({
+      type: 'success',
+      message:
+        lang === 'fr'
+          ? "Séquestre marqué comme litigieux et envoyé à l'arbitrage Admin."
+          : 'Escrow marked disputed and sent to Admin Arbitration.'
+    });
     onRefreshUser();
   };
 
@@ -769,7 +1188,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const handleCreatePersonalVault = (e: React.FormEvent) => {
     e.preventDefault();
     if (!personalForm.title.trim()) return;
-    const targetCfa = Math.max(500, localToCfaAmount(personalForm.targetLocal, currentUser));
+    const targetCfa = Math.max(500, localToCfaAmount(parseFloat(personalForm.targetLocalStr) || 0, currentUser));
     const vault: SavingsVault = {
       id: `sav_${Date.now()}`,
       userId: currentUser.id,
@@ -784,7 +1203,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
     };
     storage.setSavingsVaults([vault, ...storage.getSavingsVaults()]);
     setPersonalForm({ ...personalForm, title: '' });
-    setFeedback({ type: 'success', message: `Created personal vault "${vault.title}"!` });
+    setFeedback({
+      type: 'success',
+      message:
+        lang === 'fr'
+          ? `Coffre personnel "${vault.title}" créé !`
+          : `Created personal vault "${vault.title}"!`
+    });
     onRefreshUser();
   };
 
@@ -792,7 +1217,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
     e.preventDefault();
     const partner = resolveMemberFromQuery(jointForm.partnerQuery, currentUser.id);
     if (!partner || partner.id === currentUser.id) {
-      setFeedback({ type: 'error', message: 'Please select a valid partner @username or Wallet ID.' });
+      setFeedback({
+        type: 'error',
+        message:
+          lang === 'fr'
+            ? 'Veuillez sélectionner un partenaire valide (@pseudo ou ID portefeuille).'
+            : 'Please select a valid partner @username or Wallet ID.'
+      });
       return;
     }
     const extraPartner = jointForm.extraPartnerQuery.trim()
@@ -804,7 +1235,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
     const memberIds = Array.from(
       new Set([currentUser.id, partner.id, ...(extraPartner && extraPartner.id !== partner.id ? [extraPartner.id] : [])])
     );
-    const targetCfa = Math.max(1000, localToCfaAmount(jointForm.targetLocal, currentUser));
+    const targetCfa = Math.max(1000, localToCfaAmount(parseFloat(jointForm.targetLocalStr) || 0, currentUser));
+
+    const pctMap: Record<string, number> = {};
+    if (jointForm.contractMode === 'controlled_percentage') {
+      pctMap[partner.id] = Math.max(0, Math.min(100, parseFloat(jointForm.partnerPctStr) || 0));
+      if (extraPartner && extraPartner.id !== partner.id) {
+        pctMap[extraPartner.id] = Math.max(0, Math.min(100, parseFloat(jointForm.extraPartnerPctStr) || 0));
+      }
+    }
 
     const vault: JointSavingsVault = {
       id: `jsav_${Date.now()}`,
@@ -813,6 +1252,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
       partnerId: partner.id,
       partnerName: partner.displayName,
       memberIds,
+      contractMode: jointForm.contractMode,
+      memberDailyPercentLimits: jointForm.contractMode === 'controlled_percentage' ? pctMap : undefined,
       title: jointForm.title.trim(),
       targetSparks: Math.round(targetCfa / 500),
       targetCfa,
@@ -834,24 +1275,100 @@ export const WalletView: React.FC<WalletViewProps> = ({
           id: `notif_jsav_${Date.now()}_${uid}`,
           userId: uid,
           title: '🤝 Joint Savings Created',
-          message: `${currentUser.displayName} started a shared joint savings vault with you: "${vault.title}". All parties must agree before withdrawal.`,
+          message:
+            jointForm.contractMode === 'controlled_percentage'
+              ? `${currentUser.displayName} added you to Controlled Joint Savings "${vault.title}" (${pctMap[uid] ?? 0}% daily withdrawal limit).`
+              : `${currentUser.displayName} started a shared joint savings vault with you: "${vault.title}". All parties must agree before withdrawal.`,
           type: 'savings_invite',
           relatedId: vault.id,
           read: false,
           createdAt: new Date().toISOString()
         });
       });
-    setJointForm({ ...jointForm, partnerQuery: '', extraPartnerQuery: '', title: '' });
-    setFeedback({ type: 'success', message: `Joint vault "${vault.title}" is now active!` });
+    setJointForm({
+      ...jointForm,
+      partnerQuery: '',
+      extraPartnerQuery: '',
+      title: ''
+    });
+    setFeedback({
+      type: 'success',
+      message:
+        lang === 'fr'
+          ? `Le coffre conjoint "${vault.title}" est maintenant actif !`
+          : `Joint vault "${vault.title}" is now active!`
+    });
     onRefreshUser();
   };
 
   const handleDepositVault = (vaultId: string, isJoint: boolean) => {
-    const localAmt = depositAmtLocalByVault[vaultId] || cfaToLocalAmount(1000, currentUser);
+    const rawStr = depositAmtLocalStrByVault[vaultId];
+    const localAmt =
+      rawStr !== undefined ? parseFloat(rawStr) || 0 : cfaToLocalAmount(1000, currentUser);
     const cfaAmt = localToCfaAmount(localAmt, currentUser);
     const res = storage.depositToSavingsCfa(currentUser, vaultId, cfaAmt, isJoint);
     setFeedback({ type: res.success ? 'success' : 'error', message: res.message });
     onRefreshUser();
+  };
+
+  const handleControlledJointWithdraw = (jv: JointSavingsVault) => {
+    const rawStr = ctrlWithdrawAmtStrByVault[jv.id];
+    const localAmt =
+      rawStr !== undefined ? parseFloat(rawStr) || 0 : cfaToLocalAmount(1000, currentUser);
+    const cfaAmt = localToCfaAmount(localAmt, currentUser);
+    const reason = ctrlWithdrawReasonByVault[jv.id] || '';
+    const res = storage.withdrawControlledJointSavings(currentUser, jv.id, cfaAmt, reason);
+    setFeedback({ type: res.success ? 'success' : 'error', message: res.message });
+    if (res.success) {
+      setCtrlWithdrawAmtStrByVault((prev) => ({ ...prev, [jv.id]: '' }));
+      setCtrlWithdrawReasonByVault((prev) => ({ ...prev, [jv.id]: '' }));
+      onRefreshUser();
+    }
+  };
+
+  const handleAddJointMember = (jv: JointSavingsVault) => {
+    const query = addMemberQueryByVault[jv.id] || '';
+    const member = resolveMemberFromQuery(query, currentUser.id);
+    if (!member) {
+      setFeedback({
+        type: 'error',
+        message:
+          lang === 'fr'
+            ? 'Membre introuvable. Sélectionnez un membre valide.'
+            : 'Member not found. Please select a valid active member.'
+      });
+      return;
+    }
+    const pct = parseFloat(addMemberPctStrByVault[jv.id] ?? '10') || 0;
+    const res = storage.addMemberToJointVault(currentUser.id, jv.id, member.id, pct);
+    setFeedback({ type: res.success ? 'success' : 'error', message: res.message });
+    if (res.success) {
+      setAddMemberQueryByVault((prev) => ({ ...prev, [jv.id]: '' }));
+      onRefreshUser();
+    }
+  };
+
+  const handleSaveControlledLimits = (jv: JointSavingsVault) => {
+    const members = jv.memberIds && jv.memberIds.length >= 2 ? jv.memberIds : [jv.creatorId, jv.partnerId];
+    const drafts = editLimitsByVault[jv.id] || {};
+    const parsedLimits: Record<string, number> = {};
+    members.forEach((mid) => {
+      if (mid === jv.creatorId) return;
+      const str = drafts[mid];
+      parsedLimits[mid] =
+        str !== undefined
+          ? Math.max(0, Math.min(100, parseFloat(str) || 0))
+          : jv.memberDailyPercentLimits?.[mid] ?? 0;
+    });
+    const nextMode = editModeByVault[jv.id] || jv.contractMode || 'controlled_percentage';
+    const res = storage.updateControlledJointVaultSettings(currentUser.id, jv.id, {
+      contractMode: nextMode,
+      memberDailyPercentLimits: parsedLimits
+    });
+    setFeedback({ type: res.success ? 'success' : 'error', message: res.message });
+    if (res.success) {
+      onRefreshUser();
+    }
   };
 
   // Scheduled Allowances Handlers
@@ -859,14 +1376,17 @@ export const WalletView: React.FC<WalletViewProps> = ({
     e.preventDefault();
     const recipient = resolveMemberFromQuery(allowanceForm.recipientQuery, currentUser.id);
     if (!recipient) {
-      setFeedback({ type: 'error', message: 'Select a valid recipient member.' });
+      setFeedback({
+        type: 'error',
+        message: lang === 'fr' ? 'Sélectionnez un destinataire valide.' : 'Select a valid recipient member.'
+      });
       return;
     }
-    const totalCfa = localToCfaAmount(allowanceForm.totalLocal, currentUser);
+    const totalCfa = localToCfaAmount(allowanceTotalLocalNum, currentUser);
     const perPeriodCfa =
       allowanceForm.scheduleType === 'target_date'
         ? totalCfa
-        : localToCfaAmount(allowanceForm.perPeriodLocal, currentUser);
+        : localToCfaAmount(allowancePerPeriodLocalNum, currentUser);
 
     const res = storage.createAllowanceGift({
       gifter: currentUser,
@@ -900,6 +1420,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
   const allUsers = storage.getUsers();
 
+  const txFilterLabels: Record<string, string> = {
+    all: lang === 'fr' ? 'Tout' : 'All',
+    pending: lang === 'fr' ? 'En attente' : 'Pending',
+    purchase: lang === 'fr' ? 'Dépôts' : 'Deposits',
+    transfer: lang === 'fr' ? 'Transferts' : 'Transfers',
+    withdrawal: lang === 'fr' ? 'Retraits' : 'Withdrawals'
+  };
+
   return (
     <div id="wallet-page-view" className="max-w-md md:max-w-xl mx-auto w-full px-4 py-3 space-y-4 pb-24">
       {/* Top Bar */}
@@ -911,7 +1439,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
             className="flex items-center gap-1.5 text-xs text-[#2D151E] bg-white hover:bg-[#F2E7DF] border border-[#E5D7CE] px-3 py-1.5 rounded-xl transition cursor-pointer"
           >
             <ArrowLeft size={14} />
-            <span>Back</span>
+            <span>{lang === 'fr' ? 'Retour' : 'Back'}</span>
           </button>
         ) : (
           <div />
@@ -921,7 +1449,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
           <span>{currencyMeta.currency}</span>
           <span>·</span>
           <span className={isCameroon ? 'text-emerald-700' : 'text-amber-700'}>
-            {isCameroon ? '🇨🇲 Cameroon' : `🌍 ${currentUser.nationality || 'International'}`}
+            {isCameroon ? '🇨🇲 Cameroun' : `🌍 ${currentUser.nationality || (lang === 'fr' ? 'International' : 'International')}`}
           </span>
         </div>
       </div>
@@ -930,9 +1458,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
         <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2.5">
           <Info size={16} className="shrink-0 text-amber-600 mt-0.5" />
           <div>
-            <p className="font-bold">Wallet Service Notice ({currentUser.nationality || 'International'})</p>
+            <p className="font-bold">
+              {lang === 'fr'
+                ? `Avis Portefeuille (${currentUser.nationality || 'International'})`
+                : `Wallet Service Notice (${currentUser.nationality || 'International'})`}
+            </p>
             <p className="text-[11px] mt-0.5 leading-relaxed">
-              Instant local mobile topup is coming soon to your country. You can still deposit or withdraw manually through Platform Admin (processed within 2 hours).
+              {lang === 'fr'
+                ? 'La recharge mobile instantanée arrive bientôt dans votre pays. Vous pouvez toujours déposer ou retirer via Flutterwave ou l’Admin Plateforme (sous 2h).'
+                : 'Instant local mobile topup is coming soon to your country. You can still deposit manually through Admin or withdraw via Flutterwave / Admin (within 2 hours).'}
             </p>
           </div>
         </div>
@@ -948,7 +1482,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
               <Wallet size={17} />
             </div>
             <span className="text-xs font-black tracking-wider uppercase text-white/95">
-              Judmi Wallet
+              {lang === 'fr' ? 'Portefeuille Judmi' : 'Judmi Wallet'}
             </span>
           </div>
 
@@ -964,16 +1498,20 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
         <div className="relative z-10">
           <div className="flex items-center justify-between flex-wrap gap-1">
-            <span className="text-xs font-semibold text-white/90">Available Balance</span>
+            <span className="text-xs font-semibold text-white/90">
+              {lang === 'fr' ? 'Solde Disponible' : 'Available Balance'}
+            </span>
             <div className="flex items-center gap-1.5">
               {lockedEscrowCfa > 0 && (
                 <span className="text-[10px] font-bold bg-black/25 px-2 py-0.5 rounded-full text-white flex items-center gap-1">
-                  <Lock size={10} /> {formatMoney(lockedEscrowCfa, currentUser)} Locked in Escrow
+                  <Lock size={10} /> {formatMoney(lockedEscrowCfa, currentUser)}{' '}
+                  {lang === 'fr' ? 'Bloqué en Séquestre' : 'Locked in Escrow'}
                 </span>
               )}
               {totalBalanceCfa - lockedEscrowCfa > availableBalanceCfa && (
                 <span className="text-[10px] font-bold bg-white/20 px-2 py-0.5 rounded-full text-white">
-                  {formatMoney(totalBalanceCfa - lockedEscrowCfa - availableBalanceCfa, currentUser)} pending
+                  {formatMoney(totalBalanceCfa - lockedEscrowCfa - availableBalanceCfa, currentUser)}{' '}
+                  {lang === 'fr' ? 'en attente' : 'pending'}
                 </span>
               )}
             </div>
@@ -997,7 +1535,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
             className="py-2.5 rounded-xl bg-[#2D151E] text-white font-bold text-xs flex items-center justify-center gap-1 shadow-md hover:bg-black transition cursor-pointer"
           >
             <Plus size={13} className="text-[#FF7B60]" />
-            <span>Top Up</span>
+            <span>{lang === 'fr' ? 'Recharger' : 'Top Up'}</span>
           </button>
           <button
             type="button"
@@ -1005,7 +1543,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
             className="py-2.5 rounded-xl bg-white/20 hover:bg-white/30 text-white font-bold text-xs flex items-center justify-center gap-1 transition cursor-pointer"
           >
             <Send size={13} />
-            <span>Transfer</span>
+            <span>{lang === 'fr' ? 'Transférer' : 'Transfer'}</span>
           </button>
           <button
             type="button"
@@ -1013,38 +1551,43 @@ export const WalletView: React.FC<WalletViewProps> = ({
             className="py-2.5 rounded-xl bg-white/20 hover:bg-white/30 text-white font-bold text-xs flex items-center justify-center gap-1 transition cursor-pointer"
           >
             <Download size={13} />
-            <span>Withdraw</span>
+            <span>{lang === 'fr' ? 'Retirer' : 'Withdraw'}</span>
           </button>
         </div>
       </div>
 
       {feedback && (
         <div
-          className={`p-3 rounded-2xl text-xs flex items-start gap-2 ${
+          className={`p-3 rounded-2xl text-xs flex items-start justify-between gap-2 ${
             feedback.type === 'success'
               ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
               : 'bg-rose-50 border border-rose-200 text-rose-800'
           }`}
         >
-          {feedback.type === 'success' ? (
-            <CheckCircle2 size={16} className="shrink-0 mt-0.5" />
-          ) : (
-            <AlertCircle size={16} className="shrink-0 mt-0.5" />
-          )}
-          <span>{feedback.message}</span>
+          <div className="flex items-start gap-2">
+            {feedback.type === 'success' ? (
+              <CheckCircle2 size={16} className="shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle size={16} className="shrink-0 mt-0.5" />
+            )}
+            <span>{feedback.message}</span>
+          </div>
+          <button type="button" onClick={() => setFeedback(null)} className="cursor-pointer shrink-0">
+            <X size={14} />
+          </button>
         </div>
       )}
 
       {/* 7-Tab Navigation */}
       <div className="flex items-center gap-1 p-1 bg-[#F2E7DF] border border-[#E9DDD5] rounded-2xl text-[11px] font-semibold overflow-x-auto no-scrollbar">
         {[
-          { id: 'overview', label: 'Ledger' },
-          { id: 'buy', label: 'Top Up' },
-          { id: 'send', label: 'Transfer' },
-          { id: 'withdraw', label: 'Withdraw' },
-          { id: 'escrow', label: 'Escrow' },
-          { id: 'savings', label: 'Savings' },
-          { id: 'allowances', label: 'Allowances' }
+          { id: 'overview', label: lang === 'fr' ? 'Historique' : 'Ledger' },
+          { id: 'buy', label: lang === 'fr' ? 'Recharger' : 'Top Up' },
+          { id: 'send', label: lang === 'fr' ? 'Transférer' : 'Transfer' },
+          { id: 'withdraw', label: lang === 'fr' ? 'Retirer' : 'Withdraw' },
+          { id: 'escrow', label: lang === 'fr' ? 'Séquestre' : 'Escrow' },
+          { id: 'savings', label: lang === 'fr' ? 'Épargne' : 'Savings' },
+          { id: 'allowances', label: lang === 'fr' ? 'Dons / Allocations' : 'Allowances' }
         ].map((tab) => (
           <button
             key={tab.id}
@@ -1066,7 +1609,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-bold text-[#8A767E] uppercase tracking-wider shrink-0">
-              Transactions
+              {lang === 'fr' ? 'Transactions' : 'Transactions'}
             </h3>
             <div className="flex items-center gap-1 text-[11px] overflow-x-auto">
               {['all', 'pending', 'purchase', 'transfer', 'withdrawal'].map((type) => (
@@ -1074,13 +1617,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   key={type}
                   type="button"
                   onClick={() => setFilterType(type)}
-                  className={`px-2 py-0.5 rounded-lg capitalize transition cursor-pointer whitespace-nowrap ${
+                  className={`px-2 py-0.5 rounded-lg transition cursor-pointer whitespace-nowrap ${
                     filterType === type
                       ? 'bg-white text-[#2D151E] font-bold shadow-2xs'
                       : 'text-[#8A767E] hover:text-[#2D151E]'
                   }`}
                 >
-                  {type}
+                  {txFilterLabels[type]}
                 </button>
               ))}
             </div>
@@ -1089,7 +1632,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
           <div className="space-y-2">
             {filteredTransactions.length === 0 ? (
               <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
-                No transactions found in this view.
+                {lang === 'fr'
+                  ? 'Aucune transaction dans cette vue.'
+                  : 'No transactions found in this view.'}
               </div>
             ) : (
               filteredTransactions.map((tx: WalletTransaction) => {
@@ -1137,11 +1682,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
                                   : 'bg-rose-100 text-rose-700'
                               }`}
                             >
-                              {tx.status === 'QUEUED_LOW_FLOAT' ? 'LOW-FLOAT QUEUE' : tx.status}
+                              {tx.status === 'QUEUED_LOW_FLOAT'
+                                ? lang === 'fr'
+                                  ? 'FILE PRIORITAIRE'
+                                  : 'LOW-FLOAT QUEUE'
+                                : tx.status}
                             </span>
                           </div>
                           <span className="text-[10px] text-[#8A767E] block mt-0.5 truncate">
-                            {new Date(tx.createdAt).toLocaleDateString()} • Ref: {tx.reference}
+                            {new Date(tx.createdAt).toLocaleDateString()} • Réf: {tx.reference}
                           </span>
                         </div>
                       </div>
@@ -1160,7 +1709,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
                     <div className="flex items-center justify-between pt-1 border-t border-[#F2E7DF] text-[11px] text-[#8A767E]">
                       <span className="truncate max-w-[240px]">
-                        {tx.note || (tx.provider === 'FAPSHI' ? 'Instant Topup' : tx.provider)}
+                        {tx.note || (tx.provider === 'FAPSHI' ? (lang === 'fr' ? 'Recharge Instantanée' : 'Instant Topup') : tx.provider)}
                       </span>
                       {tx.screenshotUrl && (
                         <button
@@ -1169,14 +1718,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
                           className="flex items-center gap-1 text-[10px] font-bold text-[#FF4A70] bg-[#FF4A70]/10 px-2 py-0.5 rounded-md cursor-pointer shrink-0"
                         >
                           <ImageIcon size={11} />
-                          <span>Proof</span>
+                          <span>{lang === 'fr' ? 'Preuve' : 'Proof'}</span>
                         </button>
                       )}
                     </div>
 
                     {tx.status === 'REJECTED' && tx.adminRejectionReason && (
                       <div className="text-[11px] bg-rose-50 border border-rose-200 text-rose-700 p-2 rounded-xl">
-                        <strong>Reason:</strong> {tx.adminRejectionReason}
+                        <strong>{lang === 'fr' ? 'Motif :' : 'Reason:'}</strong> {tx.adminRejectionReason}
                       </div>
                     )}
                   </div>
@@ -1194,32 +1743,86 @@ export const WalletView: React.FC<WalletViewProps> = ({
             <form onSubmit={handleStartInstantTopup} className="space-y-4">
               <div>
                 <h3 className="text-sm font-extrabold text-[#2D151E]">
-                  Instant Topup
+                  {lang === 'fr' ? 'Recharge Instantanée Fapshi' : 'Instant Topup (Fapshi)'}
                 </h3>
                 <p className="text-xs text-[#8A767E] mt-0.5">
-                  Instant wallet credit via MTN MoMo or Orange Money.
+                  {lang === 'fr'
+                    ? 'Crédit immédiat du portefeuille via MTN MoMo ou Orange Money.'
+                    : 'Real mobile money wallet top-up via MTN MoMo or Orange Money.'}
                 </p>
               </div>
 
+              {fapshiConfigured === false && (
+                <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                  {lang === 'fr'
+                    ? 'La passerelle Fapshi attend la configuration des variables serveur FAPSHI_API_USER et FAPSHI_API_KEY dans Settings → Secrets.'
+                    : 'Fapshi live gateway requires FAPSHI_API_USER and FAPSHI_API_KEY to be set in server Settings → Secrets.'}
+                </div>
+              )}
+
+              {fapshiPendingTx && (
+                <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-sky-950">
+                      {lang === 'fr' ? 'Paiement Fapshi en attente' : 'Pending Fapshi Payment'}
+                    </span>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-white text-sky-700 border border-sky-200">
+                      {fapshiPendingTx.status}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-sky-900">
+                    {fapshiPendingTx.amountCfa.toLocaleString()} CFA · Ref: <span className="font-mono font-bold">{fapshiPendingTx.transId}</span>
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setInstantCheckoutOpen(true)}
+                      className="py-1.5 px-3 rounded-full bg-sky-600 text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      {lang === 'fr' ? 'Suivre / Finaliser' : 'View / Complete'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void verifyFapshiStatus(fapshiPendingTx.transId)}
+                      disabled={fapshiChecking}
+                      className="py-1.5 px-3 rounded-full bg-white border border-sky-300 text-sky-900 text-[11px] font-bold cursor-pointer"
+                    >
+                      {fapshiChecking
+                        ? lang === 'fr'
+                          ? 'Vérification...'
+                          : 'Checking...'
+                        : lang === 'fr'
+                          ? 'Vérifier maintenant'
+                          : 'Verify Now'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div>
-                <label className="block text-xs font-bold text-[#8A767E] mb-1">
-                  Amount to Top Up (CFA)
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-[#8A767E]">
+                    {lang === 'fr' ? 'Montant à recharger (CFA)' : 'Amount to Top Up (CFA)'}
+                  </label>
+                  <span className="text-[10px] font-bold text-[#8A767E]">
+                    {lang === 'fr' ? 'Min : 500 CFA' : 'Min: 500 CFA'}
+                  </span>
+                </div>
                 <input
                   type="number"
                   min={500}
                   step={100}
                   required
-                  value={instantTopupCfa}
-                  onChange={(e) => setInstantTopupCfa(parseInt(e.target.value, 10) || 500)}
+                  value={instantTopupCfaStr}
+                  onChange={(e) => setInstantTopupCfaStr(e.target.value)}
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-3 text-sm font-black text-[#2D151E]"
                 />
                 <div className="grid grid-cols-4 gap-2 mt-2">
-                  {[1000, 2500, 5000, 10000].map((n) => (
+                  {[500, 1000, 2500, 5000].map((n) => (
                     <button
                       key={n}
                       type="button"
-                      onClick={() => setInstantTopupCfa(n)}
+                      onClick={() => setInstantTopupCfaStr(String(n))}
                       className={`py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
                         instantTopupCfa === n
                           ? 'bg-[#FF4A70]/10 border-[#FF4A70] text-[#FF4A70]'
@@ -1234,26 +1837,32 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
               <button
                 type="submit"
-                disabled={!gatewayConfig.fapshiEnabled}
+                disabled={!gatewayConfig.fapshiEnabled || instantTopupCfa < 500}
                 className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-extrabold text-xs shadow-md cursor-pointer disabled:opacity-50"
               >
-                Continue to Instant Topup ({instantTopupCfa.toLocaleString()} CFA)
+                {lang === 'fr'
+                  ? `Continuer vers la recharge (${instantTopupCfa.toLocaleString()} CFA)`
+                  : `Continue to Instant Topup (${instantTopupCfa.toLocaleString()} CFA)`}
               </button>
             </form>
           ) : (
             <form onSubmit={handleIntlDepositSubmit} className="space-y-4">
               <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1">
                 <h3 className="text-xs font-extrabold">
-                  Instant Topup Coming Soon to {currentUser.nationality || 'Your Country'}
+                  {lang === 'fr'
+                    ? `Recharge instantanée bientôt disponible (${currentUser.nationality || 'International'})`
+                    : `Instant Topup Coming Soon to ${currentUser.nationality || 'Your Country'}`}
                 </h3>
                 <p className="text-[11px] leading-relaxed">
-                  Local automated topup is currently available in Cameroon only. Use the Admin payment instructions below and upload your screenshot proof — Admin will credit your wallet within <strong>{intlConfig.processingEtaText}</strong>.
+                  {lang === 'fr'
+                    ? `La recharge mobile automatique est actuellement disponible au Cameroun uniquement. Utilisez les instructions Admin ci-dessous et envoyez votre capture — crédité sous ${intlConfig.processingEtaText}.`
+                    : `Local automated topup is currently available in Cameroon only. Use the Admin payment instructions below and upload your screenshot proof — Admin will credit your wallet within ${intlConfig.processingEtaText}.`}
                 </p>
               </div>
 
               <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-3.5 space-y-2">
                 <span className="text-[11px] font-extrabold text-[#2D151E] block">
-                  {intlConfig.bitcoinLabel || 'Admin Bitcoin / Payment Link'}
+                  {intlConfig.bitcoinLabel || (lang === 'fr' ? 'Lien Bitcoin / Paiement Admin' : 'Admin Bitcoin / Payment Link')}
                 </span>
                 <div
                   onClick={handleCopyBtc}
@@ -1265,28 +1874,29 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   {copiedBtc ? <Check size={14} className="text-emerald-600 shrink-0" /> : <Copy size={14} className="shrink-0" />}
                 </div>
                 <p className="text-[11px] text-[#8A767E] leading-relaxed">
-                  {currentUser.preferredLanguage === 'fr' ? intlConfig.instructionsFr : intlConfig.instructionsEn}
+                  {lang === 'fr' ? intlConfig.instructionsFr : intlConfig.instructionsEn}
                 </p>
               </div>
 
               <div className="space-y-2.5">
                 <div>
                   <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
-                    Deposit Amount ({currencyMeta.label})
+                    {lang === 'fr' ? `Montant du dépôt (${currencyMeta.label})` : `Deposit Amount (${currencyMeta.label})`}
                   </label>
                   <input
                     type="number"
                     min={cfaToLocalAmount(500, currentUser)}
-                    step={currencyMeta.isDecimal ? '0.01' : '50'}
+                    step="any"
                     required
-                    value={intlDeposit.localAmount}
+                    value={intlDeposit.localAmountStr}
                     onChange={(e) =>
-                      setIntlDeposit({ ...intlDeposit, localAmount: parseFloat(e.target.value) || 0 })
+                      setIntlDeposit({ ...intlDeposit, localAmountStr: e.target.value })
                     }
                     className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-bold text-[#2D151E]"
                   />
                   <span className="text-[10px] text-[#8A767E] mt-1 block">
-                    Equivalent: {localToCfaAmount(intlDeposit.localAmount, currentUser).toLocaleString()} CFA
+                    {lang === 'fr' ? 'Équivalent :' : 'Equivalent:'}{' '}
+                    {localToCfaAmount(intlDepositLocalNum, currentUser).toLocaleString()} CFA
                   </span>
                 </div>
 
@@ -1295,7 +1905,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   required
                   value={intlDeposit.senderRef}
                   onChange={(e) => setIntlDeposit({ ...intlDeposit, senderRef: e.target.value })}
-                  placeholder="Transaction Hash / Payment Reference"
+                  placeholder={lang === 'fr' ? 'Hash / Référence de transaction' : 'Transaction Hash / Payment Reference'}
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-mono text-[#2D151E]"
                 />
 
@@ -1303,7 +1913,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   type="text"
                   value={intlDeposit.note}
                   onChange={(e) => setIntlDeposit({ ...intlDeposit, note: e.target.value })}
-                  placeholder="Optional note for Admin"
+                  placeholder={lang === 'fr' ? "Note facultative pour l'Admin" : 'Optional note for Admin'}
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
                 />
 
@@ -1315,13 +1925,17 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       onClick={() => setIntlDeposit({ ...intlDeposit, screenshotUrl: '' })}
                       className="text-xs font-bold text-rose-600 cursor-pointer"
                     >
-                      Remove Screenshot
+                      {lang === 'fr' ? 'Retirer la capture' : 'Remove Screenshot'}
                     </button>
                   </div>
                 ) : (
                   <label className="border-2 border-dashed border-[#E5D7CE] rounded-2xl p-4 flex flex-col items-center justify-center gap-1.5 bg-[#FAF4F0] cursor-pointer text-xs font-bold text-[#2D151E]">
                     <Upload size={18} className="text-[#FF4A70]" />
-                    <span>Upload Payment Screenshot for Admin Verification</span>
+                    <span>
+                      {lang === 'fr'
+                        ? "Importer la capture de paiement pour vérification"
+                        : 'Upload Payment Screenshot for Admin Verification'}
+                    </span>
                     <input type="file" accept="image/*" onChange={handleIntlScreenshotChange} className="hidden" />
                   </label>
                 )}
@@ -1332,7 +1946,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 disabled={isSubmitting}
                 className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer disabled:opacity-50"
               >
-                {isSubmitting ? 'Submitting...' : 'Submit Deposit Proof to Admin'}
+                {isSubmitting
+                  ? lang === 'fr'
+                    ? 'Envoi en cours...'
+                    : 'Submitting...'
+                  : lang === 'fr'
+                  ? "Envoyer la preuve à l'Admin"
+                  : 'Submit Deposit Proof to Admin'}
               </button>
             </form>
           )}
@@ -1343,29 +1963,34 @@ export const WalletView: React.FC<WalletViewProps> = ({
       {activeTab === 'send' && (
         <form onSubmit={handleSendSubmit} className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-4 shadow-sm">
           <div>
-            <h3 className="text-sm font-bold text-[#2D151E] mb-1">Direct Wallet Transfer</h3>
+            <h3 className="text-sm font-bold text-[#2D151E] mb-1">
+              {lang === 'fr' ? 'Transfert Direct de Portefeuille' : 'Direct Wallet Transfer'}
+            </h3>
             <p className="text-xs text-[#8A767E]">
-              Send money instantly by `@username`, Wallet ID, email, or phone.
+              {lang === 'fr'
+                ? 'Envoyez instantanément par @pseudo, ID portefeuille, e-mail ou téléphone.'
+                : 'Send money instantly by `@username`, Wallet ID, email, or phone.'}
             </p>
           </div>
           <MemberLookupInput
             required
+            lang={lang}
             currentUserId={currentUser.id}
             value={sendForm.recipientQuery}
             onChange={(val) => setSendForm({ ...sendForm, recipientQuery: val })}
-            placeholder="Tap to pick member or type @username..."
+            placeholder={lang === 'fr' ? 'Choisir un membre ou taper @pseudo...' : 'Tap to pick member or type @username...'}
           />
           <div>
             <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
-              Amount ({currencyMeta.label})
+              {lang === 'fr' ? `Montant (${currencyMeta.label})` : `Amount (${currencyMeta.label})`}
             </label>
             <input
               type="number"
               min={cfaToLocalAmount(100, currentUser)}
-              step={currencyMeta.isDecimal ? '0.01' : '50'}
+              step="any"
               required
-              value={sendForm.localAmount}
-              onChange={(e) => setSendForm({ ...sendForm, localAmount: parseFloat(e.target.value) || 0 })}
+              value={sendForm.localAmountStr}
+              onChange={(e) => setSendForm({ ...sendForm, localAmountStr: e.target.value })}
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-bold text-[#2D151E]"
             />
           </div>
@@ -1373,67 +1998,91 @@ export const WalletView: React.FC<WalletViewProps> = ({
             type="text"
             value={sendForm.note}
             onChange={(e) => setSendForm({ ...sendForm, note: e.target.value })}
-            placeholder="Note (optional)"
+            placeholder={lang === 'fr' ? 'Note (facultatif)' : 'Note (optional)'}
             className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
           />
           <button
             type="submit"
-            disabled={availableBalanceCfa < localToCfaAmount(sendForm.localAmount, currentUser)}
+            disabled={sendLocalNum <= 0 || availableBalanceCfa < localToCfaAmount(sendLocalNum, currentUser)}
             className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer disabled:opacity-50"
           >
-            Send {formatMoney(localToCfaAmount(sendForm.localAmount, currentUser), currentUser)}
+            {lang === 'fr' ? 'Envoyer' : 'Send'}{' '}
+            {formatMoney(localToCfaAmount(sendLocalNum, currentUser), currentUser)}
           </button>
         </form>
       )}
 
-      {/* TAB 4: WITHDRAW */}
+      {/* TAB 4: WITHDRAW (FLUTTERWAVE) */}
       {activeTab === 'withdraw' && (
         <div className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-4 shadow-sm">
           <form onSubmit={handleWithdrawSubmit} className="space-y-4">
-            <div>
-              <h3 className="text-sm font-bold text-[#2D151E]">
-                {isCameroon ? 'Withdraw to Mobile Money' : 'Request Manual Withdrawal (Admin)'}
-              </h3>
-              <p className="text-xs text-[#8A767E] mt-0.5">
-                {isCameroon
-                  ? `Withdraw up to ${formatMoney(15000, currentUser)}/day without KYC. Transparent 8% fee.`
-                  : `Manual payouts processed by Admin within ${intlConfig.processingEtaText}. Up to ${formatMoney(15000, currentUser)}/day without KYC.`}
-              </p>
-              <div className="mt-2 px-3 py-2 rounded-xl bg-[#FAF4F0] border border-[#E5D7CE] text-[11px] flex items-center justify-between">
-                <span className="text-[#8A767E]">Withdrawn today:</span>
-                <span className="font-bold text-[#2D151E]">
-                  {formatMoney(dailyWithdrawnCfa, currentUser)} / {formatMoney(15000, currentUser)} (no KYC)
-                </span>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
+                  <Smartphone size={15} className="text-[#FF4A70]" />
+                  <span>
+                    {lang === 'fr' ? 'Retrait via Flutterwave' : 'Withdraw via Flutterwave'}
+                  </span>
+                </h3>
+                <p className="text-xs text-[#8A767E] mt-0.5">
+                  {lang === 'fr'
+                    ? `Retirez jusqu'à ${formatMoney(15000, currentUser)}/jour sans KYC. Frais transparents de 8%.`
+                    : `Withdraw up to ${formatMoney(15000, currentUser)}/day without KYC. Transparent 8% fee.`}
+                </p>
               </div>
+              <span className="px-2.5 py-1 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[10px] font-black text-[#2D151E] shrink-0">
+                Flutterwave
+              </span>
+            </div>
+
+            <div className="px-3 py-2 rounded-xl bg-[#FAF4F0] border border-[#E5D7CE] text-[11px] flex items-center justify-between">
+              <span className="text-[#8A767E]">
+                {lang === 'fr' ? "Retiré aujourd'hui :" : 'Withdrawn today:'}
+              </span>
+              <span className="font-bold text-[#2D151E]">
+                {formatMoney(dailyWithdrawnCfa, currentUser)} / {formatMoney(15000, currentUser)}{' '}
+                {lang === 'fr' ? '(sans KYC)' : '(no KYC)'}
+              </span>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#8A767E] mb-1">
-                Amount to Withdraw ({currencyMeta.label})
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold text-[#8A767E]">
+                  {lang === 'fr'
+                    ? `Montant à retirer (${currencyMeta.label})`
+                    : `Amount to Withdraw (${currencyMeta.label})`}
+                </label>
+                <span className="text-[10px] font-bold text-[#8A767E]">
+                  {lang === 'fr' ? 'Min :' : 'Min:'} {formatMoney(550, currentUser)}
+                </span>
+              </div>
               <input
                 type="number"
-                min={cfaToLocalAmount(500, currentUser)}
-                step={currencyMeta.isDecimal ? '0.01' : '100'}
+                min={cfaToLocalAmount(550, currentUser)}
+                step="any"
                 required
-                value={withdrawForm.localAmount}
+                value={withdrawForm.localAmountStr}
                 onChange={(e) =>
-                  setWithdrawForm({ ...withdrawForm, localAmount: parseFloat(e.target.value) || 0 })
+                  setWithdrawForm({ ...withdrawForm, localAmountStr: e.target.value })
                 }
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-bold text-[#2D151E]"
               />
 
               <div className="p-3 bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl mt-2 text-[11px] space-y-1 text-[#8A767E]">
                 <div className="flex justify-between">
-                  <span>Gross Amount:</span>
-                  <span className="text-[#2D151E] font-bold">{formatMoney(requestedWithdrawCfa, currentUser)}</span>
+                  <span>{lang === 'fr' ? 'Montant brut :' : 'Gross Amount:'}</span>
+                  <span className="text-[#2D151E] font-bold">
+                    {formatMoney(requestedWithdrawCfa, currentUser)}
+                  </span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Service Fee (8%):</span>
-                  <span className="text-rose-600 font-semibold">-{formatMoney(totalFeeCfa, currentUser)}</span>
+                  <span>{lang === 'fr' ? 'Frais de service (8%) :' : 'Service Fee (8%):'}</span>
+                  <span className="text-rose-600 font-semibold">
+                    -{formatMoney(totalFeeCfa, currentUser)}
+                  </span>
                 </div>
                 <div className="flex justify-between font-black border-t border-[#E5D7CE] pt-1 text-[#FF4A70] text-xs">
-                  <span>Net Payout You Receive:</span>
+                  <span>{lang === 'fr' ? 'Montant net reçu :' : 'Net Payout You Receive:'}</span>
                   <span>{formatMoney(netWithdrawCfa, currentUser)}</span>
                 </div>
               </div>
@@ -1443,10 +2092,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
               <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-center space-y-2.5">
                 <ShieldCheck size={28} className="mx-auto text-[#FF4A70]" />
                 <p className="text-xs font-extrabold text-[#2D151E]">
-                  ID Verification Required Above {formatMoney(15000, currentUser)}/Day
+                  {lang === 'fr'
+                    ? `Vérification d'identité requise au-delà de ${formatMoney(15000, currentUser)}/jour`
+                    : `ID Verification Required Above ${formatMoney(15000, currentUser)}/Day`}
                 </p>
                 <p className="text-[11px] text-[#8A767E]">
-                  Verify your ID to withdraw more than {formatMoney(15000, currentUser)} in a single day, or lower your withdrawal amount.
+                  {lang === 'fr'
+                    ? `Vérifiez votre identité pour retirer plus de ${formatMoney(15000, currentUser)} en une journée, ou réduisez le montant.`
+                    : `Verify your ID to withdraw more than ${formatMoney(15000, currentUser)} in a single day, or lower your withdrawal amount.`}
                 </p>
                 {onOpenKYC && (
                   <button
@@ -1454,106 +2107,141 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     onClick={onOpenKYC}
                     className="py-2 px-5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-xs font-extrabold cursor-pointer shadow-sm"
                   >
-                    Verify ID Now
+                    {lang === 'fr' ? 'Vérifier mon identité' : 'Verify ID Now'}
                   </button>
                 )}
               </div>
-            ) : isCameroon ? (
-              <>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['MTN_MOMO', 'ORANGE_MONEY'] as const).map((prov) => (
-                    <button
-                      key={prov}
-                      type="button"
-                      onClick={() => setWithdrawForm({ ...withdrawForm, provider: prov })}
-                      className={`py-2 rounded-xl border text-xs font-bold cursor-pointer ${
-                        withdrawForm.provider === prov
-                          ? 'bg-[#2D151E] text-white border-[#2D151E]'
-                          : 'bg-[#FAF4F0] border-[#E5D7CE] text-[#8A767E]'
-                      }`}
-                    >
-                      {prov === 'MTN_MOMO' ? 'MTN MoMo' : 'Orange Money'}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="space-y-2.5">
-                  <input
-                    type="tel"
-                    required
-                    value={withdrawForm.momoNumber}
-                    onChange={(e) => setWithdrawForm({ ...withdrawForm, momoNumber: e.target.value })}
-                    placeholder="Mobile Money Number (e.g. 671234567)"
-                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
-                  />
-                  <input
-                    type="tel"
-                    required
-                    value={withdrawForm.momoNumberConfirm}
-                    onChange={(e) =>
-                      setWithdrawForm({ ...withdrawForm, momoNumberConfirm: e.target.value })
-                    }
-                    placeholder="Retype Mobile Money Number to Confirm *"
-                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
-                  />
-                  <input
-                    type="text"
-                    required
-                    value={withdrawForm.momoAccountName}
-                    onChange={(e) =>
-                      setWithdrawForm({ ...withdrawForm, momoAccountName: e.target.value })
-                    }
-                    placeholder="Registered MoMo SIM Account Name"
-                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
-                  />
-                </div>
-              </>
             ) : (
-              <div className="space-y-2.5">
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { id: 'BITCOIN', label: 'Bitcoin Address' },
-                    { id: 'INTL_MANUAL', label: 'Bank / Remittance' }
-                  ].map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setWithdrawForm({ ...withdrawForm, intlMethod: m.id as 'BITCOIN' | 'INTL_MANUAL' })}
-                      className={`py-2 rounded-xl border text-xs font-bold cursor-pointer ${
-                        withdrawForm.intlMethod === m.id
-                          ? 'bg-[#2D151E] text-white border-[#2D151E]'
-                          : 'bg-[#FAF4F0] border-[#E5D7CE] text-[#8A767E]'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  type="text"
-                  required
-                  value={withdrawForm.intlAddress}
-                  onChange={(e) => setWithdrawForm({ ...withdrawForm, intlAddress: e.target.value })}
-                  placeholder={withdrawForm.intlMethod === 'BITCOIN' ? 'Your Bitcoin wallet address' : 'Bank IBAN / Remittance account'}
-                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
-                />
-                <input
-                  type="text"
-                  required
-                  value={withdrawForm.intlAddressConfirm}
-                  onChange={(e) => setWithdrawForm({ ...withdrawForm, intlAddressConfirm: e.target.value })}
-                  placeholder="Confirm payout address / account *"
-                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
-                />
-              </div>
+              <>
+                {!isCameroon && (
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { id: 'FLUTTERWAVE', label: 'Flutterwave' },
+                      { id: 'BITCOIN', label: 'Bitcoin' },
+                      { id: 'INTL_MANUAL', label: lang === 'fr' ? 'Banque' : 'Bank' }
+                    ].map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() =>
+                          setWithdrawForm({
+                            ...withdrawForm,
+                            intlMethod: m.id as 'FLUTTERWAVE' | 'BITCOIN' | 'INTL_MANUAL'
+                          })
+                        }
+                        className={`py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+                          withdrawForm.intlMethod === m.id
+                            ? 'bg-[#2D151E] text-white border-[#2D151E]'
+                            : 'bg-[#FAF4F0] border-[#E5D7CE] text-[#8A767E]'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {useFlutterwavePhone ? (
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
+                        {lang === 'fr' ? 'Numéro de téléphone *' : 'Phone Number *'}
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        value={withdrawForm.phone}
+                        onChange={(e) => setWithdrawForm({ ...withdrawForm, phone: e.target.value })}
+                        placeholder={lang === 'fr' ? 'Ex : 671234567' : 'Enter phone number (e.g. 671234567)'}
+                        className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
+                        {lang === 'fr'
+                          ? 'Retapez le numéro de téléphone pour confirmer *'
+                          : 'Re-type Phone Number to Confirm *'}
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        value={withdrawForm.phoneConfirm}
+                        onChange={(e) =>
+                          setWithdrawForm({ ...withdrawForm, phoneConfirm: e.target.value })
+                        }
+                        placeholder={
+                          lang === 'fr'
+                            ? 'Confirmez votre numéro de téléphone *'
+                            : 'Re-type phone number to verify accuracy *'
+                        }
+                        className={`w-full bg-[#FAF4F0] border rounded-xl p-2.5 text-xs text-[#2D151E] ${
+                          withdrawForm.phoneConfirm &&
+                          withdrawForm.phone.replace(/\s+/g, '') !==
+                            withdrawForm.phoneConfirm.replace(/\s+/g, '')
+                            ? 'border-rose-400'
+                            : 'border-[#E5D7CE]'
+                        }`}
+                      />
+                      {withdrawForm.phoneConfirm &&
+                        withdrawForm.phone.replace(/\s+/g, '') !==
+                          withdrawForm.phoneConfirm.replace(/\s+/g, '') && (
+                          <p className="text-[10px] text-rose-600 font-semibold mt-1">
+                            {lang === 'fr'
+                              ? 'Les deux numéros ne correspondent pas encore.'
+                              : 'Phone numbers do not match yet.'}
+                          </p>
+                        )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <input
+                      type="text"
+                      required
+                      value={withdrawForm.intlAddress}
+                      onChange={(e) => setWithdrawForm({ ...withdrawForm, intlAddress: e.target.value })}
+                      placeholder={
+                        withdrawForm.intlMethod === 'BITCOIN'
+                          ? lang === 'fr'
+                            ? 'Votre adresse Bitcoin'
+                            : 'Your Bitcoin wallet address'
+                          : lang === 'fr'
+                          ? 'IBAN / Compte bancaire ou transfert'
+                          : 'Bank IBAN / Remittance account'
+                      }
+                      className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={withdrawForm.intlAddressConfirm}
+                      onChange={(e) =>
+                        setWithdrawForm({ ...withdrawForm, intlAddressConfirm: e.target.value })
+                      }
+                      placeholder={
+                        lang === 'fr'
+                          ? 'Confirmez votre adresse / compte *'
+                          : 'Confirm payout address / account *'
+                      }
+                      className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+                    />
+                  </div>
+                )}
+              </>
             )}
 
             <button
               type="submit"
-              disabled={kycBlockedForThisAmount || availableBalanceCfa < requestedWithdrawCfa || requestedWithdrawCfa < 500}
+              disabled={
+                kycBlockedForThisAmount ||
+                availableBalanceCfa < requestedWithdrawCfa ||
+                requestedWithdrawCfa < 550
+              }
               className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs shadow-md cursor-pointer disabled:opacity-50"
             >
-              Request {formatMoney(netWithdrawCfa, currentUser)} Withdrawal
+              {lang === 'fr'
+                ? `Retirer ${formatMoney(netWithdrawCfa, currentUser)}`
+                : `Withdraw ${formatMoney(netWithdrawCfa, currentUser)}`}
             </button>
           </form>
         </div>
@@ -1566,19 +2254,30 @@ export const WalletView: React.FC<WalletViewProps> = ({
             <div>
               <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
                 <Scale size={15} className="text-[#FF4A70]" />
-                <span>Create Protected Escrow Contract</span>
+                <span>
+                  {lang === 'fr'
+                    ? 'Créer un Contrat Séquestre Protégé'
+                    : 'Create Protected Escrow Contract'}
+                </span>
               </h3>
               <p className="text-[11px] text-[#8A767E]">
-                Find member by `@username` or Wallet ID and choose 1 of the 3 escrow release plans.
+                {lang === 'fr'
+                  ? 'Trouvez un membre par @pseudo ou ID portefeuille et choisissez 1 des 3 options de libération.'
+                  : 'Find member by `@username` or Wallet ID and choose 1 of the 3 escrow release plans.'}
               </p>
             </div>
 
             <MemberLookupInput
               required
+              lang={lang}
               currentUserId={currentUser.id}
               value={escrowForm.workerQuery}
               onChange={(val) => setEscrowForm({ ...escrowForm, workerQuery: val })}
-              placeholder="Tap to pick worker or type @username..."
+              placeholder={
+                lang === 'fr'
+                  ? 'Choisir un prestataire ou taper @pseudo...'
+                  : 'Tap to pick worker or type @username...'
+              }
             />
             <div className="grid grid-cols-2 gap-2">
               <input
@@ -1586,28 +2285,60 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 required
                 value={escrowForm.title}
                 onChange={(e) => setEscrowForm({ ...escrowForm, title: e.target.value })}
-                placeholder="Job / Service Title"
+                placeholder={lang === 'fr' ? 'Titre du service / mission' : 'Job / Service Title'}
                 className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
               />
               <input
                 type="number"
                 min={cfaToLocalAmount(500, currentUser)}
-                step={currencyMeta.isDecimal ? '0.01' : '100'}
-                value={escrowForm.localAmount}
+                step="any"
+                value={escrowForm.localAmountStr}
                 onChange={(e) =>
-                  setEscrowForm({ ...escrowForm, localAmount: parseFloat(e.target.value) || 0 })
+                  setEscrowForm({ ...escrowForm, localAmountStr: e.target.value })
                 }
-                placeholder={`Amount (${currencyMeta.label})`}
+                placeholder={lang === 'fr' ? `Montant (${currencyMeta.label})` : `Amount (${currencyMeta.label})`}
                 className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-bold text-[#2D151E]"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-[11px] font-bold text-[#8A767E]">Payment Release Plan</label>
+              <label className="block text-[11px] font-bold text-[#8A767E]">
+                {lang === 'fr' ? 'Option de libération des fonds' : 'Payment Release Plan'}
+              </label>
               {[
-                { id: 'full_hold', title: '1. Full Hold (100% Held)', desc: 'Held in escrow until client marks work complete.' },
-                { id: 'split_30_70', title: '2. 30/70 Plan', desc: '30% released upfront on start, 70% upon completion.' },
-                { id: 'upfront_locked', title: '3. Upfront Credit (Locked Wallet)', desc: '100% credited to worker wallet immediately, locked until client approval.' }
+                {
+                  id: 'full_hold',
+                  title:
+                    lang === 'fr'
+                      ? '1. Blocage Total (100% Séquestré)'
+                      : '1. Full Hold (100% Held)',
+                  desc:
+                    lang === 'fr'
+                      ? 'Conservé sous séquestre jusqu’à ce que le client valide la fin du travail.'
+                      : 'Held in escrow until client marks work complete.'
+                },
+                {
+                  id: 'split_30_70',
+                  title:
+                    lang === 'fr'
+                      ? '2. Plan 30% / 70%'
+                      : '2. 30/70 Plan',
+                  desc:
+                    lang === 'fr'
+                      ? '30% libérés immédiatement au démarrage, 70% à la livraison.'
+                      : '30% released upfront on start, 70% upon completion.'
+                },
+                {
+                  id: 'upfront_locked',
+                  title:
+                    lang === 'fr'
+                      ? '3. Crédit Immédiat (Verrouillé)'
+                      : '3. Upfront Credit (Locked Wallet)',
+                  desc:
+                    lang === 'fr'
+                      ? '100% affiché dans le portefeuille du prestataire mais bloqué jusqu’à validation.'
+                      : '100% credited to worker wallet immediately, locked until client approval.'
+                }
               ].map((p) => (
                 <button
                   key={p.id}
@@ -1629,7 +2360,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
               type="submit"
               className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer"
             >
-              Fund {formatMoney(localToCfaAmount(escrowForm.localAmount, currentUser), currentUser)} Escrow
+              {lang === 'fr'
+                ? `Financer le séquestre (${formatMoney(localToCfaAmount(escrowLocalNum, currentUser), currentUser)})`
+                : `Fund ${formatMoney(localToCfaAmount(escrowLocalNum, currentUser), currentUser)} Escrow`}
             </button>
           </form>
 
@@ -1638,6 +2371,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
             const totalCfa = esc.totalCfa ?? (esc.totalSparks || 0) * 500;
             const releasedCfa = esc.releasedCfa ?? (esc.releasedSparks || 0) * 500;
             const lockedCfa = esc.lockedCfa ?? (esc.lockedSparks || 0) * 500;
+            const partialStr =
+              partialReleaseStrById[esc.id] !== undefined
+                ? partialReleaseStrById[esc.id]
+                : String(cfaToLocalAmount(Math.min(1000, lockedCfa), currentUser));
+            const partialNum = parseFloat(partialStr) || 0;
 
             return (
               <div key={esc.id} className="bg-white border border-[#EFE3DB] rounded-3xl p-4 space-y-2.5 shadow-2xs">
@@ -1645,7 +2383,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   <div>
                     <h4 className="text-xs font-extrabold text-[#2D151E]">{esc.title}</h4>
                     <p className="text-[10px] text-[#8A767E]">
-                      Client: {esc.clientName} ↔ Worker: {esc.workerName} · {esc.plan}
+                      {lang === 'fr' ? 'Client :' : 'Client:'} {esc.clientName} ↔{' '}
+                      {lang === 'fr' ? 'Prestataire :' : 'Worker:'} {esc.workerName} · {esc.plan}
                     </p>
                   </div>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#FF4A70] uppercase">
@@ -1659,11 +2398,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     <strong className="text-[#2D151E]">{formatMoney(totalCfa, currentUser)}</strong>
                   </div>
                   <div>
-                    <span className="text-[#8A767E] block">Released</span>
+                    <span className="text-[#8A767E] block">{lang === 'fr' ? 'Libéré' : 'Released'}</span>
                     <strong className="text-emerald-600">{formatMoney(releasedCfa, currentUser)}</strong>
                   </div>
                   <div>
-                    <span className="text-[#8A767E] block">Held</span>
+                    <span className="text-[#8A767E] block">{lang === 'fr' ? 'Bloqué' : 'Held'}</span>
                     <strong className="text-[#FF4A70]">{formatMoney(lockedCfa, currentUser)}</strong>
                   </div>
                 </div>
@@ -1676,34 +2415,31 @@ export const WalletView: React.FC<WalletViewProps> = ({
                           type="number"
                           min={cfaToLocalAmount(100, currentUser)}
                           max={cfaToLocalAmount(lockedCfa, currentUser)}
-                          value={partialReleaseById[esc.id] ?? cfaToLocalAmount(Math.min(1000, lockedCfa), currentUser)}
+                          step="any"
+                          value={partialStr}
                           onChange={(e) =>
-                            setPartialReleaseById({
-                              ...partialReleaseById,
-                              [esc.id]: parseFloat(e.target.value) || 0
+                            setPartialReleaseStrById({
+                              ...partialReleaseStrById,
+                              [esc.id]: e.target.value
                             })
                           }
                           className="w-24 bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl px-2 py-1.5 text-xs"
                         />
                         <button
                           type="button"
-                          onClick={() =>
-                            handleReleaseEscrow(
-                              esc.id,
-                              partialReleaseById[esc.id] ?? cfaToLocalAmount(Math.min(1000, lockedCfa), currentUser),
-                              false
-                            )
-                          }
+                          onClick={() => handleReleaseEscrow(esc.id, partialNum, false)}
                           className="py-1.5 px-3 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] text-[11px] font-bold cursor-pointer"
                         >
-                          Partial Release
+                          {lang === 'fr' ? 'Libération partielle' : 'Partial Release'}
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleReleaseEscrow(esc.id, cfaToLocalAmount(lockedCfa, currentUser), true)}
+                          onClick={() =>
+                            handleReleaseEscrow(esc.id, cfaToLocalAmount(lockedCfa, currentUser), true)
+                          }
                           className="py-1.5 px-3 rounded-full bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
                         >
-                          Mark Complete & Unlock
+                          {lang === 'fr' ? 'Valider & Libérer tout' : 'Mark Complete & Unlock'}
                         </button>
                       </>
                     )}
@@ -1712,7 +2448,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       onClick={() => setDisputingEscrow(esc)}
                       className="py-1.5 px-3 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold cursor-pointer ml-auto"
                     >
-                      Dispute
+                      {lang === 'fr' ? 'Signaler litige' : 'Dispute'}
                     </button>
                   </div>
                 )}
@@ -1739,7 +2475,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 savingsType === 'personal' ? 'bg-[#FF4A70] text-white' : 'text-[#8A767E]'
               }`}
             >
-              <PiggyBank size={14} /> Personal Vaults
+              <PiggyBank size={14} />{' '}
+              {lang === 'fr' ? 'Coffres Personnels' : 'Personal Vaults'}
             </button>
             <button
               type="button"
@@ -1748,32 +2485,35 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 savingsType === 'joint' ? 'bg-[#FF4A70] text-white' : 'text-[#8A767E]'
               }`}
             >
-              <Users size={14} /> Joint Savings
+              <Users size={14} />{' '}
+              {lang === 'fr' ? 'Épargne Conjointe' : 'Joint Savings'}
             </button>
           </div>
 
           {savingsType === 'personal' ? (
             <div className="space-y-3">
               <form onSubmit={handleCreatePersonalVault} className="bg-white border border-[#EFE3DB] rounded-3xl p-4 space-y-2.5 shadow-2xs">
-                <h4 className="text-xs font-extrabold text-[#2D151E]">Create Personal Savings Vault</h4>
+                <h4 className="text-xs font-extrabold text-[#2D151E]">
+                  {lang === 'fr' ? 'Créer un Coffre Personnel' : 'Create Personal Savings Vault'}
+                </h4>
                 <input
                   type="text"
                   required
                   value={personalForm.title}
                   onChange={(e) => setPersonalForm({ ...personalForm, title: e.target.value })}
-                  placeholder="Goal Title (e.g. December Travel Fund)"
+                  placeholder={lang === 'fr' ? 'Objectif (ex: Voyage Décembre)' : 'Goal Title (e.g. December Travel Fund)'}
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
                 />
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="number"
                     min={cfaToLocalAmount(500, currentUser)}
-                    step={currencyMeta.isDecimal ? '0.01' : '500'}
-                    value={personalForm.targetLocal}
+                    step="any"
+                    value={personalForm.targetLocalStr}
                     onChange={(e) =>
-                      setPersonalForm({ ...personalForm, targetLocal: parseFloat(e.target.value) || 0 })
+                      setPersonalForm({ ...personalForm, targetLocalStr: e.target.value })
                     }
-                    placeholder={`Target (${currencyMeta.label})`}
+                    placeholder={lang === 'fr' ? `Objectif (${currencyMeta.label})` : `Target (${currencyMeta.label})`}
                     className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-bold"
                   />
                   <input
@@ -1784,19 +2524,25 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   />
                 </div>
                 <button type="submit" className="w-full py-2.5 rounded-full bg-[#2D151E] text-white text-xs font-bold cursor-pointer">
-                  Create Personal Vault
+                  {lang === 'fr' ? 'Créer le Coffre Personnel' : 'Create Personal Vault'}
                 </button>
               </form>
 
               {personalVaults.map((v) => {
                 const currCfa = v.currentCfa ?? (v.currentSparks || 0) * 500;
                 const tgtCfa = v.targetCfa ?? (v.targetSparks || 0) * 500;
+                const depStr =
+                  depositAmtLocalStrByVault[v.id] !== undefined
+                    ? depositAmtLocalStrByVault[v.id]
+                    : String(cfaToLocalAmount(1000, currentUser));
                 return (
                   <div key={v.id} className="bg-white border border-[#EFE3DB] rounded-3xl p-4 space-y-2.5">
                     <div className="flex justify-between items-center">
                       <div>
                         <p className="text-xs font-extrabold text-[#2D151E]">{v.title}</p>
-                        <p className="text-[10px] text-[#8A767E]">Target Date: {v.targetDate}</p>
+                        <p className="text-[10px] text-[#8A767E]">
+                          {lang === 'fr' ? 'Date cible :' : 'Target Date:'} {v.targetDate}
+                        </p>
                       </div>
                       <strong className="text-xs text-[#FF4A70]">
                         {formatMoney(currCfa, currentUser)} / {formatMoney(tgtCfa, currentUser)}
@@ -1807,11 +2553,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
                         <input
                           type="number"
                           min={cfaToLocalAmount(100, currentUser)}
-                          value={depositAmtLocalByVault[v.id] ?? cfaToLocalAmount(1000, currentUser)}
+                          step="any"
+                          value={depStr}
                           onChange={(e) =>
-                            setDepositAmtLocalByVault({
-                              ...depositAmtLocalByVault,
-                              [v.id]: parseFloat(e.target.value) || 0
+                            setDepositAmtLocalStrByVault({
+                              ...depositAmtLocalStrByVault,
+                              [v.id]: e.target.value
                             })
                           }
                           className="w-24 bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl px-2.5 py-1.5 text-xs"
@@ -1821,7 +2568,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                           onClick={() => handleDepositVault(v.id, false)}
                           className="py-1.5 px-3 rounded-full bg-[#FF4A70] text-white text-[11px] font-bold cursor-pointer"
                         >
-                          Deposit
+                          {lang === 'fr' ? 'Déposer' : 'Deposit'}
                         </button>
                         {currCfa > 0 && (
                           <button
@@ -1833,7 +2580,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                             }}
                             className="py-1.5 px-3 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] text-[11px] font-bold cursor-pointer ml-auto"
                           >
-                            Withdraw All
+                            {lang === 'fr' ? 'Tout retirer' : 'Withdraw All'}
                           </button>
                         )}
                       </div>
@@ -1846,39 +2593,135 @@ export const WalletView: React.FC<WalletViewProps> = ({
             <div className="space-y-3">
               <form onSubmit={handleCreateJointVault} className="bg-white border border-[#EFE3DB] rounded-3xl p-4 space-y-2.5 shadow-2xs">
                 <h4 className="text-xs font-extrabold text-[#2D151E]">
-                  Start Joint Savings (2+ People)
+                  {lang === 'fr' ? 'Démarrer une Épargne Conjointe (2+ Personnes)' : 'Start Joint Savings (2+ People)'}
                 </h4>
-                <p className="text-[11px] text-[#8A767E]">
-                  Starts immediately with 2+ people. Every involved member can see the joint balance & joint history, and all must agree before withdrawal.
-                </p>
-                <MemberLookupInput
-                  required
-                  currentUserId={currentUser.id}
-                  value={jointForm.partnerQuery}
-                  onChange={(val) => setJointForm({ ...jointForm, partnerQuery: val })}
-                  placeholder="Pick partner #2 (@username or Wallet ID) *"
-                />
-                <MemberLookupInput
-                  currentUserId={currentUser.id}
-                  value={jointForm.extraPartnerQuery}
-                  onChange={(val) => setJointForm({ ...jointForm, extraPartnerQuery: val })}
-                  placeholder="Optional partner #3 (@username or Wallet ID)"
-                />
+
+                {/* Contract Mode Selector (Item 16) */}
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-bold text-[#8A767E]">
+                    {lang === 'fr' ? 'Mode de contrôle du contrat' : 'Contract Governance Mode'}
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setJointForm({ ...jointForm, contractMode: 'all_agree' })}
+                      className={`p-2.5 rounded-2xl border text-left transition cursor-pointer ${
+                        jointForm.contractMode === 'all_agree'
+                          ? 'bg-[#FF4A70]/10 border-[#FF4A70]'
+                          : 'bg-[#FAF4F0] border-[#E5D7CE]'
+                      }`}
+                    >
+                      <p className="text-xs font-extrabold text-[#2D151E]">
+                        {lang === 'fr' ? '1. Accord Unanime' : '1. Unanimous Approval'}
+                      </p>
+                      <p className="text-[10px] text-[#8A767E] mt-0.5">
+                        {lang === 'fr'
+                          ? 'Tous les membres doivent approuver avant tout retrait.'
+                          : 'All members must agree before funds can be withdrawn.'}
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setJointForm({ ...jointForm, contractMode: 'controlled_percentage' })}
+                      className={`p-2.5 rounded-2xl border text-left transition cursor-pointer ${
+                        jointForm.contractMode === 'controlled_percentage'
+                          ? 'bg-[#7C3AED]/10 border-[#7C3AED]'
+                          : 'bg-[#FAF4F0] border-[#E5D7CE]'
+                      }`}
+                    >
+                      <p className="text-xs font-extrabold text-[#2D151E]">
+                        {lang === 'fr' ? '2. Accès Contrôlé (Admin + %/jour)' : '2. Controlled Access (Admin + %/day)'}
+                      </p>
+                      <p className="text-[10px] text-[#8A767E] mt-0.5">
+                        {lang === 'fr'
+                          ? 'Vous restez Admin (100%). Les membres retirent jusqu’à leur % quotidien avec motif obligatoire.'
+                          : 'Creator has full Admin control. Members withdraw up to a daily % limit with mandatory reason.'}
+                      </p>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <MemberLookupInput
+                    required
+                    lang={lang}
+                    currentUserId={currentUser.id}
+                    value={jointForm.partnerQuery}
+                    onChange={(val) => setJointForm({ ...jointForm, partnerQuery: val })}
+                    placeholder={
+                      lang === 'fr'
+                        ? 'Choisir le partenaire #2 (@pseudo ou ID) *'
+                        : 'Pick partner #2 (@username or Wallet ID) *'
+                    }
+                  />
+                  {jointForm.contractMode === 'controlled_percentage' && (
+                    <div className="flex items-center gap-2 bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl px-3 py-2">
+                      <span className="text-[11px] font-bold text-[#5C454F] flex-1">
+                        {lang === 'fr'
+                          ? 'Limite quotidienne Partenaire #2 (%) :'
+                          : 'Partner #2 Daily Withdrawal Limit (%):'}
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="any"
+                        value={jointForm.partnerPctStr}
+                        onChange={(e) => setJointForm({ ...jointForm, partnerPctStr: e.target.value })}
+                        className="w-20 bg-white border border-[#E5D7CE] rounded-lg px-2 py-1 text-xs font-extrabold text-right text-[#2D151E]"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <MemberLookupInput
+                    lang={lang}
+                    currentUserId={currentUser.id}
+                    value={jointForm.extraPartnerQuery}
+                    onChange={(val) => setJointForm({ ...jointForm, extraPartnerQuery: val })}
+                    placeholder={
+                      lang === 'fr'
+                        ? 'Partenaire #3 facultatif (@pseudo ou ID)'
+                        : 'Optional partner #3 (@username or Wallet ID)'
+                    }
+                  />
+                  {jointForm.contractMode === 'controlled_percentage' && jointForm.extraPartnerQuery.trim() && (
+                    <div className="flex items-center gap-2 bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl px-3 py-2">
+                      <span className="text-[11px] font-bold text-[#5C454F] flex-1">
+                        {lang === 'fr'
+                          ? 'Limite quotidienne Partenaire #3 (%) :'
+                          : 'Partner #3 Daily Withdrawal Limit (%):'}
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="any"
+                        value={jointForm.extraPartnerPctStr}
+                        onChange={(e) => setJointForm({ ...jointForm, extraPartnerPctStr: e.target.value })}
+                        className="w-20 bg-white border border-[#E5D7CE] rounded-lg px-2 py-1 text-xs font-extrabold text-right text-[#2D151E]"
+                      />
+                    </div>
+                  )}
+                </div>
+
                 <input
                   type="text"
                   required
                   value={jointForm.title}
                   onChange={(e) => setJointForm({ ...jointForm, title: e.target.value })}
-                  placeholder="Shared Goal (e.g. Apartment Deposit)"
+                  placeholder={lang === 'fr' ? 'Objectif commun (ex: Caution Appartement)' : 'Shared Goal (e.g. Apartment Deposit)'}
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
                 />
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="number"
                     min={cfaToLocalAmount(1000, currentUser)}
-                    value={jointForm.targetLocal}
+                    step="any"
+                    value={jointForm.targetLocalStr}
                     onChange={(e) =>
-                      setJointForm({ ...jointForm, targetLocal: parseFloat(e.target.value) || 0 })
+                      setJointForm({ ...jointForm, targetLocalStr: e.target.value })
                     }
                     className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-bold"
                   />
@@ -1890,7 +2733,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   />
                 </div>
                 <button type="submit" className="w-full py-2.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-xs font-bold cursor-pointer">
-                  Create Joint Savings Vault
+                  {lang === 'fr' ? 'Créer le Coffre Conjoint' : 'Create Joint Savings Vault'}
                 </button>
               </form>
 
@@ -1900,42 +2743,101 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   [jv.creatorId]: (jv.creatorContributedSparks || 0) * 500,
                   [jv.partnerId]: (jv.partnerContributedSparks || 0) * 500
                 };
-                const totalSavedCfa = members.reduce((sum, id) => sum + (contribMap[id] || 0), 0);
+                const totalSavedCfa = storage.getJointVaultTotalCfa(jv);
                 const targetCfa = jv.targetCfa ?? (jv.targetSparks || 0) * 500;
+                const isControlled = jv.contractMode === 'controlled_percentage';
+                const isCreator = currentUser.id === jv.creatorId;
                 const iApproved = Boolean(jv.withdrawalApprovals[currentUser.id]);
                 const approvedCount = members.filter((id) => Boolean(jv.withdrawalApprovals[id])).length;
                 const jointTxs = jv.transactions || [];
+
+                const myRemainingDailyCfa = isControlled
+                  ? storage.getMemberRemainingDailyAllowanceCfa(jv, currentUser.id)
+                  : totalSavedCfa;
+                const myPctLimit = isCreator ? 100 : jv.memberDailyPercentLimits?.[currentUser.id] ?? 0;
+
+                const depStr =
+                  depositAmtLocalStrByVault[jv.id] !== undefined
+                    ? depositAmtLocalStrByVault[jv.id]
+                    : String(cfaToLocalAmount(1000, currentUser));
+
+                const ctrlWithdrawStr =
+                  ctrlWithdrawAmtStrByVault[jv.id] !== undefined
+                    ? ctrlWithdrawAmtStrByVault[jv.id]
+                    : '';
 
                 return (
                   <div key={jv.id} className="bg-white border border-[#EFE3DB] rounded-3xl p-4 space-y-3 shadow-2xs">
                     <div className="flex justify-between items-start gap-2">
                       <div>
-                        <p className="text-xs font-extrabold text-[#2D151E]">{jv.title}</p>
-                        <p className="text-[10px] text-[#8A767E]">
-                          {members.length} members · Target: {formatMoney(targetCfa, currentUser)}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="text-xs font-extrabold text-[#2D151E]">{jv.title}</p>
+                          <span
+                            className={`text-[9px] font-extrabold px-2 py-0.5 rounded-full uppercase ${
+                              isControlled
+                                ? 'bg-[#7C3AED]/10 text-[#7C3AED] border border-[#7C3AED]/20'
+                                : 'bg-amber-50 text-amber-800 border border-amber-200'
+                            }`}
+                          >
+                            {isControlled
+                              ? lang === 'fr'
+                                ? 'Accès Contrôlé'
+                                : 'Controlled Access'
+                              : lang === 'fr'
+                              ? 'Accord Unanime'
+                              : 'All-Agree'}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-[#8A767E] mt-0.5">
+                          {members.length} {lang === 'fr' ? 'membres' : 'members'} ·{' '}
+                          {lang === 'fr' ? 'Objectif :' : 'Target:'} {formatMoney(targetCfa, currentUser)}
                         </p>
                       </div>
                       <div className="text-right">
                         <span className="text-xs font-black text-[#FF4A70] block">
                           {formatMoney(totalSavedCfa, currentUser)}
                         </span>
-                        <span className="text-[10px] text-[#8A767E]">Joint Balance</span>
+                        <span className="text-[10px] text-[#8A767E]">
+                          {lang === 'fr' ? 'Solde Conjoint' : 'Joint Balance'}
+                        </span>
                       </div>
                     </div>
 
-                    {/* Per-member contribution summary */}
-                    <div className="bg-[#FAF4F0] border border-[#EFE3DB] rounded-2xl p-2.5 space-y-1 text-[11px]">
+                    {/* Per-member contribution & limit summary */}
+                    <div className="bg-[#FAF4F0] border border-[#EFE3DB] rounded-2xl p-2.5 space-y-1.5 text-[11px]">
                       {members.map((mid) => {
                         const u = allUsers.find((usr) => usr.id === mid);
                         const name =
                           u?.displayName ||
                           (mid === jv.creatorId ? jv.creatorName : mid === jv.partnerId ? jv.partnerName : 'Member');
+                        const pct = mid === jv.creatorId ? 100 : jv.memberDailyPercentLimits?.[mid] ?? 0;
+                        const remCfa = isControlled
+                          ? storage.getMemberRemainingDailyAllowanceCfa(jv, mid)
+                          : 0;
                         return (
-                          <div key={mid} className="flex items-center justify-between">
-                            <span className="text-[#2D151E] font-semibold">
-                              {name} {jv.withdrawalApprovals[mid] ? '✓ Approved' : ''}
-                            </span>
-                            <span className="font-bold text-[#8A767E]">
+                          <div key={mid} className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                              <span className="text-[#2D151E] font-semibold truncate">
+                                {name}{' '}
+                                {!isControlled && jv.withdrawalApprovals[mid]
+                                  ? lang === 'fr'
+                                    ? '✓ Approuvé'
+                                    : '✓ Approved'
+                                  : ''}
+                              </span>
+                              {mid === jv.creatorId && isControlled && (
+                                <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded-full bg-[#2D151E] text-white">
+                                  {lang === 'fr' ? 'Admin (100%)' : 'Admin (100%)'}
+                                </span>
+                              )}
+                              {mid !== jv.creatorId && isControlled && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-white border border-[#E5D7CE] text-[#7C3AED]">
+                                  {pct}%/{lang === 'fr' ? 'jour' : 'day'} ({formatMoney(remCfa, currentUser)}{' '}
+                                  {lang === 'fr' ? 'dispo' : 'left'})
+                                </span>
+                              )}
+                            </div>
+                            <span className="font-bold text-[#8A767E] shrink-0">
                               {formatMoney(contribMap[mid] || 0, currentUser)}
                             </span>
                           </div>
@@ -1944,16 +2846,18 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     </div>
 
                     {jv.status === 'active' && (
-                      <div className="space-y-2">
+                      <div className="space-y-2.5">
+                        {/* Deposit / Contribute row */}
                         <div className="flex items-center gap-2">
                           <input
                             type="number"
                             min={cfaToLocalAmount(100, currentUser)}
-                            value={depositAmtLocalByVault[jv.id] ?? cfaToLocalAmount(1000, currentUser)}
+                            step="any"
+                            value={depStr}
                             onChange={(e) =>
-                              setDepositAmtLocalByVault({
-                                ...depositAmtLocalByVault,
-                                [jv.id]: parseFloat(e.target.value) || 0
+                              setDepositAmtLocalStrByVault({
+                                ...depositAmtLocalStrByVault,
+                                [jv.id]: e.target.value
                               })
                             }
                             className="w-24 bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl px-2.5 py-1.5 text-xs"
@@ -1963,9 +2867,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
                             onClick={() => handleDepositVault(jv.id, true)}
                             className="py-1.5 px-3 rounded-full bg-[#FF4A70] text-white text-[11px] font-bold cursor-pointer"
                           >
-                            Contribute
+                            {lang === 'fr' ? 'Contribuer' : 'Contribute'}
                           </button>
-                          {totalSavedCfa > 0 && (
+
+                          {!isControlled && totalSavedCfa > 0 && (
                             <button
                               type="button"
                               disabled={iApproved}
@@ -1976,36 +2881,289 @@ export const WalletView: React.FC<WalletViewProps> = ({
                               }}
                               className="py-1.5 px-3 rounded-full bg-[#2D151E] text-white text-[11px] font-bold cursor-pointer ml-auto disabled:opacity-50"
                             >
-                              {iApproved ? `Agreed (${approvedCount}/${members.length})` : 'Agree to Withdraw'}
+                              {iApproved
+                                ? lang === 'fr'
+                                  ? `Approuvé (${approvedCount}/${members.length})`
+                                  : `Agreed (${approvedCount}/${members.length})`
+                                : lang === 'fr'
+                                ? 'Approuver Retrait'
+                                : 'Agree to Withdraw'}
                             </button>
                           )}
                         </div>
-                        <p className="text-[10px] text-[#8A767E]">
-                          All {members.length} involved members must agree ({approvedCount}/{members.length}) before withdrawal.
-                        </p>
+
+                        {!isControlled ? (
+                          <p className="text-[10px] text-[#8A767E]">
+                            {lang === 'fr'
+                              ? `Les ${members.length} membres doivent approuver (${approvedCount}/${members.length}) avant le retrait.`
+                              : `All ${members.length} involved members must agree (${approvedCount}/${members.length}) before withdrawal.`}
+                          </p>
+                        ) : (
+                          /* Controlled Mode Withdrawal Box */
+                          <div className="p-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] space-y-2">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="font-bold text-[#2D151E]">
+                                {isCreator
+                                  ? lang === 'fr'
+                                    ? 'Retrait Admin (jusqu’à 100%)'
+                                    : 'Admin Withdrawal (up to 100%)'
+                                  : lang === 'fr'
+                                  ? `Retrait Membre (max ${myPctLimit}%/jour)`
+                                  : `Member Withdrawal (max ${myPctLimit}%/day)`}
+                              </span>
+                              <span className="font-extrabold text-[#7C3AED]">
+                                {lang === 'fr' ? 'Max dispo :' : 'Max today:'}{' '}
+                                {formatMoney(myRemainingDailyCfa, currentUser)}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <input
+                                type="number"
+                                min={1}
+                                step="any"
+                                value={ctrlWithdrawStr}
+                                onChange={(e) =>
+                                  setCtrlWithdrawAmtStrByVault((prev) => ({
+                                    ...prev,
+                                    [jv.id]: e.target.value
+                                  }))
+                                }
+                                placeholder={
+                                  lang === 'fr'
+                                    ? `Montant (${currencyMeta.label})`
+                                    : `Amount (${currencyMeta.label})`
+                                }
+                                className="bg-white border border-[#E5D7CE] rounded-xl px-2.5 py-2 text-xs font-bold text-[#2D151E]"
+                              />
+                              <input
+                                type="text"
+                                value={ctrlWithdrawReasonByVault[jv.id] || ''}
+                                onChange={(e) =>
+                                  setCtrlWithdrawReasonByVault((prev) => ({
+                                    ...prev,
+                                    [jv.id]: e.target.value
+                                  }))
+                                }
+                                placeholder={
+                                  lang === 'fr'
+                                    ? 'Motif obligatoire du retrait *'
+                                    : 'Mandatory withdrawal reason *'
+                                }
+                                className="bg-white border border-[#E5D7CE] rounded-xl px-2.5 py-2 text-xs text-[#2D151E]"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              disabled={totalSavedCfa <= 0 || (!isCreator && myRemainingDailyCfa <= 0)}
+                              onClick={() => handleControlledJointWithdraw(jv)}
+                              className="w-full py-2 rounded-full bg-[#2D151E] text-white text-[11px] font-extrabold cursor-pointer disabled:opacity-45"
+                            >
+                              {lang === 'fr'
+                                ? 'Retirer vers mon Portefeuille'
+                                : 'Withdraw to My Wallet'}
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Creator Admin Controls (Add Members & Edit % Limits / Mode) */}
+                        {isCreator && (
+                          <div className="space-y-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCtrlAdminOpenByVault((prev) => ({
+                                  ...prev,
+                                  [jv.id]: !prev[jv.id]
+                                }))
+                              }
+                              className="text-[11px] font-bold text-[#7C3AED] flex items-center gap-1 cursor-pointer"
+                            >
+                              <Settings size={12} />
+                              <span>
+                                {ctrlAdminOpenByVault[jv.id]
+                                  ? lang === 'fr'
+                                    ? 'Masquer les paramètres Admin'
+                                    : 'Hide Creator Admin Controls'
+                                  : lang === 'fr'
+                                  ? 'Gérer membres & limites % (Admin)'
+                                  : 'Manage Members & Daily % Limits (Creator Admin)'}
+                              </span>
+                            </button>
+
+                            {ctrlAdminOpenByVault[jv.id] && (
+                              <div className="p-3 rounded-2xl bg-white border border-[#E5D7CE] space-y-3">
+                                {/* Add Member */}
+                                <div className="space-y-2">
+                                  <p className="text-[11px] font-extrabold text-[#2D151E] flex items-center gap-1">
+                                    <UserPlus size={12} className="text-[#FF4A70]" />
+                                    <span>{lang === 'fr' ? 'Ajouter un membre' : 'Add Member to Contract'}</span>
+                                  </p>
+                                  <MemberLookupInput
+                                    lang={lang}
+                                    currentUserId={currentUser.id}
+                                    value={addMemberQueryByVault[jv.id] || ''}
+                                    onChange={(val) =>
+                                      setAddMemberQueryByVault((prev) => ({ ...prev, [jv.id]: val }))
+                                    }
+                                    placeholder={
+                                      lang === 'fr' ? 'Chercher membre (@pseudo)...' : 'Search member (@username)...'
+                                    }
+                                  />
+                                  <div className="flex items-center gap-2">
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={100}
+                                      step="any"
+                                      value={addMemberPctStrByVault[jv.id] ?? '10'}
+                                      onChange={(e) =>
+                                        setAddMemberPctStrByVault((prev) => ({
+                                          ...prev,
+                                          [jv.id]: e.target.value
+                                        }))
+                                      }
+                                      className="w-24 bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl px-2.5 py-1.5 text-xs font-bold"
+                                      placeholder="%"
+                                    />
+                                    <span className="text-[10px] text-[#8A767E]">
+                                      {lang === 'fr' ? '% max / jour' : '% daily limit'}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleAddJointMember(jv)}
+                                      className="ml-auto py-1.5 px-3 rounded-full bg-[#FF4A70] text-white text-[11px] font-bold cursor-pointer"
+                                    >
+                                      {lang === 'fr' ? 'Ajouter' : 'Add Member'}
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {/* Adjust Existing Member Limits & Contract Mode */}
+                                <div className="border-t border-[#EFE3DB] pt-2.5 space-y-2">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-extrabold text-[#2D151E]">
+                                      {lang === 'fr' ? 'Mode du contrat :' : 'Contract Mode:'}
+                                    </span>
+                                    <select
+                                      value={editModeByVault[jv.id] || jv.contractMode || 'all_agree'}
+                                      onChange={(e) =>
+                                        setEditModeByVault((prev) => ({
+                                          ...prev,
+                                          [jv.id]: e.target.value as JointSavingsContractMode
+                                        }))
+                                      }
+                                      className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-lg px-2 py-1 text-[11px] font-bold text-[#2D151E]"
+                                    >
+                                      <option value="all_agree">
+                                        {lang === 'fr' ? 'Accord Unanime' : 'Unanimous Approval'}
+                                      </option>
+                                      <option value="controlled_percentage">
+                                        {lang === 'fr' ? 'Accès Contrôlé (%/jour)' : 'Controlled (Daily %)'}
+                                      </option>
+                                    </select>
+                                  </div>
+
+                                  {members
+                                    .filter((mid) => mid !== jv.creatorId)
+                                    .map((mid) => {
+                                      const u = allUsers.find((usr) => usr.id === mid);
+                                      const name =
+                                        u?.displayName || (mid === jv.partnerId ? jv.partnerName : 'Member');
+                                      const draftPct =
+                                        editLimitsByVault[jv.id]?.[mid] !== undefined
+                                          ? editLimitsByVault[jv.id][mid]
+                                          : String(jv.memberDailyPercentLimits?.[mid] ?? 10);
+                                      return (
+                                        <div key={mid} className="flex items-center justify-between gap-2 text-[11px]">
+                                          <span className="font-semibold text-[#2D151E] truncate">{name}</span>
+                                          <div className="flex items-center gap-1.5">
+                                            <input
+                                              type="number"
+                                              min={0}
+                                              max={100}
+                                              step="any"
+                                              value={draftPct}
+                                              onChange={(e) =>
+                                                setEditLimitsByVault((prev) => ({
+                                                  ...prev,
+                                                  [jv.id]: {
+                                                    ...(prev[jv.id] || {}),
+                                                    [mid]: e.target.value
+                                                  }
+                                                }))
+                                              }
+                                              className="w-16 bg-[#FAF4F0] border border-[#E5D7CE] rounded-lg px-2 py-1 text-xs font-bold text-right"
+                                            />
+                                            <span className="text-[#8A767E]">%/{lang === 'fr' ? 'j' : 'd'}</span>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveControlledLimits(jv)}
+                                    className="w-full py-2 rounded-full bg-[#7C3AED] text-white text-[11px] font-bold cursor-pointer"
+                                  >
+                                    {lang === 'fr' ? 'Enregistrer les paramètres' : 'Save Contract Settings'}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
 
                     {/* Joint Savings Only Transaction History */}
                     <div className="border-t border-[#EFE3DB] pt-2.5 space-y-1.5">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-[#8A767E] block">
-                        Joint Savings History ({jointTxs.length})
+                        {lang === 'fr' ? 'Historique Conjoint' : 'Joint Savings History'} ({jointTxs.length})
                       </span>
                       {jointTxs.length === 0 ? (
-                        <p className="text-[10px] text-[#8A767E]">No joint deposits or withdrawals yet.</p>
+                        <p className="text-[10px] text-[#8A767E]">
+                          {lang === 'fr'
+                            ? 'Aucun dépôt ou retrait conjoint pour le moment.'
+                            : 'No joint deposits or withdrawals yet.'}
+                        </p>
                       ) : (
-                        <div className="space-y-1 max-h-36 overflow-y-auto">
+                        <div className="space-y-1.5 max-h-48 overflow-y-auto">
                           {jointTxs.map((jtx) => (
                             <div
                               key={jtx.id}
-                              className="flex items-center justify-between text-[11px] bg-[#FAF4F0] px-2.5 py-1.5 rounded-xl"
+                              className="text-[11px] bg-[#FAF4F0] px-2.5 py-2 rounded-xl space-y-0.5"
                             >
-                              <span className="text-[#2D151E] truncate">
-                                {jtx.userName} · {jtx.type === 'deposit' ? 'Deposited' : 'Withdrew'}
-                              </span>
-                              <span className={`font-bold ${jtx.type === 'deposit' ? 'text-emerald-600' : 'text-[#FF4A70]'}`}>
-                                {jtx.type === 'deposit' ? '+' : '-'}{formatMoney(jtx.cfaAmount, currentUser)}
-                              </span>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[#2D151E] font-semibold truncate">
+                                  {jtx.userName} ·{' '}
+                                  {jtx.type === 'deposit'
+                                    ? lang === 'fr'
+                                      ? 'Dépôt'
+                                      : 'Deposited'
+                                    : lang === 'fr'
+                                    ? 'Retrait'
+                                    : 'Withdrew'}
+                                </span>
+                                <span className={`font-bold shrink-0 ${jtx.type === 'deposit' ? 'text-emerald-600' : 'text-[#FF4A70]'}`}>
+                                  {jtx.type === 'deposit' ? '+' : '-'}{formatMoney(jtx.cfaAmount, currentUser)}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 text-[10px] text-[#8A767E]">
+                                <span>
+                                  {new Date(jtx.createdAt).toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-US', {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit'
+                                  })}
+                                </span>
+                                {jtx.reason && (
+                                  <span className="text-[#5C454F] italic truncate max-w-[220px]">
+                                    {lang === 'fr' ? 'Motif :' : 'Reason:'} &ldquo;{jtx.reason}&rdquo;
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           ))}
                         </div>
@@ -2024,9 +3182,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
         <div className="space-y-4">
           <div className="grid grid-cols-3 gap-1.5 p-1 bg-white border border-[#EFE3DB] rounded-2xl text-xs font-bold">
             {[
-              { id: 'received', label: `Received (${receivedAllowances.length})` },
-              { id: 'sent', label: `Sent (${sentAllowances.length})` },
-              { id: 'send', label: '+ New Gift' }
+              { id: 'received', label: `${lang === 'fr' ? 'Reçus' : 'Received'} (${receivedAllowances.length})` },
+              { id: 'sent', label: `${lang === 'fr' ? 'Envoyés' : 'Sent'} (${sentAllowances.length})` },
+              { id: 'send', label: lang === 'fr' ? '+ Nouveau Don' : '+ New Gift' }
             ].map((sub) => (
               <button
                 key={sub.id}
@@ -2046,33 +3204,44 @@ export const WalletView: React.FC<WalletViewProps> = ({
               <div>
                 <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
                   <Gift size={16} className="text-[#7C3AED]" />
-                  <span>Send Scheduled Allowance Gift</span>
+                  <span>
+                    {lang === 'fr' ? 'Envoyer un Don / Allocation Programmé' : 'Send Scheduled Allowance Gift'}
+                  </span>
                 </h3>
                 <p className="text-[11px] text-[#8A767E] mt-0.5">
-                  Control how much the recipient can withdraw hourly, daily, or all on a set date. Unused funds roll over automatically, and you stay in full control.
+                  {lang === 'fr'
+                    ? 'Contrôlez le plafond retirable par heure, par jour ou à une date précise. Les montants non utilisés s’accumulent.'
+                    : 'Control how much the recipient can withdraw hourly, daily, or all on a set date. Unused funds roll over automatically, and you stay in full control.'}
                 </p>
               </div>
 
               <MemberLookupInput
                 required
+                lang={lang}
                 currentUserId={currentUser.id}
                 value={allowanceForm.recipientQuery}
                 onChange={(val) => setAllowanceForm({ ...allowanceForm, recipientQuery: val })}
-                placeholder="Pick recipient (@username or Wallet ID)"
+                placeholder={
+                  lang === 'fr'
+                    ? 'Choisir un bénéficiaire (@pseudo ou ID)'
+                    : 'Pick recipient (@username or Wallet ID)'
+                }
               />
 
               <div>
                 <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
-                  Total Gift Pool ({currencyMeta.label})
+                  {lang === 'fr'
+                    ? `Enveloppe Totale (${currencyMeta.label})`
+                    : `Total Gift Pool (${currencyMeta.label})`}
                 </label>
                 <input
                   type="number"
                   min={cfaToLocalAmount(500, currentUser)}
-                  step={currencyMeta.isDecimal ? '0.01' : '100'}
+                  step="any"
                   required
-                  value={allowanceForm.totalLocal}
+                  value={allowanceForm.totalLocalStr}
                   onChange={(e) =>
-                    setAllowanceForm({ ...allowanceForm, totalLocal: parseFloat(e.target.value) || 0 })
+                    setAllowanceForm({ ...allowanceForm, totalLocalStr: e.target.value })
                   }
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-bold text-[#2D151E]"
                 />
@@ -2080,13 +3249,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
               <div>
                 <label className="block text-[11px] font-bold text-[#8A767E] mb-1.5">
-                  Disbursement Schedule
+                  {lang === 'fr' ? 'Calendrier de décaissement' : 'Disbursement Schedule'}
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
-                    { id: 'hourly', label: 'Hourly Limit' },
-                    { id: 'daily', label: 'Daily Limit' },
-                    { id: 'target_date', label: 'Full on Date' }
+                    { id: 'hourly', label: lang === 'fr' ? 'Par Heure' : 'Hourly Limit' },
+                    { id: 'daily', label: lang === 'fr' ? 'Par Jour' : 'Daily Limit' },
+                    { id: 'target_date', label: lang === 'fr' ? 'Date Fixe' : 'Full on Date' }
                   ].map((opt) => (
                     <button
                       key={opt.id}
@@ -2109,7 +3278,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
               {allowanceForm.scheduleType === 'target_date' ? (
                 <div>
                   <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
-                    Full Release Date
+                    {lang === 'fr' ? 'Date de déblocage complet' : 'Full Release Date'}
                   </label>
                   <input
                     type="date"
@@ -2122,16 +3291,18 @@ export const WalletView: React.FC<WalletViewProps> = ({
               ) : (
                 <div>
                   <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
-                    Max Withdrawable per {allowanceForm.scheduleType === 'hourly' ? 'Hour' : 'Day'} ({currencyMeta.label})
+                    {lang === 'fr'
+                      ? `Plafond par ${allowanceForm.scheduleType === 'hourly' ? 'heure' : 'jour'} (${currencyMeta.label})`
+                      : `Max Withdrawable per ${allowanceForm.scheduleType === 'hourly' ? 'Hour' : 'Day'} (${currencyMeta.label})`}
                   </label>
                   <input
                     type="number"
                     min={cfaToLocalAmount(100, currentUser)}
-                    step={currencyMeta.isDecimal ? '0.01' : '100'}
+                    step="any"
                     required
-                    value={allowanceForm.perPeriodLocal}
+                    value={allowanceForm.perPeriodLocalStr}
                     onChange={(e) =>
-                      setAllowanceForm({ ...allowanceForm, perPeriodLocal: parseFloat(e.target.value) || 0 })
+                      setAllowanceForm({ ...allowanceForm, perPeriodLocalStr: e.target.value })
                     }
                     className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-bold text-[#2D151E]"
                   />
@@ -2142,16 +3313,21 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 type="text"
                 value={allowanceForm.note}
                 onChange={(e) => setAllowanceForm({ ...allowanceForm, note: e.target.value })}
-                placeholder="Note (e.g. Monthly upkeep / Transport)"
+                placeholder={lang === 'fr' ? 'Note (ex: Argent de poche / Transport)' : 'Note (e.g. Monthly upkeep / Transport)'}
                 className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
               />
 
               <button
                 type="submit"
-                disabled={availableBalanceCfa < localToCfaAmount(allowanceForm.totalLocal, currentUser)}
+                disabled={
+                  allowanceTotalLocalNum <= 0 ||
+                  availableBalanceCfa < localToCfaAmount(allowanceTotalLocalNum, currentUser)
+                }
                 className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#7C3AED] to-[#EC4899] text-white font-extrabold text-xs cursor-pointer disabled:opacity-50"
               >
-                Send {formatMoney(localToCfaAmount(allowanceForm.totalLocal, currentUser), currentUser)} Allowance
+                {lang === 'fr' ? 'Envoyer l’allocation de' : 'Send'}{' '}
+                {formatMoney(localToCfaAmount(allowanceTotalLocalNum, currentUser), currentUser)}{' '}
+                {lang === 'fr' ? '' : 'Allowance'}
               </button>
             </form>
           )}
@@ -2160,22 +3336,46 @@ export const WalletView: React.FC<WalletViewProps> = ({
             <div className="space-y-3">
               {receivedAllowances.length === 0 ? (
                 <div className="bg-white border border-[#EFE3DB] rounded-3xl p-6 text-center text-xs text-[#8A767E]">
-                  No scheduled allowance gifts received yet.
+                  {lang === 'fr'
+                    ? 'Aucune allocation programmée reçue pour le moment.'
+                    : 'No scheduled allowance gifts received yet.'}
                 </div>
               ) : (
                 receivedAllowances.map((gift) => {
                   const statusInfo = storage.computeAllowanceStatus(gift);
+                  const wStr =
+                    withdrawAllowanceAmtStrById[gift.id] !== undefined
+                      ? withdrawAllowanceAmtStrById[gift.id]
+                      : String(cfaToLocalAmount(statusInfo.withdrawableNowCfa, currentUser));
+                  const wNum = parseFloat(wStr) || 0;
+
+                  const exStr =
+                    extraReqAmtStrById[gift.id] !== undefined
+                      ? extraReqAmtStrById[gift.id]
+                      : String(cfaToLocalAmount(Math.min(2000, statusInfo.remainingPoolCfa), currentUser));
+                  const exNum = parseFloat(exStr) || 0;
+
                   return (
                     <div key={gift.id} className="bg-white border border-[#EFE3DB] rounded-3xl p-4 space-y-3 shadow-2xs">
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <p className="text-xs font-extrabold text-[#2D151E]">
-                            From {gift.gifterName}
+                            {lang === 'fr' ? `De ${gift.gifterName}` : `From ${gift.gifterName}`}
                           </p>
                           <p className="text-[11px] text-[#8A767E]">
                             {gift.scheduleType === 'target_date'
-                              ? `Full payout on ${gift.releaseDate}`
-                              : `${formatMoney(gift.allowancePerPeriodCfa, currentUser)} / ${gift.scheduleType === 'hourly' ? 'hr' : 'day'} (unused rolls over)`}
+                              ? lang === 'fr'
+                                ? `Déblocage total le ${gift.releaseDate}`
+                                : `Full payout on ${gift.releaseDate}`
+                              : `${formatMoney(gift.allowancePerPeriodCfa, currentUser)} / ${
+                                  gift.scheduleType === 'hourly'
+                                    ? lang === 'fr'
+                                      ? 'h'
+                                      : 'hr'
+                                    : lang === 'fr'
+                                    ? 'jour'
+                                    : 'day'
+                                } (${lang === 'fr' ? 'cumulable' : 'unused rolls over'})`}
                           </p>
                           {gift.note && <p className="text-[11px] text-[#5C454F] mt-0.5 italic">"{gift.note}"</p>}
                         </div>
@@ -2186,15 +3386,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
                       <div className="grid grid-cols-3 gap-2 text-center bg-[#FAF4F0] rounded-2xl p-2.5 text-[11px]">
                         <div>
-                          <span className="text-[#8A767E] block">Pool Left</span>
+                          <span className="text-[#8A767E] block">{lang === 'fr' ? 'Reste Total' : 'Pool Left'}</span>
                           <strong className="text-[#2D151E]">{formatMoney(statusInfo.remainingPoolCfa, currentUser)}</strong>
                         </div>
                         <div>
-                          <span className="text-[#8A767E] block">Withdrawn</span>
+                          <span className="text-[#8A767E] block">{lang === 'fr' ? 'Retiré' : 'Withdrawn'}</span>
                           <strong className="text-[#5C454F]">{formatMoney(gift.withdrawnCfa, currentUser)}</strong>
                         </div>
                         <div>
-                          <span className="text-[#8A767E] block">Due Now</span>
+                          <span className="text-[#8A767E] block">{lang === 'fr' ? 'Dispo' : 'Due Now'}</span>
                           <strong className="text-emerald-600">{formatMoney(statusInfo.withdrawableNowCfa, currentUser)}</strong>
                         </div>
                       </div>
@@ -2208,14 +3408,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
                                   type="number"
                                   min={cfaToLocalAmount(100, currentUser)}
                                   max={cfaToLocalAmount(statusInfo.withdrawableNowCfa, currentUser)}
-                                  value={
-                                    withdrawAllowanceAmtById[gift.id] ??
-                                    cfaToLocalAmount(statusInfo.withdrawableNowCfa, currentUser)
-                                  }
+                                  step="any"
+                                  value={wStr}
                                   onChange={(e) =>
-                                    setWithdrawAllowanceAmtById({
-                                      ...withdrawAllowanceAmtById,
-                                      [gift.id]: parseFloat(e.target.value) || 0
+                                    setWithdrawAllowanceAmtStrById({
+                                      ...withdrawAllowanceAmtStrById,
+                                      [gift.id]: e.target.value
                                     })
                                   }
                                   className="w-24 bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl px-2.5 py-1.5 text-xs font-bold"
@@ -2223,20 +3421,17 @@ export const WalletView: React.FC<WalletViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    const localAmt =
-                                      withdrawAllowanceAmtById[gift.id] ??
-                                      cfaToLocalAmount(statusInfo.withdrawableNowCfa, currentUser);
                                     const res = storage.withdrawAllowance(
                                       gift.id,
                                       currentUser,
-                                      localToCfaAmount(localAmt, currentUser)
+                                      localToCfaAmount(wNum, currentUser)
                                     );
                                     setFeedback({ type: res.success ? 'success' : 'error', message: res.message });
                                     onRefreshUser();
                                   }}
                                   className="py-1.5 px-3.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
                                 >
-                                  Withdraw Due
+                                  {lang === 'fr' ? 'Retirer le dû' : 'Withdraw Due'}
                                 </button>
                               </>
                             )}
@@ -2251,7 +3446,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                               }
                               className="py-1.5 px-3 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] text-[11px] font-bold cursor-pointer"
                             >
-                              Request Extra
+                              {lang === 'fr' ? 'Demander plus' : 'Request Extra'}
                             </button>
 
                             <button
@@ -2261,41 +3456,61 @@ export const WalletView: React.FC<WalletViewProps> = ({
                                 setFeedback({
                                   type: 'success',
                                   message: muted
-                                    ? 'Due-time notifications muted for this allowance.'
+                                    ? lang === 'fr'
+                                      ? 'Alertes désactivées pour cette allocation.'
+                                      : 'Due-time notifications muted for this allowance.'
+                                    : lang === 'fr'
+                                    ? 'Alertes activées.'
                                     : 'Due-time notifications enabled.'
                                 });
                                 onRefreshUser();
                               }}
                               className="py-1.5 px-2.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#8A767E] text-[11px] font-bold cursor-pointer ml-auto flex items-center gap-1"
-                              title={gift.notificationsMutedByRecipient ? 'Enable due alerts' : 'Mute due alerts'}
+                              title={
+                                gift.notificationsMutedByRecipient
+                                  ? lang === 'fr'
+                                    ? 'Activer les alertes'
+                                    : 'Enable due alerts'
+                                  : lang === 'fr'
+                                  ? 'Couper les alertes'
+                                  : 'Mute due alerts'
+                              }
                             >
                               {gift.notificationsMutedByRecipient ? <BellOff size={12} /> : <Bell size={12} />}
-                              <span>{gift.notificationsMutedByRecipient ? 'Muted' : 'Alerts On'}</span>
+                              <span>
+                                {gift.notificationsMutedByRecipient
+                                  ? lang === 'fr'
+                                    ? 'Muet'
+                                    : 'Muted'
+                                  : lang === 'fr'
+                                  ? 'Alertes'
+                                  : 'Alerts On'}
+                              </span>
                             </button>
                           </div>
 
                           {extraReqOpenById[gift.id] && (
                             <div className="p-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] space-y-2">
                               <p className="text-[11px] font-bold text-[#2D151E]">
-                                Request more than scheduled limit from {gift.gifterName}:
+                                {lang === 'fr'
+                                  ? `Demander un montant supplémentaire à ${gift.gifterName} :`
+                                  : `Request more than scheduled limit from ${gift.gifterName}:`}
                               </p>
                               <div className="flex gap-2">
                                 <input
                                   type="number"
                                   min={cfaToLocalAmount(100, currentUser)}
                                   max={cfaToLocalAmount(statusInfo.remainingPoolCfa, currentUser)}
-                                  value={
-                                    extraReqAmtById[gift.id] ??
-                                    cfaToLocalAmount(Math.min(2000, statusInfo.remainingPoolCfa), currentUser)
-                                  }
+                                  step="any"
+                                  value={exStr}
                                   onChange={(e) =>
-                                    setExtraReqAmtById({
-                                      ...extraReqAmtById,
-                                      [gift.id]: parseFloat(e.target.value) || 0
+                                    setExtraReqAmtStrById({
+                                      ...extraReqAmtStrById,
+                                      [gift.id]: e.target.value
                                     })
                                   }
                                   className="w-28 bg-white border border-[#E5D7CE] rounded-xl p-2 text-xs font-bold"
-                                  placeholder={`Amount (${currencyMeta.label})`}
+                                  placeholder={lang === 'fr' ? `Montant (${currencyMeta.label})` : `Amount (${currencyMeta.label})`}
                                 />
                                 <input
                                   type="text"
@@ -2303,20 +3518,17 @@ export const WalletView: React.FC<WalletViewProps> = ({
                                   onChange={(e) =>
                                     setExtraReqReasonById({ ...extraReqReasonById, [gift.id]: e.target.value })
                                   }
-                                  placeholder="Reason (optional)"
+                                  placeholder={lang === 'fr' ? 'Motif (facultatif)' : 'Reason (optional)'}
                                   className="flex-1 bg-white border border-[#E5D7CE] rounded-xl p-2 text-xs"
                                 />
                               </div>
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const localVal =
-                                    extraReqAmtById[gift.id] ??
-                                    cfaToLocalAmount(Math.min(2000, statusInfo.remainingPoolCfa), currentUser);
                                   const res = storage.requestOverLimitAllowance(
                                     gift.id,
                                     currentUser,
-                                    localToCfaAmount(localVal, currentUser),
+                                    localToCfaAmount(exNum, currentUser),
                                     extraReqReasonById[gift.id]
                                   );
                                   setFeedback({ type: res.success ? 'success' : 'error', message: res.message });
@@ -2325,7 +3537,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
                                 }}
                                 className="w-full py-2 rounded-full bg-[#7C3AED] text-white text-xs font-bold cursor-pointer"
                               >
-                                Send Approval Request to {gift.gifterName}
+                                {lang === 'fr'
+                                  ? `Envoyer la demande à ${gift.gifterName}`
+                                  : `Send Approval Request to ${gift.gifterName}`}
                               </button>
                             </div>
                           )}
@@ -2334,11 +3548,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
                       {gift.overLimitRequests.length > 0 && (
                         <div className="space-y-1 border-t border-[#EFE3DB] pt-2">
-                          <span className="text-[10px] font-bold text-[#8A767E] uppercase">Extra Requests</span>
+                          <span className="text-[10px] font-bold text-[#8A767E] uppercase">
+                            {lang === 'fr' ? 'Demandes supplémentaires' : 'Extra Requests'}
+                          </span>
                           {gift.overLimitRequests.map((req) => (
                             <div key={req.id} className="text-[11px] flex justify-between bg-[#FAF4F0] px-2.5 py-1.5 rounded-xl">
                               <span>
-                                Requested {formatMoney(req.requestedCfa, currentUser)}
+                                {lang === 'fr' ? 'Demandé :' : 'Requested'} {formatMoney(req.requestedCfa, currentUser)}
                                 {req.reason ? ` (${req.reason})` : ''}
                               </span>
                               <strong className="capitalize text-[#7C3AED]">
@@ -2360,7 +3576,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
             <div className="space-y-3">
               {sentAllowances.length === 0 ? (
                 <div className="bg-white border border-[#EFE3DB] rounded-3xl p-6 text-center text-xs text-[#8A767E]">
-                  You have not created any scheduled allowance gifts yet.
+                  {lang === 'fr'
+                    ? 'Vous n’avez pas encore créé d’allocation programmée.'
+                    : 'You have not created any scheduled allowance gifts yet.'}
                 </div>
               ) : (
                 sentAllowances.map((gift) => {
@@ -2372,12 +3590,22 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <p className="text-xs font-extrabold text-[#2D151E]">
-                            To {gift.recipientName}
+                            {lang === 'fr' ? `À ${gift.recipientName}` : `To ${gift.recipientName}`}
                           </p>
                           <p className="text-[11px] text-[#8A767E]">
                             {gift.scheduleType === 'target_date'
-                              ? `Releases full on ${gift.releaseDate}`
-                              : `${formatMoney(gift.allowancePerPeriodCfa, currentUser)} / ${gift.scheduleType === 'hourly' ? 'hr' : 'day'}`}
+                              ? lang === 'fr'
+                                ? `Déblocage total le ${gift.releaseDate}`
+                                : `Releases full on ${gift.releaseDate}`
+                              : `${formatMoney(gift.allowancePerPeriodCfa, currentUser)} / ${
+                                  gift.scheduleType === 'hourly'
+                                    ? lang === 'fr'
+                                      ? 'h'
+                                      : 'hr'
+                                    : lang === 'fr'
+                                    ? 'jour'
+                                    : 'day'
+                                }`}
                           </p>
                         </div>
                         <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#7C3AED]">
@@ -2391,81 +3619,89 @@ export const WalletView: React.FC<WalletViewProps> = ({
                           <strong className="text-[#2D151E]">{formatMoney(gift.totalCfa, currentUser)}</strong>
                         </div>
                         <div>
-                          <span className="text-[#8A767E] block">Withdrawn</span>
+                          <span className="text-[#8A767E] block">{lang === 'fr' ? 'Retiré' : 'Withdrawn'}</span>
                           <strong className="text-emerald-600">{formatMoney(gift.withdrawnCfa, currentUser)}</strong>
                         </div>
                         <div>
-                          <span className="text-[#8A767E] block">Remaining</span>
+                          <span className="text-[#8A767E] block">{lang === 'fr' ? 'Reste' : 'Remaining'}</span>
                           <strong className="text-[#FF4A70]">{formatMoney(statusInfo.remainingPoolCfa, currentUser)}</strong>
                         </div>
                       </div>
 
                       {/* Pending Over-Limit Requests from Recipient */}
-                      {pendingReqs.map((req) => (
-                        <div key={req.id} className="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">
-                          <p className="text-xs font-bold text-amber-900">
-                            {gift.recipientName} wants extra: {formatMoney(req.requestedCfa, currentUser)}
-                            {req.reason ? ` — "${req.reason}"` : ''}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const res = storage.resolveOverLimitRequest(gift.id, req.id, currentUser, 'full');
-                                setFeedback({ type: res.success ? 'success' : 'error', message: res.message });
-                                onRefreshUser();
-                              }}
-                              className="py-1.5 px-3 rounded-full bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
-                            >
-                              Approve Full
-                            </button>
-                            <input
-                              type="number"
-                              min={cfaToLocalAmount(100, currentUser)}
-                              max={cfaToLocalAmount(statusInfo.remainingPoolCfa, currentUser)}
-                              value={partialApproveByReqId[req.id] ?? cfaToLocalAmount(Math.round(req.requestedCfa / 2), currentUser)}
-                              onChange={(e) =>
-                                setPartialApproveByReqId({
-                                  ...partialApproveByReqId,
-                                  [req.id]: parseFloat(e.target.value) || 0
-                                })
-                              }
-                              className="w-20 bg-white border border-amber-300 rounded-xl px-2 py-1 text-xs font-bold"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const localPart =
-                                  partialApproveByReqId[req.id] ??
-                                  cfaToLocalAmount(Math.round(req.requestedCfa / 2), currentUser);
-                                const res = storage.resolveOverLimitRequest(
-                                  gift.id,
-                                  req.id,
-                                  currentUser,
-                                  'partial',
-                                  localToCfaAmount(localPart, currentUser)
-                                );
-                                setFeedback({ type: res.success ? 'success' : 'error', message: res.message });
-                                onRefreshUser();
-                              }}
-                              className="py-1.5 px-3 rounded-full bg-[#2D151E] text-white text-[11px] font-bold cursor-pointer"
-                            >
-                              Approve Partial
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const res = storage.resolveOverLimitRequest(gift.id, req.id, currentUser, 'reject');
-                                setFeedback({ type: res.success ? 'success' : 'error', message: res.message });
-                                onRefreshUser();
-                              }}
-                              className="py-1.5 px-3 rounded-full bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer ml-auto"
-                            >
-                              Decline
-                            </button>
+                      {pendingReqs.map((req) => {
+                        const partStr =
+                          partialApproveStrByReqId[req.id] !== undefined
+                            ? partialApproveStrByReqId[req.id]
+                            : String(cfaToLocalAmount(Math.round(req.requestedCfa / 2), currentUser));
+                        const partNum = parseFloat(partStr) || 0;
+
+                        return (
+                          <div key={req.id} className="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">
+                            <p className="text-xs font-bold text-amber-900">
+                              {gift.recipientName}{' '}
+                              {lang === 'fr' ? 'demande en plus :' : 'wants extra:'}{' '}
+                              {formatMoney(req.requestedCfa, currentUser)}
+                              {req.reason ? ` — "${req.reason}"` : ''}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const res = storage.resolveOverLimitRequest(gift.id, req.id, currentUser, 'full');
+                                  setFeedback({ type: res.success ? 'success' : 'error', message: res.message });
+                                  onRefreshUser();
+                                }}
+                                className="py-1.5 px-3 rounded-full bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                {lang === 'fr' ? 'Tout approuver' : 'Approve Full'}
+                              </button>
+                              <input
+                                type="number"
+                                min={cfaToLocalAmount(100, currentUser)}
+                                max={cfaToLocalAmount(statusInfo.remainingPoolCfa, currentUser)}
+                                step="any"
+                                value={partStr}
+                                onChange={(e) =>
+                                  setPartialApproveStrByReqId({
+                                    ...partialApproveStrByReqId,
+                                    [req.id]: e.target.value
+                                  })
+                                }
+                                className="w-20 bg-white border border-amber-300 rounded-xl px-2 py-1 text-xs font-bold"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const res = storage.resolveOverLimitRequest(
+                                    gift.id,
+                                    req.id,
+                                    currentUser,
+                                    'partial',
+                                    localToCfaAmount(partNum, currentUser)
+                                  );
+                                  setFeedback({ type: res.success ? 'success' : 'error', message: res.message });
+                                  onRefreshUser();
+                                }}
+                                className="py-1.5 px-3 rounded-full bg-[#2D151E] text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                {lang === 'fr' ? 'Approuver partie' : 'Approve Partial'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const res = storage.resolveOverLimitRequest(gift.id, req.id, currentUser, 'reject');
+                                  setFeedback({ type: res.success ? 'success' : 'error', message: res.message });
+                                  onRefreshUser();
+                                }}
+                                className="py-1.5 px-3 rounded-full bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer ml-auto"
+                              >
+                                {lang === 'fr' ? 'Refuser' : 'Decline'}
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
 
                       {(gift.status === 'active' || gift.status === 'paused') && statusInfo.remainingPoolCfa > 0 && (
                         <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -2480,12 +3716,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
                             {gift.status === 'paused' ? (
                               <>
                                 <PlayCircle size={13} className="text-emerald-600" />
-                                <span>Resume Disbursement</span>
+                                <span>{lang === 'fr' ? 'Reprendre' : 'Resume Disbursement'}</span>
                               </>
                             ) : (
                               <>
                                 <PauseCircle size={13} className="text-amber-600" />
-                                <span>Pause Disbursement</span>
+                                <span>{lang === 'fr' ? 'Mettre en pause' : 'Pause Disbursement'}</span>
                               </>
                             )}
                           </button>
@@ -2499,7 +3735,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
                             className="py-1.5 px-3 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer ml-auto"
                           >
                             <RotateCcw size={12} />
-                            <span>Reclaim Left ({formatMoney(statusInfo.remainingPoolCfa, currentUser)})</span>
+                            <span>
+                              {lang === 'fr' ? 'Récupérer' : 'Reclaim Left'} (
+                              {formatMoney(statusInfo.remainingPoolCfa, currentUser)})
+                            </span>
                           </button>
                         </div>
                       )}
@@ -2512,49 +3751,216 @@ export const WalletView: React.FC<WalletViewProps> = ({
         </div>
       )}
 
-      {/* INSTANT TOPUP CHECKOUT MODAL */}
+      {/* ESCROW CONFIRMATION MODAL (Item 7) */}
+      <EscrowConfirmModal
+        isOpen={Boolean(pendingEscrowConfirm)}
+        title={pendingEscrowConfirm?.title}
+        amountLabel={
+          pendingEscrowConfirm ? formatMoney(pendingEscrowConfirm.totalCfa, currentUser) : ''
+        }
+        recipientLabel={pendingEscrowConfirm?.worker.displayName}
+        details={
+          pendingEscrowConfirm
+            ? `${lang === 'fr' ? 'Plan :' : 'Plan:'} ${pendingEscrowConfirm.plan.replace(/_/g, ' ')}`
+            : undefined
+        }
+        onConfirm={handleConfirmCreateEscrow}
+        onCancel={() => setPendingEscrowConfirm(null)}
+      />
+
+      {/* INSTANT TOPUP CHECKOUT MODAL (FAPSHI LIVE) */}
       {instantCheckoutOpen && (
         <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-[#2D151E]">Instant Topup</h3>
-              <button type="button" onClick={() => setInstantCheckoutOpen(false)} className="cursor-pointer">
+              <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
+                <Smartphone size={16} className="text-[#FF4A70]" />
+                <span>{lang === 'fr' ? 'Recharge Fapshi Mobile Money' : 'Fapshi Mobile Money Topup'}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setInstantCheckoutOpen(false);
+                  setFapshiError(null);
+                }}
+                className="cursor-pointer"
+              >
                 <X size={16} />
               </button>
             </div>
+
             <div className="p-3.5 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] text-center">
-              <p className="text-xs text-[#8A767E]">Amount Due</p>
+              <p className="text-xs text-[#8A767E]">{lang === 'fr' ? 'Montant à payer' : 'Amount Due'}</p>
               <p className="text-2xl font-black text-[#FF4A70]">
-                {instantTopupCfa.toLocaleString()} CFA
+                {(fapshiPendingTx ? fapshiPendingTx.amountCfa : instantTopupCfa).toLocaleString()} CFA
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setInstantChannel('MTN_MOMO')}
-                className={`py-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
-                  instantChannel === 'MTN_MOMO' ? 'bg-amber-500 text-white border-amber-500' : 'bg-[#FAF4F0] border-[#E5D7CE]'
-                }`}
-              >
-                MTN MoMo
-              </button>
-              <button
-                type="button"
-                onClick={() => setInstantChannel('ORANGE_MONEY')}
-                className={`py-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
-                  instantChannel === 'ORANGE_MONEY' ? 'bg-orange-500 text-white border-orange-500' : 'bg-[#FAF4F0] border-[#E5D7CE]'
-                }`}
-              >
-                Orange Money
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={handleCompleteInstantTopup}
-              className="w-full py-3 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs cursor-pointer"
-            >
-              Confirm Instant Topup
-            </button>
+
+            {fapshiError && (
+              <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs space-y-2">
+                <p className="font-semibold">{fapshiError}</p>
+                {fapshiCanFallbackCheckout && !fapshiPendingTx && (
+                  <button
+                    type="button"
+                    disabled={fapshiLoading}
+                    onClick={() => void handleFapshiHostedCheckout()}
+                    className="w-full py-2 rounded-full bg-[#2D151E] text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    {lang === 'fr'
+                      ? 'Utiliser la page de paiement Fapshi à la place'
+                      : 'Pay via Fapshi Checkout Page Instead'}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {fapshiPendingTx ? (
+              <div className="space-y-3">
+                <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-sky-950 flex items-center gap-1.5">
+                      <Loader2 size={14} className="animate-spin text-sky-600" />
+                      <span>
+                        {fapshiPendingTx.mode === 'direct_pay'
+                          ? lang === 'fr'
+                            ? 'Confirmez sur votre téléphone'
+                            : 'Approve on Your Phone'
+                          : lang === 'fr'
+                            ? 'Finalisez sur Fapshi'
+                            : 'Complete on Fapshi'}
+                      </span>
+                    </span>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-white text-sky-700 border border-sky-200">
+                      {fapshiPendingTx.status}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-sky-900 leading-relaxed">
+                    {fapshiPendingTx.mode === 'direct_pay'
+                      ? lang === 'fr'
+                        ? 'Une invite Mobile Money a été envoyée. Entrez votre code PIN (MTN *126# / Orange #150#). Votre solde sera crédité automatiquement dès confirmation.'
+                        : 'A Mobile Money PIN prompt was sent to your phone (MTN *126# / Orange #150#). Your wallet credits automatically once confirmed.'
+                      : lang === 'fr'
+                        ? 'Ouvrez la page sécurisée Fapshi ci-dessous, validez le paiement puis cliquez sur Vérifier.'
+                        : 'Open the secure Fapshi checkout page below, complete payment, and return here to verify.'}
+                  </p>
+                  <p className="text-[10px] font-mono text-sky-700">
+                    ID: {fapshiPendingTx.transId}
+                  </p>
+                </div>
+
+                {fapshiPendingTx.link && (
+                  <a
+                    href={fapshiPendingTx.link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-sm"
+                  >
+                    <span>
+                      {lang === 'fr' ? 'Ouvrir la page de paiement Fapshi' : 'Open Fapshi Checkout Page'}
+                    </span>
+                    <ExternalLink size={14} />
+                  </a>
+                )}
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={fapshiChecking}
+                    onClick={() => void verifyFapshiStatus(fapshiPendingTx.transId)}
+                    className="flex-1 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs cursor-pointer disabled:opacity-50"
+                  >
+                    {fapshiChecking
+                      ? lang === 'fr'
+                        ? 'Vérification...'
+                        : 'Checking...'
+                      : lang === 'fr'
+                        ? 'Vérifier le paiement'
+                        : 'Verify Payment Now'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFapshiPendingTx(null);
+                      setFapshiError(null);
+                    }}
+                    className="px-4 py-2.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] font-bold text-xs cursor-pointer"
+                  >
+                    {lang === 'fr' ? 'Nouvel essai' : 'Reset'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setInstantChannel('MTN_MOMO')}
+                    className={`py-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                      instantChannel === 'MTN_MOMO'
+                        ? 'bg-amber-500 text-white border-amber-500'
+                        : 'bg-[#FAF4F0] border-[#E5D7CE]'
+                    }`}
+                  >
+                    MTN MoMo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInstantChannel('ORANGE_MONEY')}
+                    className={`py-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                      instantChannel === 'ORANGE_MONEY'
+                        ? 'bg-orange-500 text-white border-orange-500'
+                        : 'bg-[#FAF4F0] border-[#E5D7CE]'
+                    }`}
+                  >
+                    Orange Money
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
+                    {lang === 'fr'
+                      ? 'Numéro Mobile Money (Cameroun, 9 chiffres)'
+                      : 'Mobile Money Phone Number (Cameroon, 9 digits)'}
+                  </label>
+                  <input
+                    type="tel"
+                    value={fapshiPhone}
+                    onChange={(e) => setFapshiPhone(e.target.value)}
+                    placeholder="671234567"
+                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-bold text-[#2D151E]"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={fapshiLoading || fapshiConfigured === false}
+                  onClick={() => void handleFapshiDirectPay()}
+                  className="w-full py-3 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {fapshiLoading && <Loader2 size={14} className="animate-spin" />}
+                  <span>
+                    {fapshiLoading
+                      ? lang === 'fr'
+                        ? 'Envoi de l’invite...'
+                        : 'Sending Prompt...'
+                      : lang === 'fr'
+                        ? 'Envoyer l’invite de paiement'
+                        : 'Send Payment Prompt'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={fapshiLoading || fapshiConfigured === false}
+                  onClick={() => void handleFapshiHostedCheckout()}
+                  className="w-full py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[#2D151E] font-bold text-[11px] cursor-pointer disabled:opacity-50"
+                >
+                  {lang === 'fr'
+                    ? 'Ou payer via le lien sécurisé Fapshi'
+                    : 'Or pay via Fapshi Checkout Link'}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -2564,7 +3970,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
         <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
           <form onSubmit={handleSubmitEscrowDispute} className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-[#2D151E]">Dispute Escrow Contract</h3>
+              <h3 className="text-sm font-extrabold text-[#2D151E]">
+                {lang === 'fr' ? 'Contester le Contrat Séquestre' : 'Dispute Escrow Contract'}
+              </h3>
               <button type="button" onClick={() => setDisputingEscrow(null)} className="cursor-pointer">
                 <X size={16} />
               </button>
@@ -2574,11 +3982,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
               required
               value={escrowDisputeReason}
               onChange={(e) => setEscrowDisputeReason(e.target.value)}
-              placeholder="Explain why you are requesting admin escrow arbitration..."
+              placeholder={
+                lang === 'fr'
+                  ? "Expliquez la raison de votre demande d'arbitrage Admin..."
+                  : 'Explain why you are requesting admin escrow arbitration...'
+              }
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
             />
             <button type="submit" className="w-full py-3 rounded-full bg-rose-600 text-white text-xs font-extrabold cursor-pointer">
-              Submit Dispute to Admin
+              {lang === 'fr' ? "Envoyer le litige à l'Admin" : 'Submit Dispute to Admin'}
             </button>
           </form>
         </div>
@@ -2589,7 +4001,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full overflow-hidden shadow-2xl flex flex-col">
             <div className="p-3.5 border-b border-[#F2E7DF] flex items-center justify-between">
-              <span className="text-xs font-bold text-[#2D151E]">Payment Screenshot Proof</span>
+              <span className="text-xs font-bold text-[#2D151E]">
+                {lang === 'fr' ? 'Preuve de paiement' : 'Payment Screenshot Proof'}
+              </span>
               <button type="button" onClick={() => setViewingScreenshot(null)} className="cursor-pointer">
                 <X size={15} />
               </button>

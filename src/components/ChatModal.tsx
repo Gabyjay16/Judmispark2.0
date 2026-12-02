@@ -8,6 +8,7 @@ import {
 import { storage } from '../utils/storage';
 import { realtime, useUserPresence } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
+import { useTranslation } from '../utils/i18n';
 import { PresenceBadge } from './PresenceBadge';
 import { AudioPlayer } from './AudioPlayer';
 import { AudioRecorder } from './AudioRecorder';
@@ -65,6 +66,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   onStartCall,
   onRefresh
 }) => {
+  const { lang } = useTranslation();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [selectedPhotoUrl, setSelectedPhotoUrl] = useState<string | null>(null);
@@ -296,16 +298,16 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               )}
             </div>
 
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h3 className="text-sm font-bold text-[#2D151E] truncate group-hover:text-[#FF4A70] transition">
-                  {otherUser.displayName}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline gap-1.5 flex-wrap">
+                <h3 className="text-sm font-bold text-[#2D151E] break-words leading-snug group-hover:text-[#FF4A70] transition">
+                  {otherUser.fullName || otherUser.displayName}
                 </h3>
                 <span className="text-[11px] text-[#8A767E] shrink-0">
                   {otherUser.age ? `${otherUser.age} • ` : ''}{otherUser.town}
                 </span>
               </div>
-              <div className="flex items-center gap-2 text-[11px] flex-wrap">
+              <div className="flex items-center gap-2 text-[11px] flex-wrap mt-0.5">
                 <PresenceBadge
                   userId={otherUser.id}
                   roomId={roomId}
@@ -314,11 +316,11 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 />
                 {isBothVoiceCompleted ? (
                   <span className="text-emerald-700 flex items-center gap-0.5 font-medium text-[10px]">
-                    <ShieldCheck size={10} /> Verified
+                    <ShieldCheck size={10} /> {lang === 'fr' ? 'Vérifié' : 'Verified'}
                   </span>
                 ) : (
                   <span className="text-[#FF4A70] flex items-center gap-0.5 font-medium text-[10px]">
-                    <Mic size={10} /> Voice req.
+                    <Mic size={10} /> {lang === 'fr' ? 'Note vocale req.' : 'Voice req.'}
                   </span>
                 )}
               </div>
@@ -395,27 +397,31 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 
         {/* 5-MESSAGE WARNING & VOICE REQUIREMENT BANNER */}
         {!isBothVoiceCompleted && (
-          <div className={`p-2.5 text-xs border-b flex items-center justify-between gap-2 shrink-0 ${
+          <div className={`px-3 py-2.5 text-xs border-b flex flex-wrap items-center justify-between gap-2 shrink-0 ${
             isLockedForMe 
               ? 'bg-rose-50 border-rose-200 text-rose-700' 
               : messagesRemaining <= 3
               ? 'bg-amber-50 border-amber-200 text-amber-800'
               : 'bg-[#FAF4F0] border-[#EFE3DB] text-[#2D151E]'
           }`}>
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-start gap-2 min-w-0 flex-1">
               {isLockedForMe ? (
-                <Lock size={14} className="text-rose-500 shrink-0" />
+                <Lock size={14} className="text-rose-500 shrink-0 mt-0.5" />
               ) : (
-                <AlertTriangle size={14} className="text-amber-500 shrink-0" />
+                <AlertTriangle size={14} className="text-amber-500 shrink-0 mt-0.5" />
               )}
-              <span className="truncate">
+              <span className="leading-snug break-words">
                 {isLockedForMe ? (
-                  <strong>Conversation Locked:</strong>
+                  <strong>{lang === 'fr' ? 'Discussion verrouillée :' : 'Conversation Locked:'}</strong>
                 ) : (
-                  <strong>Voice Note Rule:</strong>
+                  <strong>{lang === 'fr' ? 'Règle Note Vocale :' : 'Voice Note Rule:'}</strong>
                 )}{' '}
                 {isLockedForMe 
-                  ? 'Both users must send a voice note to unlock unlimited chat.' 
+                  ? lang === 'fr'
+                    ? 'Les deux utilisateurs doivent envoyer une note vocale pour débloquer le chat illimité.'
+                    : 'Both users must send a voice note to unlock unlimited chat.'
+                  : lang === 'fr'
+                  ? `${messagesRemaining} message${messagesRemaining === 1 ? '' : 's'} restant${messagesRemaining === 1 ? '' : 's'} avant la vérification vocale.`
                   : `${messagesRemaining} message${messagesRemaining === 1 ? '' : 's'} left before voice check.`
                 }
               </span>
@@ -427,7 +433,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 onClick={() => setIsRecordingModalOpen(true)}
                 className="px-3 py-1 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-bold text-[11px] shrink-0 transition cursor-pointer shadow-xs"
               >
-                Send Voice Note
+                {lang === 'fr' ? 'Envoyer Note Vocale' : 'Send Voice Note'}
               </button>
             )}
           </div>
@@ -698,7 +704,15 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                   setInputText(val);
                   realtime.sendTyping(roomId, currentUser.id, currentUser.displayName, val.trim().length > 0);
                 }}
-                placeholder={selectedPhotoUrl ? "Add a caption for your photo..." : "Type a message..."}
+                placeholder={
+                  selectedPhotoUrl
+                    ? lang === 'fr'
+                      ? 'Ajoutez une légende à votre photo...'
+                      : 'Add a caption for your photo...'
+                    : lang === 'fr'
+                    ? 'Écrire un message...'
+                    : 'Type a message...'
+                }
                 className="flex-1 bg-[#FAF4F0] border border-[#E5D7CE] rounded-full py-2.5 px-4 text-xs text-[#2D151E] placeholder-[#8A767E] focus:outline-none focus:border-[#FF4A70]"
               />
 
@@ -721,7 +735,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
                 <h3 className="text-sm font-bold text-[#2D151E] flex items-center gap-2">
                   <Camera size={16} className="text-[#FF4A70]" />
-                  <span>Send a Photo</span>
+                  <span>{lang === 'fr' ? 'Envoyer une photo' : 'Send a Photo'}</span>
                 </h3>
                 <button
                   type="button"
@@ -742,12 +756,12 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 className="w-full py-3 px-4 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-md shadow-rose-500/20 transition cursor-pointer"
               >
                 <ImageIcon size={16} />
-                <span>Upload From Device / Camera</span>
+                <span>{lang === 'fr' ? 'Importer depuis l’appareil / Caméra' : 'Upload From Device / Camera'}</span>
               </button>
 
               <div className="space-y-2">
                 <p className="text-[11px] font-semibold text-[#8A767E] uppercase tracking-wider">
-                  Or pick a photo prompt:
+                  {lang === 'fr' ? 'Ou choisissez un exemple :' : 'Or pick a photo prompt:'}
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   {SAMPLE_PHOTO_PRESETS.map((preset, idx) => (
@@ -786,7 +800,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 type="button"
                 onClick={() => setPreviewLightboxUrl(null)}
                 className="absolute top-2 right-2 p-2 rounded-full bg-black/70 hover:bg-black/90 text-white border border-white/20 shadow-xl transition cursor-pointer"
-                title="Close Photo"
+                title={lang === 'fr' ? 'Fermer la photo' : 'Close Photo'}
               >
                 <X size={20} />
               </button>
@@ -808,8 +822,12 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               userName={currentUser.displayName}
               onRecordingComplete={handleSendVoiceNote}
               onCancel={() => setIsRecordingModalOpen(false)}
-              title="Record Voice Note"
-              description={`Send a voice note to ${otherUser.displayName} to unlock unlimited chatting.`}
+              title={lang === 'fr' ? 'Enregistrer une Note Vocale' : 'Record Voice Note'}
+              description={
+                lang === 'fr'
+                  ? `Envoyez une note vocale à ${otherUser.displayName} pour débloquer la discussion illimitée.`
+                  : `Send a voice note to ${otherUser.displayName} to unlock unlimited chatting.`
+              }
             />
           </div>
         )}
@@ -829,13 +847,21 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                   <ShieldAlert size={20} />
                 </div>
                 <div>
-                  <h3 className="text-sm font-black text-[#2D151E]">Safety & Moderation</h3>
-                  <p className="text-[11px] text-[#8A767E]">Manage connection with {otherUser.displayName}</p>
+                  <h3 className="text-sm font-black text-[#2D151E]">
+                    {lang === 'fr' ? 'Sécurité & Modération' : 'Safety & Moderation'}
+                  </h3>
+                  <p className="text-[11px] text-[#8A767E]">
+                    {lang === 'fr'
+                      ? `Gérer la connexion avec ${otherUser.displayName}`
+                      : `Manage connection with ${otherUser.displayName}`}
+                  </p>
                 </div>
               </div>
 
               <p className="text-xs text-[#5C454F] leading-relaxed">
-                Blocking immediately removes this chat connection and prevents {otherUser.displayName} from appearing in your feed or contacting you again.
+                {lang === 'fr'
+                  ? `Le blocage supprime immédiatement cette conversation et empêche ${otherUser.displayName} de vous contacter ou d'apparaître dans votre fil.`
+                  : `Blocking immediately removes this chat connection and prevents ${otherUser.displayName} from appearing in your feed or contacting you again.`}
               </p>
 
               <div className="space-y-2">
@@ -849,7 +875,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                   }}
                   className="w-full py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer transition"
                 >
-                  Block {otherUser.displayName}
+                  {lang === 'fr' ? `Bloquer ${otherUser.displayName}` : `Block ${otherUser.displayName}`}
                 </button>
                 <button
                   type="button"
@@ -862,14 +888,14 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                   }}
                   className="w-full py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[#2D151E] text-xs font-bold cursor-pointer transition"
                 >
-                  Block & Submit Report
+                  {lang === 'fr' ? 'Bloquer & Signaler' : 'Block & Submit Report'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowSafetyDrawer(false)}
                   className="w-full py-2 text-xs font-semibold text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
                 >
-                  Cancel
+                  {lang === 'fr' ? 'Annuler' : 'Cancel'}
                 </button>
               </div>
             </div>

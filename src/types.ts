@@ -163,6 +163,7 @@ export interface MatchConversation {
   status: 'active' | 'blocked';
   blockedBy?: string;
   isLikedMatch?: boolean;
+  matchSource?: 'double_tap_greeting' | 'like' | 'match';
 }
 
 export interface LikeRecord {
@@ -653,7 +654,7 @@ export interface WalletTransaction {
   senderWalletId?: string;
   receiverWalletId?: string;
   reference: string;
-  provider?: 'MTN_MOMO' | 'ORANGE_MONEY' | 'FAPSHI' | 'INTERNAL' | 'INTL_MANUAL' | 'BITCOIN';
+  provider?: 'MTN_MOMO' | 'ORANGE_MONEY' | 'FAPSHI' | 'FLUTTERWAVE' | 'INTERNAL' | 'INTL_MANUAL' | 'BITCOIN';
   providerReference?: string;
   screenshotUrl?: string;
   momoNumber?: string;
@@ -703,6 +704,8 @@ export interface SavingsVault {
   createdAt: string;
 }
 
+export type JointSavingsContractMode = 'all_agree' | 'controlled_percentage';
+
 export interface JointSavingsTransaction {
   id: string;
   vaultId: string;
@@ -710,6 +713,7 @@ export interface JointSavingsTransaction {
   userName: string;
   type: 'deposit' | 'withdrawal';
   cfaAmount: number;
+  reason?: string;
   createdAt: string;
 }
 
@@ -720,6 +724,8 @@ export interface JointSavingsVault {
   partnerId: string;
   partnerName: string;
   memberIds?: string[];
+  contractMode?: JointSavingsContractMode;
+  memberDailyPercentLimits?: Record<string, number>;
   title: string;
   targetSparks: number;
   targetCfa?: number;
@@ -905,6 +911,7 @@ export interface InAppNotification {
     | 'spark_gift' 
     | 'withdrawal_status' 
     | 'wallet_topup'
+    | 'wallet_update'
     | 'admin_alert'
     | 'premium_unlocked'
     | 'kyc_status'

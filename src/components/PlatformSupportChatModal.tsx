@@ -7,6 +7,7 @@ import {
 import { storage } from '../utils/storage';
 import { realtime } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
+import { useTranslation } from '../utils/i18n';
 import { PresenceBadge } from './PresenceBadge';
 import { AudioPlayer } from './AudioPlayer';
 import { AudioRecorder } from './AudioRecorder';
@@ -44,6 +45,10 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
   onClose,
   onRefresh
 }) => {
+  const { lang } = useTranslation();
+  const isFr = lang === 'fr';
+  const txText = (en: string, fr: string) => (isFr ? fr : en);
+
   const threadUserId = asAdmin && targetUserId ? targetUserId : currentUser.id;
   const supportRoomId = `support_${threadUserId}`;
   const adminFallbackUser = storage
@@ -95,7 +100,7 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
   const buildQuote = (msg: AdminSupportMessage): ChatReplyQuote => ({
     messageId: msg.id,
     senderName: msg.senderName,
-    textPreview: msg.text || (msg.isVoiceNote ? '🎙️ Voice note' : msg.imageUrl ? '📷 Photo' : 'Message')
+    textPreview: msg.text || (msg.isVoiceNote ? txText('🎙️ Voice note', '🎙️ Note vocale') : msg.imageUrl ? txText('📷 Photo', '📷 Photo') : 'Message')
   });
 
   const handleSend = (e: React.FormEvent) => {
@@ -106,7 +111,7 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
       id: `sup_${Date.now()}`,
       threadUserId,
       senderId: currentUser.id,
-      senderName: asAdmin ? 'Platform Admin' : currentUser.displayName,
+      senderName: asAdmin ? txText('Platform Admin', 'Admin Plateforme') : currentUser.displayName,
       senderRole: asAdmin ? 'admin' : 'user',
       text: inputText.trim() || undefined,
       imageUrl: selectedPhotoUrl || undefined,
@@ -129,7 +134,7 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
       id: `sup_v_${Date.now()}`,
       threadUserId,
       senderId: currentUser.id,
-      senderName: asAdmin ? 'Platform Admin' : currentUser.displayName,
+      senderName: asAdmin ? txText('Platform Admin', 'Admin Plateforme') : currentUser.displayName,
       senderRole: asAdmin ? 'admin' : 'user',
       voiceUrl: voiceData.blobUrl,
       voiceDuration: voiceData.duration,
@@ -163,7 +168,9 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-black text-[#2D151E] truncate">
-                {asAdmin ? `Support Thread: ${targetUserName || 'Member'}` : 'Talk with Platform Admin'}
+                {asAdmin
+                  ? txText(`Support Thread: ${targetUserName || 'Member'}`, `Fil Support : ${targetUserName || 'Membre'}`)
+                  : txText('Talk with Platform Admin', 'Parler à l’Admin')}
               </h3>
               <div className="flex items-center gap-2 flex-wrap">
                 <PresenceBadge
@@ -173,7 +180,7 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
                   currentUserId={currentUser.id}
                 />
                 <span className="text-[10px] text-[#8A767E] truncate">
-                  · Swipe any message right to reply
+                  · {txText('Swipe any message right to reply', 'Glisser à droite pour répondre')}
                 </span>
               </div>
             </div>
@@ -182,7 +189,7 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
             type="button"
             onClick={onClose}
             className="min-w-[40px] min-h-[40px] rounded-full text-[#8A767E] hover:text-[#2D151E] hover:bg-[#FAF4F0] flex items-center justify-center transition cursor-pointer"
-            aria-label="Close support chat"
+            aria-label={txText('Close support chat', 'Fermer le chat support')}
           >
             <X size={18} />
           </button>
@@ -194,12 +201,14 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
             <div className="bg-white border border-[#EFE3DB] rounded-2xl p-6 text-center space-y-2 max-w-sm mx-auto mt-6">
               <ShieldCheck size={28} className="text-[#FF4A70] mx-auto" />
               <h4 className="text-sm font-bold text-[#2D151E]">
-                {asAdmin ? 'No messages in this thread yet' : 'Direct Line to Platform Admin'}
+                {asAdmin
+                  ? txText('No messages in this thread yet', 'Aucun message dans ce fil')
+                  : txText('Direct Line to Platform Admin', 'Ligne directe avec l’Admin')}
               </h4>
               <p className="text-xs text-[#8A767E]">
                 {asAdmin
-                  ? 'Send a text, image, or voice note to help this customer.'
-                  : 'Ask questions, upload payment screenshots, or send a voice note directly to our team.'}
+                  ? txText('Send a text, image, or voice note to help this customer.', 'Envoyez un texte, une image ou un vocal pour aider ce membre.')
+                  : txText('Ask questions, upload payment screenshots, or send a voice note directly to our team.', 'Posez vos questions, envoyez une capture ou une note vocale à notre équipe.')}
               </p>
             </div>
           ) : (
@@ -263,9 +272,9 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
                       type="button"
                       onClick={() => setReplyingTo(buildQuote(msg))}
                       className="inline-flex items-center gap-0.5 hover:text-[#FF4A70] cursor-pointer"
-                      title="Reply"
+                      title={txText('Reply', 'Répondre')}
                     >
-                      <Reply size={11} /> Reply
+                      <Reply size={11} /> {txText('Reply', 'Répondre')}
                     </button>
                     {msg.senderId === currentUser.id && (
                       <button
@@ -277,7 +286,7 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
                           }
                         }}
                         className="hover:text-rose-600 cursor-pointer"
-                        title="Delete"
+                        title={txText('Delete', 'Supprimer')}
                       >
                         <Trash2 size={11} />
                       </button>
@@ -295,7 +304,7 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
           <div className="px-3.5 py-2 bg-[#FAF4F0] border-t border-[#EFE3DB] flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <img src={selectedPhotoUrl} alt="Preview" className="w-11 h-11 rounded-xl object-cover border border-[#FF4A70]" />
-              <span className="text-xs font-semibold text-[#2D151E]">Photo attached</span>
+              <span className="text-xs font-semibold text-[#2D151E]">{txText('Photo attached', 'Photo jointe')}</span>
             </div>
             <button
               type="button"
@@ -319,7 +328,7 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
                 ? 'bg-[#FF4A70] text-white border-[#FF4A70]'
                 : 'bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] border-[#E5D7CE]'
             }`}
-            title="Attach photo"
+            title={txText('Attach photo', 'Joindre une photo')}
           >
             <ImageIcon size={18} />
           </button>
@@ -328,7 +337,7 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
             type="button"
             onClick={() => setIsRecordingOpen(true)}
             className="w-11 h-11 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#FF4A70] border border-[#E5D7CE] flex items-center justify-center shrink-0 cursor-pointer transition"
-            title="Record voice note"
+            title={txText('Record voice note', 'Enregistrer un vocal')}
           >
             <Mic size={18} />
           </button>
@@ -364,7 +373,7 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
                 );
               }
             }}
-            placeholder={asAdmin ? 'Write reply to customer...' : 'Message platform admin...'}
+            placeholder={asAdmin ? txText('Write reply to customer...', 'Répondre au membre...') : txText('Message platform admin...', 'Écrire à l’admin...')}
             className="flex-1 bg-[#FAF4F0] border border-[#E5D7CE] rounded-full py-2.5 px-4 text-xs text-[#2D151E] placeholder-[#8A767E] focus:outline-none focus:border-[#FF4A70]"
           />
 
@@ -400,8 +409,8 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
               userName={currentUser.displayName}
               onRecordingComplete={handleVoiceComplete}
               onCancel={() => setIsRecordingOpen(false)}
-              title="Voice Note to Support"
-              description="Record your voice message cleanly."
+              title={txText('Voice Note to Support', 'Note vocale au support')}
+              description={txText('Record your voice message cleanly.', 'Enregistrez votre message vocal clairement.')}
             />
           </div>
         )}
