@@ -1,0 +1,54 @@
+import {
+  checkRateLimit,
+  constantTimeEqual,
+  createWalletSession,
+  hashPassword,
+  isSameOrigin,
+  json,
+  randomSalt,
+  readJson
+} from './_shared.js';
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DUMMY_ITERATIONS = 310_000;
+
+export async function onRequestPost({ request, env }) {
+  if (!isSameOrigin(request)) return json({ error: 'Cross-origin request rejected.' }, 403);
+  const parsed = await readJson(request);
+  if (parsed.error) return json({ error: parsed.error }, 400);
+  const body = parsed.value || {};
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (!EMAIL_PATTERN.test(email) || email.length > 254 || password.length > 128) {
+    return json({ error: 'Email or password is incorrect.' }, 401);
+  }
+
+  try {
+    if (!(await checkRateLimit(env, request, `login:${email}`, 10, 900))) {
+      return json({ error: 'Too many sign-in attempts. Please try again in 15 minutes.' }, 429);
+    }
+
+    const account = await env.DB.prepare(
+      `SELECT account_id, app_user_id, wallet_id, email, password_salt, password_hash, password_iterations
+         FROM wallet_auth_users WHERE email = ? COLLATE NOCASE LIMIT 1`
+    ).bind(email).first();
+    const salt = account?.password_salt || randomSalt();
+    const iterations = Number(account?.password_iterations || DUMMY_ITERATIONS);
+    const candidateHash = await hashPassword(password, salt, iterations);
+    if (!account || !constantTimeEqual(candidateHash, account.password_hash)) {
+      return json({ error: 'Email or password is incorrect.' }, 401);
+    }
+
+    const cookie = await createWalletSession(request, env, account.account_id);
+    return json({
+      authenticated: true,
+      session: {
+        appUserId: account.app_user_id,
+        walletId: account.wallet_id,
+        email: account.email
+      }
+    }, 200, { 'Set-Cookie': cookie });
+  } catch {
+    return json({ error: 'Wallet sign-in is temporarily unavailable.' }, 503);
+  }
+}

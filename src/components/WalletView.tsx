@@ -339,32 +339,42 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const gatewayConfig = storage.getGatewayConfig();
   const intlConfig = storage.getIntlPaymentConfig();
 
-  // Instant Topup (Cameroon / Fapshi Live) — string-backed numeric state
+  // Fapshi hosted Initiate Pay wallet top-ups
   const [instantTopupCfaStr, setInstantTopupCfaStr] = useState<string>('2500');
-  const instantTopupCfa = Math.max(0, parseInt(instantTopupCfaStr, 10) || 0);
-  const [instantChannel, setInstantChannel] = useState<'MTN_MOMO' | 'ORANGE_MONEY'>('MTN_MOMO');
+  const instantTopupCfa = Math.max(0, Number(instantTopupCfaStr) || 0);
   const [instantCheckoutOpen, setInstantCheckoutOpen] = useState(false);
   const [fapshiConfigured, setFapshiConfigured] = useState<boolean | null>(null);
-  const [fapshiPhone, setFapshiPhone] = useState<string>(currentUser.phoneNumber || '');
+  const [fapshiEnvironment, setFapshiEnvironment] = useState<'sandbox' | 'live' | 'invalid' | null>(null);
   const [fapshiLoading, setFapshiLoading] = useState(false);
   const [fapshiChecking, setFapshiChecking] = useState(false);
   const [fapshiError, setFapshiError] = useState<string | null>(null);
-  const [fapshiCanFallbackCheckout, setFapshiCanFallbackCheckout] = useState(false);
+  const [walletAuthSession, setWalletAuthSession] = useState<{
+    appUserId: string;
+    walletId: string;
+    email: string;
+  } | null>(null);
+  const [walletAuthEmail, setWalletAuthEmail] = useState(currentUser.email || '');
+  const [walletAuthPassword, setWalletAuthPassword] = useState('');
+  const [walletAuthMode, setWalletAuthMode] = useState<'register' | 'login'>('register');
+  const [walletAuthLoading, setWalletAuthLoading] = useState(false);
+  const [walletAuthError, setWalletAuthError] = useState<string | null>(null);
   const [fapshiPendingTx, setFapshiPendingTx] = useState<{
-    transId: string;
+    orderId: string;
+    transId?: string;
     status: string;
-    mode: 'direct_pay' | 'hosted_checkout';
     link?: string;
     amountCfa: number;
-    message?: string;
   } | null>(() => {
     try {
       const saved = sessionStorage.getItem(`judmi_fapshi_pending_${currentUser.id}`);
-      return saved ? JSON.parse(saved) : null;
+      const parsed = saved ? JSON.parse(saved) : null;
+      return parsed && typeof parsed.orderId === 'string' ? parsed : null;
     } catch {
       return null;
     }
   });
+  const walletAuthMatchesCurrentUser =
+    walletAuthSession?.appUserId === currentUser.id && walletAuthSession?.walletId === currentUser.walletId;
 
   // International Manual Deposit Form State
   const [intlDeposit, setIntlDeposit] = useState({
@@ -520,23 +530,75 @@ export const WalletView: React.FC<WalletViewProps> = ({
     });
   };
 
-  // Sync Fapshi backend availability + resume pending verification
+  // Sync server-side wallet auth, Fapshi readiness, and previously credited D1 ledger entries
+  const syncWalletLedger = async (session: { appUserId: string; walletId: string; email: string } | null) => {
+    if (!session || session.appUserId !== currentUser.id || session.walletId !== currentUser.walletId) return;
+    try {
+      let synced = false;
+      let offset = 0;
+      do {
+        const res = await fetch(`/api/wallet/ledger?offset=${offset}`, { credentials: 'same-origin' });
+        if (!res.ok) return;
+        const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+        const entries = Array.isArray(data.entries) ? data.entries : [];
+        for (const entry of entries) {
+          if (typeof entry?.providerReference !== 'string') continue;
+          const cfaAmount = Number(entry.amountCfa);
+          if (!Number.isSafeInteger(cfaAmount) || cfaAmount < 500 || cfaAmount % 500 !== 0) continue;
+          storage.completeFapshiTopUp({
+            userId: currentUser.id,
+            walletId: currentUser.walletId,
+            cfaAmount,
+            transId: entry.providerReference
+          });
+          synced = true;
+        }
+        const nextOffset = data.nextOffset;
+        if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset) break;
+        offset = nextOffset;
+      } while (true);
+      if (synced) onRefreshUser();
+    } catch {
+      // The browser wallet remains usable if a ledger sync is temporarily unavailable.
+    }
+  };
+
   useEffect(() => {
     let active = true;
-    fetch('/api/fapshi/config')
+    fetch('/api/fapshi/config', { credentials: 'same-origin' })
       .then((r) => r.json())
-      .then((d) => {
-        if (active && typeof d?.configured === 'boolean') {
-          setFapshiConfigured(d.configured);
-        }
+      .then((data) => {
+        if (!active) return;
+        setFapshiConfigured(data?.configured === true);
+        setFapshiEnvironment(
+          data?.environment === 'live' || data?.environment === 'sandbox' || data?.environment === 'invalid'
+            ? data.environment
+            : null
+        );
       })
       .catch(() => {
-        if (active) setFapshiConfigured(false);
+        if (active) {
+          setFapshiConfigured(false);
+          setFapshiEnvironment(null);
+        }
+      });
+
+    fetch('/api/wallet/auth/session', { credentials: 'same-origin' })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!active) return;
+        const session = data?.authenticated && data?.session ? data.session : null;
+        setWalletAuthSession(session);
+        if (session) void syncWalletLedger(session);
+      })
+      .catch(() => {
+        if (active) setWalletAuthSession(null);
       });
     return () => {
       active = false;
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser.id, currentUser.walletId]);
 
   useEffect(() => {
     try {
@@ -551,50 +613,114 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
   }, [fapshiPendingTx, currentUser.id]);
 
-  const verifyFapshiStatus = async (transId: string, silent = false) => {
-    if (!transId || fapshiChecking) return;
+  const submitWalletAuth = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setWalletAuthError(null);
+    setWalletAuthLoading(true);
+    try {
+      const endpoint = walletAuthMode === 'register'
+        ? '/api/wallet/auth/register'
+        : '/api/wallet/auth/login';
+      const body: Record<string, string> = {
+        email: walletAuthEmail.trim(),
+        password: walletAuthPassword
+      };
+      if (walletAuthMode === 'register') {
+        body.appUserId = currentUser.id;
+        body.walletId = currentUser.walletId;
+      }
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+      if (!res.ok || !data?.session) {
+        setWalletAuthError(data?.error || (lang === 'fr' ? 'Connexion au portefeuille impossible.' : 'Unable to connect wallet account.'));
+        return;
+      }
+      const session = data.session as { appUserId: string; walletId: string; email: string };
+      if (session.appUserId !== currentUser.id || session.walletId !== currentUser.walletId) {
+        await fetch('/api/wallet/auth/session', { method: 'POST', credentials: 'same-origin' });
+        setWalletAuthSession(null);
+        setWalletAuthError(lang === 'fr'
+          ? 'Ce compte portefeuille est associé à un autre profil. Connectez-vous avec le compte associé à ce profil.'
+          : 'That wallet account is linked to a different profile. Sign in with the wallet account linked to this profile.');
+        return;
+      }
+      setWalletAuthSession(session);
+      setWalletAuthPassword('');
+      setWalletAuthEmail(session.email);
+      setWalletAuthError(null);
+      await syncWalletLedger(session);
+    } catch {
+      setWalletAuthError(lang === 'fr' ? 'Erreur réseau pendant la connexion.' : 'Network error while connecting wallet account.');
+    } finally {
+      setWalletAuthLoading(false);
+    }
+  };
+
+  const logoutWalletAuth = async () => {
+    try {
+      await fetch('/api/wallet/auth/session', { method: 'POST', credentials: 'same-origin' });
+    } finally {
+      setWalletAuthSession(null);
+      setWalletAuthPassword('');
+    }
+  };
+
+  const fapshiRequestKey = (amount: number) => `judmi_fapshi_request_${currentUser.id}_${amount}`;
+  const clearFapshiRequestKey = (amount: number) => {
+    try {
+      sessionStorage.removeItem(fapshiRequestKey(amount));
+    } catch {
+      // ignore sessionStorage failures
+    }
+  };
+
+  const verifyFapshiStatus = async (orderId: string, silent = false) => {
+    if (!orderId || fapshiChecking || !walletAuthMatchesCurrentUser) return;
     if (!silent) setFapshiChecking(true);
     try {
-      const res = await fetch(
-        `/api/fapshi/status/${encodeURIComponent(transId)}?userId=${encodeURIComponent(currentUser.id)}`
-      );
+      const res = await fetch(`/api/fapshi/status/${encodeURIComponent(orderId)}`, { credentials: 'same-origin' });
       const data = (await res.json().catch(() => ({}))) as Record<string, any>;
-      if (!res.ok) {
-        if (!silent) {
-          setFapshiError(
-            data?.error ||
-              (lang === 'fr'
-                ? 'Impossible de vérifier le statut Fapshi.'
-                : 'Unable to check Fapshi payment status.')
-          );
-        }
+      if (!res.ok && res.status !== 202) {
+        if (!silent) setFapshiError(data?.error || (lang === 'fr' ? 'Impossible de vérifier le statut Fapshi.' : 'Unable to check Fapshi payment status.'));
         return;
       }
 
       const nextStatus = String(data.status || 'PENDING').toUpperCase();
       if (nextStatus === 'SUCCESSFUL') {
-        const confirmedAmount = Number(data.amountCfa) || fapshiPendingTx?.amountCfa || instantTopupCfa;
+        if (data.credited !== true || typeof data.transId !== 'string') {
+          setFapshiError(lang === 'fr'
+            ? 'Paiement confirmé, mais l’inscription du crédit est encore en cours. Vérifiez à nouveau.'
+            : 'Payment is confirmed, but the wallet ledger entry is still pending. Check again shortly.');
+          return;
+        }
+        const confirmedAmount = Number(data.amountCfa);
+        if (!Number.isSafeInteger(confirmedAmount) || confirmedAmount < 500) {
+          setFapshiError(lang === 'fr' ? 'Montant de paiement invalide.' : 'Invalid confirmed payment amount.');
+          return;
+        }
+        const transId = data.transId;
         const creditRes = storage.completeFapshiTopUp({
           userId: currentUser.id,
           walletId: currentUser.walletId,
           cfaAmount: confirmedAmount,
           transId,
           medium: typeof data.medium === 'string' ? data.medium : undefined,
-          financialTransId:
-            typeof data.financialTransId === 'string' ? data.financialTransId : undefined
+          financialTransId: typeof data.financialTransId === 'string' ? data.financialTransId : undefined
         });
+        clearFapshiRequestKey(fapshiPendingTx?.amountCfa || confirmedAmount);
         setFapshiPendingTx(null);
         setInstantCheckoutOpen(false);
         setFapshiError(null);
         setFeedback({
           type: 'success',
           message: creditRes.alreadyCredited
-            ? lang === 'fr'
-              ? `Paiement ${transId} déjà crédité sur votre portefeuille.`
-              : `Payment ${transId} was already credited to your wallet.`
-            : lang === 'fr'
-              ? `${formatMoney(confirmedAmount, currentUser)} crédité via Fapshi !`
-              : `${formatMoney(confirmedAmount, currentUser)} credited via Fapshi!`
+            ? lang === 'fr' ? `Paiement ${transId} déjà crédité sur votre portefeuille.` : `Payment ${transId} was already credited to your wallet.`
+            : lang === 'fr' ? `${formatMoney(confirmedAmount, currentUser)} crédité via Fapshi !` : `${formatMoney(confirmedAmount, currentUser)} credited via Fapshi!`
         });
         onRefreshUser();
         setActiveTab('overview');
@@ -602,156 +728,117 @@ export const WalletView: React.FC<WalletViewProps> = ({
       }
 
       if (nextStatus === 'FAILED' || nextStatus === 'EXPIRED') {
-        setFapshiPendingTx((prev) => (prev ? { ...prev, status: nextStatus } : null));
-        setFapshiError(
-          nextStatus === 'EXPIRED'
-            ? lang === 'fr'
-              ? 'La demande de paiement a expiré. Veuillez réessayer.'
-              : 'Payment request expired. Please try again.'
-            : lang === 'fr'
-              ? 'Paiement refusé ou annulé sur le téléphone.'
-              : 'Payment failed or was canceled on mobile money.'
-        );
+        clearFapshiRequestKey(fapshiPendingTx?.amountCfa || instantTopupCfa);
+        setFapshiPendingTx((prev) => (prev ? { ...prev, status: nextStatus, transId: typeof data.transId === 'string' ? data.transId : prev.transId } : null));
+        setFapshiError(nextStatus === 'EXPIRED'
+          ? lang === 'fr' ? 'La demande de paiement a expiré. Vous pouvez démarrer une nouvelle tentative.' : 'Payment request expired. You may start a new attempt.'
+          : lang === 'fr' ? 'Le paiement a échoué ou a été annulé.' : 'Payment failed or was canceled.');
         return;
       }
 
-      setFapshiPendingTx((prev) => (prev ? { ...prev, status: nextStatus } : null));
-    } catch {
-      if (!silent) {
-        setFapshiError(
-          lang === 'fr'
-            ? 'Erreur réseau lors de la vérification du paiement.'
-            : 'Network error while verifying payment.'
-        );
+      if (nextStatus === 'REVIEW_REQUIRED') {
+        setFapshiPendingTx((prev) => (prev ? { ...prev, status: nextStatus } : null));
+        setFapshiError(data?.error || (lang === 'fr' ? 'Ce paiement doit être vérifié par le support.' : 'This payment needs support review.'));
+        return;
       }
+
+      setFapshiPendingTx((prev) => (prev ? {
+        ...prev,
+        status: nextStatus,
+        transId: typeof data.transId === 'string' ? data.transId : prev.transId,
+        link: typeof data.link === 'string' ? data.link : prev.link
+      } : null));
+      if (!silent && typeof data.error === 'string') setFapshiError(data.error);
+    } catch {
+      if (!silent) setFapshiError(lang === 'fr' ? 'Erreur réseau lors de la vérification du paiement.' : 'Network error while verifying payment.');
     } finally {
       if (!silent) setFapshiChecking(false);
     }
   };
 
   useEffect(() => {
-    if (!fapshiPendingTx) return;
-    if (fapshiPendingTx.status === 'FAILED' || fapshiPendingTx.status === 'EXPIRED') return;
+    if (!fapshiPendingTx || !walletAuthMatchesCurrentUser) return;
+    if (['FAILED', 'EXPIRED', 'REVIEW_REQUIRED'].includes(fapshiPendingTx.status)) return;
     const timer = setInterval(() => {
-      void verifyFapshiStatus(fapshiPendingTx.transId, true);
-    }, 3500);
+      void verifyFapshiStatus(fapshiPendingTx.orderId, true);
+    }, 15_000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fapshiPendingTx?.transId, fapshiPendingTx?.status]);
+  }, [fapshiPendingTx?.orderId, fapshiPendingTx?.status, walletAuthMatchesCurrentUser]);
 
-  // Instant Topup Submit (Cameroon ONLY via Fapshi)
-  const handleStartInstantTopup = (e: React.FormEvent) => {
-    e.preventDefault();
+  // Cameroon top-ups use hosted Fapshi checkout only.
+  const handleStartInstantTopup = (event: React.FormEvent) => {
+    event.preventDefault();
     if (!isCameroon) {
-      setFeedback({
-        type: 'error',
-        message:
-          lang === 'fr'
-            ? 'La recharge mobile instantanée arrive bientôt dans votre pays.'
-            : 'Instant mobile money topup is coming soon to your country.'
-      });
+      setFeedback({ type: 'error', message: lang === 'fr' ? 'La recharge mobile instantanée arrive bientôt dans votre pays.' : 'Instant mobile money top-up is coming soon to your country.' });
       return;
     }
-    if (instantTopupCfa < 500) {
-      setFeedback({
-        type: 'error',
-        message: lang === 'fr' ? 'Le montant minimum de recharge est de 500 CFA.' : 'Minimum top-up amount is 500 CFA.'
-      });
+    if (instantTopupCfa < 500 || instantTopupCfa % 500 !== 0) {
+      setFeedback({ type: 'error', message: instantTopupCfa < 500
+        ? lang === 'fr' ? 'Le montant minimum de recharge est de 500 CFA.' : 'Minimum top-up amount is 500 CFA.'
+        : lang === 'fr' ? 'Le montant doit augmenter par tranches de 500 CFA.' : 'Top-up amounts must use 500-CFA increments.' });
       return;
     }
     setFapshiError(null);
-    setFapshiCanFallbackCheckout(false);
+    setWalletAuthError(null);
     setInstantCheckoutOpen(true);
-  };
-
-  const handleFapshiDirectPay = async () => {
-    setFapshiError(null);
-    setFapshiCanFallbackCheckout(false);
-    setFapshiLoading(true);
-    try {
-      const res = await fetch('/api/fapshi/direct-pay', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          amount: instantTopupCfa,
-          phone: fapshiPhone,
-          medium: instantChannel === 'ORANGE_MONEY' ? 'orange money' : 'mobile money',
-          name: currentUser.fullName || currentUser.displayName,
-          email: currentUser.email,
-          userId: currentUser.id,
-          walletId: currentUser.walletId
-        })
-      });
-      const data = (await res.json().catch(() => ({}))) as Record<string, any>;
-      if (!res.ok || !data?.transId) {
-        setFapshiError(
-          data?.error ||
-            (lang === 'fr'
-              ? 'Échec du déclenchement du paiement Mobile Money.'
-              : 'Failed to initiate Mobile Money prompt.')
-        );
-        if (data?.canFallbackToCheckout) {
-          setFapshiCanFallbackCheckout(true);
-        }
-        return;
-      }
-      setFapshiPendingTx({
-        transId: String(data.transId),
-        status: String(data.status || 'CREATED'),
-        mode: 'direct_pay',
-        amountCfa: instantTopupCfa,
-        message: typeof data.message === 'string' ? data.message : undefined
-      });
-    } catch {
-      setFapshiError(
-        lang === 'fr'
-          ? 'Impossible de contacter le serveur Fapshi.'
-          : 'Could not connect to payment server.'
-      );
-      setFapshiCanFallbackCheckout(true);
-    } finally {
-      setFapshiLoading(false);
-    }
   };
 
   const handleFapshiHostedCheckout = async () => {
     setFapshiError(null);
+    if (!walletAuthMatchesCurrentUser) {
+      setFapshiError(lang === 'fr' ? 'Connectez-vous à votre compte portefeuille avant de continuer.' : 'Sign in to your wallet account before continuing.');
+      return;
+    }
     setFapshiLoading(true);
+    const requestKey = fapshiRequestKey(instantTopupCfa);
+    let requestId = '';
+    try {
+      requestId = sessionStorage.getItem(requestKey) || '';
+      if (!requestId) {
+        requestId = crypto.randomUUID();
+        sessionStorage.setItem(requestKey, requestId);
+      }
+    } catch {
+      requestId = crypto.randomUUID();
+    }
     try {
       const res = await fetch('/api/fapshi/initiate-pay', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          amount: instantTopupCfa,
-          email: currentUser.email,
-          userId: currentUser.id,
-          walletId: currentUser.walletId
-        })
+        body: JSON.stringify({ amount: instantTopupCfa, requestId })
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, any>;
-      if (!res.ok || !data?.transId || !data?.link) {
-        setFapshiError(
-          data?.error ||
-            (lang === 'fr'
-              ? 'Impossible de générer le lien de paiement Fapshi.'
-              : 'Unable to create Fapshi checkout link.')
-        );
+      if (!res.ok || !data?.orderId) {
+        if (data?.safeToRetry) clearFapshiRequestKey(instantTopupCfa);
+        if (data?.outcomeUnknown && typeof data.orderId === 'string') {
+          setFapshiPendingTx({ orderId: data.orderId, status: 'UNKNOWN', amountCfa: instantTopupCfa });
+        }
+        setFapshiError(data?.error || (lang === 'fr' ? 'Impossible de générer le lien de paiement Fapshi.' : 'Unable to create Fapshi checkout link.'));
+        return;
+      }
+      if (data.alreadyCompleted) {
+        setFapshiPendingTx({ orderId: String(data.orderId), transId: String(data.transId || ''), status: 'SUCCESSFUL', amountCfa: Number(data.amountCfa) || instantTopupCfa });
+        await verifyFapshiStatus(String(data.orderId));
+        return;
+      }
+      if (typeof data.link !== 'string' || typeof data.transId !== 'string') {
+        setFapshiPendingTx({ orderId: String(data.orderId), status: 'UNKNOWN', amountCfa: instantTopupCfa });
+        setFapshiError(lang === 'fr' ? 'Le paiement a été créé, mais le lien est indisponible. Ne relancez pas le paiement.' : 'The payment may have been created, but its link is unavailable. Do not start another payment.');
         return;
       }
       setFapshiPendingTx({
+        orderId: String(data.orderId),
         transId: String(data.transId),
         status: String(data.status || 'CREATED'),
-        mode: 'hosted_checkout',
         link: String(data.link),
-        amountCfa: instantTopupCfa,
-        message: typeof data.message === 'string' ? data.message : undefined
+        amountCfa: Number(data.amountCfa) || instantTopupCfa
       });
     } catch {
-      setFapshiError(
-        lang === 'fr'
-          ? 'Impossible de contacter le serveur Fapshi.'
-          : 'Could not connect to payment server.'
-      );
+      setFapshiError(lang === 'fr'
+        ? 'La connexion a échoué. Votre demande peut avoir été créée; réessayez la vérification et ne démarrez pas un autre paiement.'
+        : 'The connection failed. Your request may have been created; check this attempt and do not start another payment.');
     } finally {
       setFapshiLoading(false);
     }
@@ -1755,8 +1842,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
               {fapshiConfigured === false && (
                 <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
                   {lang === 'fr'
-                    ? 'La passerelle Fapshi attend la configuration des variables serveur FAPSHI_API_USER et FAPSHI_API_KEY dans Settings → Secrets.'
-                    : 'Fapshi live gateway requires FAPSHI_API_USER and FAPSHI_API_KEY to be set in server Settings → Secrets.'}
+                    ? 'Le paiement Fapshi est désactivé jusqu’à la configuration sécurisée des identifiants serveur renouvelés.'
+                    : 'Fapshi checkout is disabled until rotated server credentials are configured securely.'}
                 </div>
               )}
 
@@ -1771,7 +1858,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-sky-900">
-                    {fapshiPendingTx.amountCfa.toLocaleString()} CFA · Ref: <span className="font-mono font-bold">{fapshiPendingTx.transId}</span>
+                    {fapshiPendingTx.amountCfa.toLocaleString()} CFA · Ref: <span className="font-mono font-bold">{fapshiPendingTx.transId || fapshiPendingTx.orderId}</span>
                   </p>
                   <div className="flex items-center gap-2">
                     <button
@@ -1783,8 +1870,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => void verifyFapshiStatus(fapshiPendingTx.transId)}
-                      disabled={fapshiChecking}
+                      onClick={() => void verifyFapshiStatus(fapshiPendingTx.orderId)}
+                      disabled={fapshiChecking || !walletAuthMatchesCurrentUser}
                       className="py-1.5 px-3 rounded-full bg-white border border-sky-300 text-sky-900 text-[11px] font-bold cursor-pointer"
                     >
                       {fapshiChecking
@@ -1805,13 +1892,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     {lang === 'fr' ? 'Montant à recharger (CFA)' : 'Amount to Top Up (CFA)'}
                   </label>
                   <span className="text-[10px] font-bold text-[#8A767E]">
-                    {lang === 'fr' ? 'Min : 500 CFA' : 'Min: 500 CFA'}
+                    {lang === 'fr' ? 'Min : 500 CFA · pas de 500' : 'Min: 500 CFA · increments of 500'}
                   </span>
                 </div>
                 <input
                   type="number"
                   min={500}
-                  step={100}
+                  step={500}
                   required
                   value={instantTopupCfaStr}
                   onChange={(e) => setInstantTopupCfaStr(e.target.value)}
@@ -1837,7 +1924,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
               <button
                 type="submit"
-                disabled={!gatewayConfig.fapshiEnabled || instantTopupCfa < 500}
+                disabled={!gatewayConfig.fapshiEnabled || instantTopupCfa < 500 || instantTopupCfa % 500 !== 0}
                 className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-extrabold text-xs shadow-md cursor-pointer disabled:opacity-50"
               >
                 {lang === 'fr'
@@ -3768,22 +3855,24 @@ export const WalletView: React.FC<WalletViewProps> = ({
         onCancel={() => setPendingEscrowConfirm(null)}
       />
 
-      {/* INSTANT TOPUP CHECKOUT MODAL (FAPSHI LIVE) */}
+      {/* AUTHENTICATED FAPSHI INITIATE PAY MODAL */}
       {instantCheckoutOpen && (
         <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
                 <Smartphone size={16} className="text-[#FF4A70]" />
-                <span>{lang === 'fr' ? 'Recharge Fapshi Mobile Money' : 'Fapshi Mobile Money Topup'}</span>
+                <span>{lang === 'fr' ? 'Recharge Fapshi sécurisée' : 'Secure Fapshi Wallet Top-up'}</span>
               </h3>
               <button
                 type="button"
                 onClick={() => {
                   setInstantCheckoutOpen(false);
                   setFapshiError(null);
+                  setWalletAuthError(null);
                 }}
                 className="cursor-pointer"
+                aria-label={lang === 'fr' ? 'Fermer' : 'Close'}
               >
                 <X size={16} />
               </button>
@@ -3796,171 +3885,149 @@ export const WalletView: React.FC<WalletViewProps> = ({
               </p>
             </div>
 
-            {fapshiError && (
-              <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs space-y-2">
-                <p className="font-semibold">{fapshiError}</p>
-                {fapshiCanFallbackCheckout && !fapshiPendingTx && (
-                  <button
-                    type="button"
-                    disabled={fapshiLoading}
-                    onClick={() => void handleFapshiHostedCheckout()}
-                    className="w-full py-2 rounded-full bg-[#2D151E] text-white text-[11px] font-bold cursor-pointer"
-                  >
+            {!walletAuthMatchesCurrentUser ? (
+              <form onSubmit={submitWalletAuth} className="space-y-3 p-3.5 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE]">
+                <div>
+                  <p className="text-xs font-extrabold text-[#2D151E]">
+                    {lang === 'fr' ? 'Compte portefeuille sécurisé' : 'Secure wallet account'}
+                  </p>
+                  <p className="text-[11px] text-[#8A767E] mt-1 leading-relaxed">
                     {lang === 'fr'
-                      ? 'Utiliser la page de paiement Fapshi à la place'
-                      : 'Pay via Fapshi Checkout Page Instead'}
+                      ? 'Créez un identifiant portefeuille ou connectez-vous. Les recharges vérifiées seront enregistrées dans le registre D1.'
+                      : 'Create a wallet sign-in or log in. Verified top-ups are recorded in the D1 wallet ledger.'}
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => { setWalletAuthMode('register'); setWalletAuthError(null); }} className={`py-2 rounded-xl border text-[11px] font-bold ${walletAuthMode === 'register' ? 'bg-[#2D151E] text-white border-[#2D151E]' : 'bg-white border-[#E5D7CE] text-[#2D151E]'}`}>
+                    {lang === 'fr' ? 'Créer le compte' : 'Create account'}
                   </button>
-                )}
+                  <button type="button" onClick={() => { setWalletAuthMode('login'); setWalletAuthError(null); }} className={`py-2 rounded-xl border text-[11px] font-bold ${walletAuthMode === 'login' ? 'bg-[#2D151E] text-white border-[#2D151E]' : 'bg-white border-[#E5D7CE] text-[#2D151E]'}`}>
+                    {lang === 'fr' ? 'Connexion' : 'Sign in'}
+                  </button>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">Email</label>
+                  <input
+                    type="email"
+                    autoComplete="email"
+                    required
+                    maxLength={254}
+                    value={walletAuthEmail}
+                    onChange={(event) => setWalletAuthEmail(event.target.value)}
+                    className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-bold text-[#2D151E]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">{lang === 'fr' ? 'Mot de passe du portefeuille' : 'Wallet password'}</label>
+                  <input
+                    type="password"
+                    autoComplete={walletAuthMode === 'register' ? 'new-password' : 'current-password'}
+                    required
+                    minLength={10}
+                    maxLength={128}
+                    value={walletAuthPassword}
+                    onChange={(event) => setWalletAuthPassword(event.target.value)}
+                    className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-bold text-[#2D151E]"
+                  />
+                  <p className="text-[10px] text-[#8A767E] mt-1">
+                    {walletAuthMode === 'register'
+                      ? lang === 'fr' ? '10 caractères minimum. Utilisez un email auquel vous avez accès.' : 'At least 10 characters. Use an email address you control.'
+                      : lang === 'fr' ? 'Saisissez le mot de passe de votre compte portefeuille.' : 'Enter the password for your wallet account.'}
+                  </p>
+                </div>
+                {walletAuthError && <p className="text-[11px] font-semibold text-rose-700">{walletAuthError}</p>}
+                <button type="submit" disabled={walletAuthLoading} className="w-full py-2.5 rounded-full bg-[#2D151E] text-white text-xs font-extrabold disabled:opacity-50">
+                  {walletAuthLoading
+                    ? lang === 'fr' ? 'Connexion…' : 'Connecting…'
+                    : walletAuthMode === 'register'
+                      ? lang === 'fr' ? 'Créer le compte portefeuille' : 'Create wallet account'
+                      : lang === 'fr' ? 'Se connecter' : 'Sign in'}
+                </button>
+              </form>
+            ) : (
+              <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-extrabold text-emerald-900">{lang === 'fr' ? 'Portefeuille connecté' : 'Wallet account connected'}</p>
+                  <p className="text-[10px] text-emerald-800 truncate">{walletAuthSession?.email}</p>
+                </div>
+                <button type="button" onClick={() => void logoutWalletAuth()} className="shrink-0 text-[10px] font-bold text-emerald-900 underline">
+                  {lang === 'fr' ? 'Déconnexion' : 'Sign out'}
+                </button>
               </div>
             )}
 
-            {fapshiPendingTx ? (
+            {fapshiError && (
+              <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                <p className="font-semibold">{fapshiError}</p>
+              </div>
+            )}
+
+            {fapshiConfigured !== true && (
+              <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] leading-relaxed">
+                {fapshiEnvironment === 'invalid'
+                  ? lang === 'fr' ? 'La configuration de l’environnement Fapshi est invalide.' : 'Fapshi environment configuration is invalid.'
+                  : lang === 'fr'
+                    ? 'Le paiement Fapshi est désactivé jusqu’à la configuration sécurisée des identifiants serveur renouvelés.'
+                    : 'Fapshi checkout stays disabled until rotated server credentials are configured securely.'}
+              </div>
+            )}
+
+            {fapshiPendingTx && walletAuthMatchesCurrentUser ? (
               <div className="space-y-3">
                 <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-extrabold text-sky-950 flex items-center gap-1.5">
-                      <Loader2 size={14} className="animate-spin text-sky-600" />
-                      <span>
-                        {fapshiPendingTx.mode === 'direct_pay'
-                          ? lang === 'fr'
-                            ? 'Confirmez sur votre téléphone'
-                            : 'Approve on Your Phone'
-                          : lang === 'fr'
-                            ? 'Finalisez sur Fapshi'
-                            : 'Complete on Fapshi'}
-                      </span>
+                      {['FAILED', 'EXPIRED', 'REVIEW_REQUIRED'].includes(fapshiPendingTx.status)
+                        ? <AlertCircle size={14} className="text-amber-600" />
+                        : <Loader2 size={14} className="animate-spin text-sky-600" />}
+                      <span>{lang === 'fr' ? 'Paiement Fapshi' : 'Fapshi payment'}</span>
                     </span>
                     <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-white text-sky-700 border border-sky-200">
                       {fapshiPendingTx.status}
                     </span>
                   </div>
                   <p className="text-[11px] text-sky-900 leading-relaxed">
-                    {fapshiPendingTx.mode === 'direct_pay'
-                      ? lang === 'fr'
-                        ? 'Une invite Mobile Money a été envoyée. Entrez votre code PIN (MTN *126# / Orange #150#). Votre solde sera crédité automatiquement dès confirmation.'
-                        : 'A Mobile Money PIN prompt was sent to your phone (MTN *126# / Orange #150#). Your wallet credits automatically once confirmed.'
-                      : lang === 'fr'
-                        ? 'Ouvrez la page sécurisée Fapshi ci-dessous, validez le paiement puis cliquez sur Vérifier.'
-                        : 'Open the secure Fapshi checkout page below, complete payment, and return here to verify.'}
+                    {fapshiPendingTx.status === 'UNKNOWN'
+                      ? lang === 'fr' ? 'Le résultat de la création est incertain. Vérifiez cette tentative; ne démarrez pas un second paiement.' : 'The initiation result is uncertain. Check this attempt; do not create another payment.'
+                      : lang === 'fr' ? 'Terminez le paiement sur la page sécurisée Fapshi, puis vérifiez ici.' : 'Complete payment on Fapshi’s secure hosted page, then verify it here.'}
                   </p>
-                  <p className="text-[10px] font-mono text-sky-700">
-                    ID: {fapshiPendingTx.transId}
-                  </p>
+                  <p className="text-[10px] font-mono text-sky-700">Référence: {fapshiPendingTx.transId || fapshiPendingTx.orderId}</p>
                 </div>
 
                 {fapshiPendingTx.link && (
-                  <a
-                    href={fapshiPendingTx.link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-sm"
-                  >
-                    <span>
-                      {lang === 'fr' ? 'Ouvrir la page de paiement Fapshi' : 'Open Fapshi Checkout Page'}
-                    </span>
+                  <a href={fapshiPendingTx.link} target="_blank" rel="noopener noreferrer" className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-sm">
+                    <span>{lang === 'fr' ? 'Ouvrir la page de paiement Fapshi' : 'Open Fapshi Checkout Page'}</span>
                     <ExternalLink size={14} />
                   </a>
                 )}
 
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={fapshiChecking}
-                    onClick={() => void verifyFapshiStatus(fapshiPendingTx.transId)}
-                    className="flex-1 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs cursor-pointer disabled:opacity-50"
-                  >
-                    {fapshiChecking
-                      ? lang === 'fr'
-                        ? 'Vérification...'
-                        : 'Checking...'
-                      : lang === 'fr'
-                        ? 'Vérifier le paiement'
-                        : 'Verify Payment Now'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFapshiPendingTx(null);
-                      setFapshiError(null);
-                    }}
-                    className="px-4 py-2.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] font-bold text-xs cursor-pointer"
-                  >
-                    {lang === 'fr' ? 'Nouvel essai' : 'Reset'}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setInstantChannel('MTN_MOMO')}
-                    className={`py-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
-                      instantChannel === 'MTN_MOMO'
-                        ? 'bg-amber-500 text-white border-amber-500'
-                        : 'bg-[#FAF4F0] border-[#E5D7CE]'
-                    }`}
-                  >
-                    MTN MoMo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setInstantChannel('ORANGE_MONEY')}
-                    className={`py-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
-                      instantChannel === 'ORANGE_MONEY'
-                        ? 'bg-orange-500 text-white border-orange-500'
-                        : 'bg-[#FAF4F0] border-[#E5D7CE]'
-                    }`}
-                  >
-                    Orange Money
-                  </button>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
-                    {lang === 'fr'
-                      ? 'Numéro Mobile Money (Cameroun, 9 chiffres)'
-                      : 'Mobile Money Phone Number (Cameroon, 9 digits)'}
-                  </label>
-                  <input
-                    type="tel"
-                    value={fapshiPhone}
-                    onChange={(e) => setFapshiPhone(e.target.value)}
-                    placeholder="671234567"
-                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-bold text-[#2D151E]"
-                  />
-                </div>
-
                 <button
                   type="button"
-                  disabled={fapshiLoading || fapshiConfigured === false}
-                  onClick={() => void handleFapshiDirectPay()}
-                  className="w-full py-3 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                  disabled={fapshiChecking || !walletAuthMatchesCurrentUser}
+                  onClick={() => void verifyFapshiStatus(fapshiPendingTx.orderId)}
+                  className="w-full py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs disabled:opacity-50"
                 >
-                  {fapshiLoading && <Loader2 size={14} className="animate-spin" />}
-                  <span>
-                    {fapshiLoading
-                      ? lang === 'fr'
-                        ? 'Envoi de l’invite...'
-                        : 'Sending Prompt...'
-                      : lang === 'fr'
-                        ? 'Envoyer l’invite de paiement'
-                        : 'Send Payment Prompt'}
-                  </span>
+                  {fapshiChecking ? lang === 'fr' ? 'Vérification…' : 'Checking…' : lang === 'fr' ? 'Vérifier le paiement' : 'Verify payment'}
                 </button>
-
-                <button
-                  type="button"
-                  disabled={fapshiLoading || fapshiConfigured === false}
-                  onClick={() => void handleFapshiHostedCheckout()}
-                  className="w-full py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[#2D151E] font-bold text-[11px] cursor-pointer disabled:opacity-50"
-                >
-                  {lang === 'fr'
-                    ? 'Ou payer via le lien sécurisé Fapshi'
-                    : 'Or pay via Fapshi Checkout Link'}
-                </button>
+                {['FAILED', 'EXPIRED'].includes(fapshiPendingTx.status) && (
+                  <button type="button" onClick={() => { setFapshiPendingTx(null); setFapshiError(null); }} className="w-full py-2.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] font-bold text-xs">
+                    {lang === 'fr' ? 'Démarrer une nouvelle tentative' : 'Start a new attempt'}
+                  </button>
+                )}
               </div>
-            )}
+            ) : walletAuthMatchesCurrentUser ? (
+              <button
+                type="button"
+                disabled={fapshiLoading || fapshiConfigured !== true || !gatewayConfig.fapshiEnabled}
+                onClick={() => void handleFapshiHostedCheckout()}
+                className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                {fapshiLoading && <Loader2 size={14} className="animate-spin" />}
+                <span>{fapshiLoading
+                  ? lang === 'fr' ? 'Création de la page de paiement…' : 'Creating secure checkout…'
+                  : lang === 'fr' ? 'Continuer vers le paiement Fapshi' : 'Continue to Fapshi checkout'}</span>
+              </button>
+            ) : null}
           </div>
         </div>
       )}
