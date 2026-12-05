@@ -836,7 +836,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               type="button"
               onClick={() => {
                 // Reset swiped history and filters
-                localStorage.removeItem('judmispark_swiped_profiles');
+                storage.setSwipedIds([]);
                 setFilters(DEFAULT_DISCOVER_FILTERS);
               }}
               className="py-2.5 px-5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-xs font-semibold text-[#2D151E] transition cursor-pointer"

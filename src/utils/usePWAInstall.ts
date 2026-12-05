@@ -5,19 +5,11 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-const DISMISS_KEY = 'judmispark_pwa_banner_dismissed';
-
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
-  const [isDismissed, setIsDismissed] = useState(() => {
-    try {
-      return localStorage.getItem(DISMISS_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
+  const [isDismissed, setIsDismissed] = useState(false);
 
   useEffect(() => {
     const standalone =
@@ -64,11 +56,6 @@ export function usePWAInstall() {
 
   const dismissBanner = useCallback(() => {
     setIsDismissed(true);
-    try {
-      localStorage.setItem(DISMISS_KEY, 'true');
-    } catch {
-      // ignore storage quota
-    }
   }, []);
 
   return {

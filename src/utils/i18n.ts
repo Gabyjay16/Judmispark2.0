@@ -2,8 +2,6 @@ import { useState, useEffect } from 'react';
 
 export type SupportedLanguage = 'en' | 'fr';
 
-const STORAGE_LANG_KEY = 'judmispark_lang_preference';
-
 export const translations = {
   en: {
     // Header & Brand
@@ -33,9 +31,9 @@ export const translations = {
     exploreSubtitle: 'Browse open travel rides, jobs & services freely. Simple registration unlocks chatting, saving & booking.',
     simpleRegisterTitle: 'Simple Registration',
     simpleRegisterDesc: 'Chat, save jobs & services, review providers & book rides',
-    fullRegisterTitle: 'Full Registration (All VIP Unlocked)',
-    fullRegisterDesc: 'Unlocks all VIP perks + lets you create Jobs & Services (no ID required)',
-    createAccountBtn: 'Create Full Account (Unlock VIP)',
+    fullRegisterTitle: 'Full Registration',
+    fullRegisterDesc: 'Complete your profile to create Jobs & Services (no ID required)',
+    createAccountBtn: 'Create Full Account',
     simpleSignupBtn: 'Simple Sign Up (Chat, Save & Book)',
     alreadyMember: 'Already a member? Sign In',
     mandatoryVoice: 'Mandatory Voice Verification',
@@ -69,9 +67,9 @@ export const translations = {
     // How it works
     howItWorksBadge: 'Simple & Transparent',
     howItWorksTitle: 'How Judmi Works',
-    howItWorksDesc: 'Start with a quick profile in 30 seconds or complete Full Registration to unlock VIP & posting.',
+    howItWorksDesc: 'Start with a quick profile in 30 seconds or complete Full Registration to post Jobs & Services.',
     step1Title: 'Quick or Full Sign Up',
-    step1Desc: 'Start fast with Simple Sign Up to chat, save & book rides—or complete Full Registration to unlock VIP & create jobs/services.',
+    step1Desc: 'Start fast with Simple Sign Up to chat, save & book rides—or complete Full Registration to create Jobs & Services.',
     step2Title: 'Discover, Travel & Hire',
     step2Desc: 'Browse verified profiles, search top-rated rides, attend local events, or hire skilled workers with escrow.',
     step3Title: 'Transact & Connect Safely',
@@ -136,15 +134,15 @@ export const translations = {
     cancel: 'Cancel',
     talkWithAdmin: 'Talk with Platform Admin',
     scheduledAllowances: 'Scheduled Gifting & Allowances',
-    upgradeFullAccount: 'Complete Full Registration (Unlock All VIP)',
-    simpleTierNotice: 'Simple Account • Upgrade to create Jobs/Services & unlock VIP',
-    fullTierBadge: 'Full Member • All VIP Unlocked',
+    upgradeFullAccount: 'Complete Full Registration',
+    simpleTierNotice: 'Simple Account • Complete your profile to create Jobs/Services',
+    fullTierBadge: 'Full Member',
 
     // Registration
     simpleRegTitle: 'Simple Registration',
     simpleRegDesc: 'Chat, save jobs & services, review providers & book rides',
     fullRegTitle: 'Full Registration',
-    fullRegDesc: 'Unlocks all VIP features + lets you post Jobs & Services',
+    fullRegDesc: 'Complete your profile to post Jobs & Services',
     fullNameLabel: 'Full Name',
     emailOrPhoneLabel: 'Email or Phone Number',
     passwordLabel: 'Password / Security PIN',
@@ -156,7 +154,7 @@ export const translations = {
     guestSignUpPromptTitle: 'Sign Up to Interact',
     guestSignUpPromptDesc: 'Create a quick Simple account to chat, save, rate/review, or book rides.',
     fullRegPromptTitle: 'Full Registration Required',
-    fullRegPromptDesc: 'Complete Full Registration (no ID needed) to post Jobs or Services and unlock all VIP features.'
+    fullRegPromptDesc: 'Complete Full Registration (no ID needed) to post Jobs or Services.'
   },
   fr: {
     // Header & Brand
@@ -186,9 +184,9 @@ export const translations = {
     exploreSubtitle: 'Consultez librement les trajets, emplois et services. L’inscription simple permet de discuter, sauvegarder et réserver.',
     simpleRegisterTitle: 'Inscription Simple',
     simpleRegisterDesc: 'Discuter, sauvegarder, noter les prestataires & réserver des trajets',
-    fullRegisterTitle: 'Inscription Complète (VIP Débloqué)',
-    fullRegisterDesc: 'Débloque tout le VIP + permet de publier des Emplois & Services (sans pièce d’identité)',
-    createAccountBtn: 'Inscription Complète (Débloque VIP)',
+    fullRegisterTitle: 'Inscription Complète',
+    fullRegisterDesc: 'Complétez votre profil pour publier des emplois et services (sans pièce d’identité)',
+    createAccountBtn: 'Créer un compte complet',
     simpleSignupBtn: 'Inscription Simple (Chat, Favoris & Trajets)',
     alreadyMember: 'Déjà membre ? Se connecter',
     mandatoryVoice: 'Vérification Vocale Obligatoire',
@@ -222,9 +220,9 @@ export const translations = {
     // How it works
     howItWorksBadge: 'Simple & Transparent',
     howItWorksTitle: 'Comment Fonctionne Judmi',
-    howItWorksDesc: 'Démarrez en 30 secondes avec l’inscription simple ou passez à l’inscription complète pour le VIP.',
+    howItWorksDesc: 'Démarrez en 30 secondes avec l’inscription simple ou complétez votre profil pour publier des emplois et services.',
     step1Title: 'Inscription Simple ou Complète',
-    step1Desc: 'L’inscription simple permet de discuter, sauvegarder, noter et réserver un trajet. La complète débloque le VIP et la création d’annonces.',
+    step1Desc: 'L’inscription simple permet de discuter, sauvegarder, noter et réserver un trajet. La complète permet de publier des emplois et services.',
     step2Title: 'Découvrez, Voyagez & Recrutez',
     step2Desc: 'Parcourez les profils vérifiés, triez les trajets par note, participez aux événements ou utilisez le séquestre.',
     step3Title: 'Échangez en Toute Sécurité',
@@ -289,15 +287,15 @@ export const translations = {
     cancel: 'Annuler',
     talkWithAdmin: "Discuter avec l'Admin Plateforme",
     scheduledAllowances: 'Dons & Allocations Programmés',
-    upgradeFullAccount: 'Passer en Inscription Complète (VIP Gratuit)',
-    simpleTierNotice: 'Compte Simple • Complétez votre profil pour créer des offres et débloquer le VIP',
-    fullTierBadge: 'Membre Complet • VIP Débloqué',
+    upgradeFullAccount: 'Compléter votre profil',
+    simpleTierNotice: 'Compte Simple • Complétez votre profil pour publier des emplois et services',
+    fullTierBadge: 'Membre Complet',
 
     // Registration
     simpleRegTitle: 'Inscription Simple',
     simpleRegDesc: 'Discuter, sauvegarder, noter les prestataires & réserver des trajets',
     fullRegTitle: 'Inscription Complète',
-    fullRegDesc: 'Débloque tout le VIP + permet de publier des Emplois & Services',
+    fullRegDesc: 'Complétez votre profil pour publier des emplois et services',
     fullNameLabel: 'Nom Complet',
     emailOrPhoneLabel: 'E-mail ou Numéro de Téléphone',
     passwordLabel: 'Mot de Passe / Code PIN',
@@ -309,28 +307,16 @@ export const translations = {
     guestSignUpPromptTitle: 'Inscrivez-vous pour interagir',
     guestSignUpPromptDesc: 'Faites une inscription simple pour discuter, sauvegarder, noter ou réserver un trajet.',
     fullRegPromptTitle: 'Inscription Complète Requise',
-    fullRegPromptDesc: 'Terminez l’inscription complète (sans pièce d’identité) pour publier un emploi/service et débloquer le VIP.'
+    fullRegPromptDesc: 'Terminez l’inscription complète (sans pièce d’identité) pour publier un emploi ou un service.'
   }
 };
 
 export function getStoredLanguage(): SupportedLanguage {
-  if (typeof window === 'undefined') return 'en';
-  try {
-    const saved = localStorage.getItem(STORAGE_LANG_KEY);
-    if (saved === 'fr' || saved === 'en') return saved;
-  } catch {
-    // Ignore storage read error
-  }
   return 'en';
 }
 
 export function setStoredLanguage(lang: SupportedLanguage): void {
   if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(STORAGE_LANG_KEY, lang);
-  } catch {
-    // Ignore storage quota error
-  }
   window.dispatchEvent(new CustomEvent('judmispark_language_changed', { detail: lang }));
 }
 

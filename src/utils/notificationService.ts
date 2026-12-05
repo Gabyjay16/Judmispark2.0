@@ -6,7 +6,6 @@ export interface NotificationSettings {
   notifyOnMessages: boolean;
   notifyOnGifts: boolean;
   notifyOnReferrals: boolean;
-  backgroundSimulation: boolean;
 }
 
 const DEFAULT_SETTINGS: NotificationSettings = {
@@ -14,15 +13,12 @@ const DEFAULT_SETTINGS: NotificationSettings = {
   notifyOnMatches: true,
   notifyOnMessages: true,
   notifyOnGifts: true,
-  notifyOnReferrals: true,
-  backgroundSimulation: true,
+  notifyOnReferrals: true
 };
-
-const NOTIF_SETTINGS_KEY = 'judmispark_notif_settings';
 
 class NotificationService {
   private swRegistration: ServiceWorkerRegistration | null = null;
-  private backgroundTimer: NodeJS.Timeout | null = null;
+  private settings: NotificationSettings = { ...DEFAULT_SETTINGS };
 
   constructor() {
     this.init();
@@ -41,9 +37,6 @@ class NotificationService {
         console.warn('[NotificationService] Service Worker registration failed (likely iframe sandbox):', err);
       }
     }
-
-    // Set up tab visibility / out-of-app background simulation
-    this.setupVisibilityListener();
 
     // Listen to in-app notifications and broadcast out-of-app system alerts
     storage.onNotificationAdded((notif) => {
@@ -90,26 +83,13 @@ class NotificationService {
   }
 
   public getSettings(): NotificationSettings {
-    if (typeof window === 'undefined') return DEFAULT_SETTINGS;
-    try {
-      const stored = localStorage.getItem(NOTIF_SETTINGS_KEY);
-      if (stored) {
-        return { ...DEFAULT_SETTINGS, ...JSON.parse(stored) };
-      }
-    } catch (e) {
-      console.warn('Error reading notification settings', e);
-    }
-    return DEFAULT_SETTINGS;
+    return { ...this.settings };
   }
 
   public saveSettings(settings: Partial<NotificationSettings>): NotificationSettings {
     const current = this.getSettings();
     const updated = { ...current, ...settings };
-    try {
-      localStorage.setItem(NOTIF_SETTINGS_KEY, JSON.stringify(updated));
-    } catch (e) {
-      console.warn('Error saving notification settings', e);
-    }
+    this.settings = updated;
     return updated;
   }
 
@@ -204,84 +184,7 @@ class NotificationService {
         { tag: 'test-notification', force: true }
       );
 
-      // Also record into in-app storage
-      const curr = storage.getCurrentUser();
-      storage.addNotification({
-        id: `notif_test_${Date.now()}`,
-        userId: curr.id,
-        title: '🔔 System Notification Test Fired',
-        message: 'Your device successfully received an out-of-app notification.',
-        type: 'system',
-        read: false,
-        createdAt: new Date().toISOString()
-      });
     }, delaySeconds * 1000);
-  }
-
-  // Background monitor: When user leaves the app/tab, simulate realistic incoming engagement
-  private setupVisibilityListener(): void {
-    if (typeof document === 'undefined') return;
-
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) {
-        // User just left the app / switched tabs or minimized!
-        const settings = this.getSettings();
-        if (!settings.backgroundSimulation) return;
-
-        // Schedule an alert after 18 seconds of being away to demonstrate out-of-app notifications
-        if (this.backgroundTimer) clearTimeout(this.backgroundTimer);
-
-        this.backgroundTimer = setTimeout(() => {
-          // Double check user is still out of the app
-          if (!document.hidden) return;
-
-          const currUser = storage.getCurrentUser();
-          const candidateNames = ['Sophie M.', 'Diane B.', 'Vanessa N.', 'Aicha K.', 'Patrick E.'];
-          const randomName = candidateNames[Math.floor(Math.random() * candidateNames.length)];
-          const sampleAlerts = [
-            {
-              title: `💬 New Voice Message from ${randomName}`,
-              body: `${randomName} sent you a 15s voice note in Douala: "Hey, loved your voice prompt!"`,
-              type: 'message' as const
-            },
-            {
-              title: `✨ New Match on Judmi!`,
-              body: `${randomName} liked your profile. You two are now connected!`,
-              type: 'match' as const
-            },
-            {
-              title: `🎁 Cash Gift Received!`,
-              body: `${randomName} sent you 1,000 CFA as a gift!`,
-              type: 'spark_received' as const
-            }
-          ];
-
-          const picked = sampleAlerts[Math.floor(Math.random() * sampleAlerts.length)];
-
-          // 1. Add to persistent storage
-          storage.addNotification({
-            id: `notif_bg_${Date.now()}`,
-            userId: currUser.id,
-            title: picked.title,
-            message: picked.body,
-            type: picked.type,
-            read: false,
-            createdAt: new Date().toISOString()
-          });
-
-          // 2. Deliver native OS notification outside of the app!
-          this.sendSystemNotification(picked.title, picked.body, {
-            tag: `bg-alert-${Date.now()}`
-          });
-        }, 18000); // 18 seconds after minimizing
-      } else {
-        // User came back into app!
-        if (this.backgroundTimer) {
-          clearTimeout(this.backgroundTimer);
-          this.backgroundTimer = null;
-        }
-      }
-    });
   }
 }
 

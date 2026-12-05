@@ -1,4 +1,4 @@
-import { 
+import {
   UserProfile, 
   Advertisement, 
   MatchConversation, 
@@ -55,6 +55,10 @@ import {
   WelcomeMessageConfig,
   AdminSupportMessage
 } from '../types';
+
+export function hasVipAccess(user?: Partial<UserProfile> | null): boolean {
+  return Boolean(user?.isPremium === true);
+}
 
 const STORAGE_KEYS = {
   CURRENT_USER: 'judmispark_current_user',
@@ -115,849 +119,111 @@ const STORAGE_KEYS = {
   PAGE_TRAFFIC: 'judmispark_page_traffic',
 };
 
-// Default Official Payment Info configured by Admin
+// Only account-private, low-risk preferences are currently persisted through
+// /api/app/state. All other domains still require dedicated server APIs.
+const SERVER_ACCOUNT_STATE_KEYS = new Set<string>([
+  STORAGE_KEYS.SWIPED_PROFILES,
+  STORAGE_KEYS.PASSED_HISTORY,
+  STORAGE_KEYS.BLOCKED_USERS,
+  STORAGE_KEYS.EVENT_REMINDERS,
+  STORAGE_KEYS.SEEN_REFERRAL_POPUP,
+  STORAGE_KEYS.LIFESTYLE_VISIBILITY_PREFS
+]);
+const SERVER_MEMORY_ONLY_KEYS = new Set<string>([
+  STORAGE_KEYS.CURRENT_USER,
+  STORAGE_KEYS.USERS,
+  STORAGE_KEYS.AUTH_LOGGED_IN,
+  STORAGE_KEYS.KYC_SUBMISSIONS
+]);
+const SERVER_OWNED_KEYS = new Set<string>([
+  ...SERVER_ACCOUNT_STATE_KEYS,
+  ...SERVER_MEMORY_ONLY_KEYS
+]);
+
+// Payment destinations must be configured server-side; never ship demo numbers.
 export const DEFAULT_PAYMENT_INFO: PaymentInfoConfig = {
-  mtnMomoNumber: '+237 671 234 567',
-  mtnMomoName: 'Judmi Escrow / Gabsa Brandon',
-  orangeMoneyNumber: '+237 691 234 567',
-  orangeMoneyName: 'Judmi Escrow / Gabsa Brandon',
-  instructionsEn: 'Use Instant Topup via MTN Mobile Money or Orange Money in Cameroon. Funds credit your wallet immediately in CFA.',
-  instructionsFr: 'Utilisez la recharge instantanée via MTN Mobile Money ou Orange Money au Cameroun. Les fonds sont crédités immédiatement en CFA.',
+  mtnMomoNumber: '',
+  mtnMomoName: '',
+  orangeMoneyNumber: '',
+  orangeMoneyName: '',
+  instructionsEn: 'Wallet top-ups are unavailable until secure server-side Fapshi processing is enabled.',
+  instructionsFr: 'Les recharges du portefeuille sont indisponibles jusqu’à l’activation du traitement sécurisé par Fapshi sur le serveur.',
   updatedAt: new Date().toISOString(),
-  updatedBy: 'Admin (Gabsa Brandon)'
+  updatedBy: 'system'
 };
 
 export const DEFAULT_INTL_PAYMENT_CONFIG: IntlPaymentConfig = {
-  bitcoinAddressOrLink: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh',
-  bitcoinLabel: 'Official Bitcoin (BTC) Deposit Address',
-  instructionsEn: 'Send your deposit via Bitcoin (BTC) to the address above or message Admin to arrange an international transfer. Upload your payment screenshot below — Admin reviews manual deposits and withdrawals within 2 hours.',
-  instructionsFr: 'Envoyez votre dépôt via Bitcoin (BTC) à l’adresse ci-dessus ou contactez l’Admin pour un transfert international. Téléversez votre capture d’écran ci-dessous — l’Admin traite les demandes sous 2 heures.',
-  processingEtaText: 'Processed manually by Admin within 2 hours',
+  bitcoinAddressOrLink: '',
+  bitcoinLabel: '',
+  instructionsEn: 'International wallet funding is unavailable.',
+  instructionsFr: 'Le financement international du portefeuille est indisponible.',
+  processingEtaText: 'Unavailable',
   updatedAt: new Date().toISOString(),
-  updatedBy: 'Admin (Gabsa Brandon)'
+  updatedBy: 'system'
 };
 
 export const DEFAULT_WELCOME_CONFIG: WelcomeMessageConfig = {
   enabled: true,
   titleEn: 'Welcome to Judmi! 👋',
-  messageEn: 'Hi there! Thanks for joining our community. Complete Full Registration anytime to unlock all VIP features for free, or message Admin anytime from your Profile if you need help.',
+  messageEn: 'Hi there! Thanks for joining our community. Complete your profile to post Jobs and Services.',
   titleFr: 'Bienvenue sur Judmi ! 👋',
-  messageFr: 'Bonjour ! Merci d’avoir rejoint notre communauté. Complétez l’inscription complète à tout moment pour débloquer le VIP gratuitement, ou contactez l’Admin depuis votre Profil.',
+  messageFr: 'Bonjour ! Merci d’avoir rejoint notre communauté. Complétez votre profil pour publier des emplois et des services.',
   updatedAt: new Date().toISOString(),
-  updatedBy: 'Admin (Gabsa Brandon)'
+  updatedBy: 'system'
 };
 
 // Initial Registered Current User
 const DEFAULT_USER: UserProfile = {
-  id: 'usr_me_brandon',
-  username: 'gabsabrandon',
-  fullName: 'Gabsa Brandon',
-  displayName: 'Gabsa Brandon',
-  email: 'gabyjay16@gmail.com',
-  phoneNumber: '+237 671 234 567',
-  pin: '123456',
-  password: '123456',
-  role: 'admin',
-  dateOfBirth: '1998-05-14',
-  age: 26,
-  gender: 'male',
-  genderPreference: 'women',
-  nationality: 'Cameroon',
+  id: 'guest_visitor',
+  username: 'guest',
+  fullName: 'Guest Visitor',
+  displayName: 'Guest',
+  phoneNumber: '',
+  role: 'user',
+  dateOfBirth: '',
+  age: 0,
+  gender: 'other',
+  genderPreference: 'everyone',
+  nationality: '',
   countryCode: 'CM',
   currency: 'XAF',
   preferredLanguage: 'en',
   town: 'Bamenda',
-  neighborhood: 'Commercial Avenue',
-  profilePicture: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500&auto=format&fit=crop&q=80',
-  photos: [
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500&auto=format&fit=crop&q=80',
-    'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=500&auto=format&fit=crop&q=80'
-  ],
-  videos: [
-    {
-      id: 'vid_brandon_1',
-      url: 'https://assets.mixkit.co/videos/preview/mixkit-young-man-sitting-in-a-park-listening-to-music-40546-small.mp4',
-      duration: 24,
-      title: 'Acoustic evening in Bamenda',
-      createdAt: '2026-09-12T15:00:00Z'
-    }
-  ],
-  bio: 'Product designer & music lover. Always down for live jazz, tech meetups, and local street food.',
-  interests: ['Music', 'Technology', 'Travel', 'Art', 'Coffee', 'Basketball'],
-  relationshipIntention: 'Relationship',
-  isVerified: true,
-  kycStatus: 'approved',
-  kycBadgeTier: 'gold',
+  neighborhood: '',
+  profilePicture: '',
+  photos: [],
+  videos: [],
+  bio: '',
+  interests: [],
+  relationshipIntention: 'Friendship',
+  isVerified: false,
+  kycStatus: 'unverified',
   status: 'active',
   registrationVoiceUrl: '',
-  registrationVoiceDuration: 4,
-  registrationVoiceDate: '2026-09-10T14:30:00Z',
-  isPremium: true,
-  referralCode: 'BRANDON92',
-  walletId: 'SPK-827491',
-  canSendBroadcasts: true,
-  discreteTalkNotifications: true,
-  lastSeenAt: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
-  createdAt: '2026-09-10T14:30:00Z'
+  registrationVoiceDuration: 0,
+  registrationVoiceDate: '',
+  isPremium: false,
+  referralCode: '',
+  registrationTier: 'simple',
+  walletId: '',
+  canApproveWallets: false,
+  canSendBroadcasts: false,
+  createdAt: ''
 };
 
-const INITIAL_USERS: UserProfile[] = [
-  DEFAULT_USER,
-  {
-    id: 'usr_sarah_bamenda',
-    fullName: 'Sarah Nfor',
-    displayName: 'Sarah',
-    email: 'sarah.bda@gmail.com',
-    phoneNumber: '+237 677 889 900',
-    pin: '123456',
-    password: '123456',
-    role: 'user',
-    nationality: 'Cameroon',
-    countryCode: 'CM',
-    currency: 'XAF',
-    dateOfBirth: '2000-03-22',
-    age: 24,
-    gender: 'female',
-    genderPreference: 'men',
-    town: 'Bamenda',
-    neighborhood: 'Up Station',
-    profilePicture: 'https://images.unsplash.com/photo-1531746020798-e6953c6e8e04?w=800&auto=format&fit=crop&q=80',
-    photos: [
-      'https://images.unsplash.com/photo-1531746020798-e6953c6e8e04?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&auto=format&fit=crop&q=80'
-    ],
-    videos: [
-      {
-        id: 'vid_sarah_1',
-        url: 'https://assets.mixkit.co/videos/preview/mixkit-young-man-sitting-in-a-park-listening-to-music-40546-small.mp4',
-        duration: 24,
-        title: 'Acoustic evening in Bamenda',
-        createdAt: '2026-09-11T10:00:00Z'
-      }
-    ],
-    bio: 'Afro-soul vocalist & bookworm. Looking for someone with kind energy who loves weekend drives and deep conversations.',
-    interests: ['Music', 'Literature', 'Foodie', 'Travel', 'Acoustic'],
-    relationshipIntention: 'Relationship',
-    isVerified: true,
-    status: 'active',
-    registrationVoiceUrl: '',
-    registrationVoiceDuration: 4,
-    registrationVoiceDate: '2026-09-11T10:00:00Z',
-    isPremium: true,
-    referralCode: 'SARAH_BAM',
-    walletId: 'SPK-114920',
-    lastSeenAt: new Date(Date.now() - 14 * 60 * 1000).toISOString(),
-    createdAt: '2026-09-11T10:00:00Z'
-  },
-  {
-    id: 'usr_junior_douala',
-    fullName: 'Junior Ebongue',
-    displayName: 'Junior',
-    email: 'junior.douala@gmail.com',
-    phoneNumber: '+237 699 112 233',
-    pin: '123456',
-    password: '123456',
-    role: 'user',
-    nationality: 'Cameroon',
-    countryCode: 'CM',
-    currency: 'XAF',
-    dateOfBirth: '1997-08-11',
-    age: 27,
-    gender: 'male',
-    genderPreference: 'women',
-    town: 'Douala',
-    neighborhood: 'Bonapriso',
-    profilePicture: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=800&auto=format&fit=crop&q=80',
-    photos: [
-      'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?w=800&auto=format&fit=crop&q=80'
-    ],
-    videos: [
-      {
-        id: 'vid_junior_1',
-        url: 'https://assets.mixkit.co/videos/preview/mixkit-hands-of-a-man-playing-an-acoustic-guitar-41132-small.mp4',
-        duration: 18,
-        title: 'Tech community in Douala',
-        createdAt: '2026-09-12T12:00:00Z'
-      }
-    ],
-    bio: 'Software engineer & tech community host in Douala. Always down for good roasted fish at Youpwe.',
-    interests: ['Technology', 'Networking', 'Startups', 'Fitness', 'Gaming'],
-    relationshipIntention: 'Friendship',
-    isVerified: true,
-    status: 'active',
-    registrationVoiceUrl: '',
-    registrationVoiceDuration: 5,
-    registrationVoiceDate: '2026-09-12T12:00:00Z',
-    isPremium: true,
-    referralCode: 'JUNIOR_DLA',
-    walletId: 'SPK-992014',
-    lastSeenAt: new Date(Date.now() - 65 * 60 * 1000).toISOString(),
-    createdAt: '2026-09-12T12:00:00Z'
-  },
-  {
-    id: 'usr_chloe_yaounde',
-    fullName: 'Chloe Bella',
-    displayName: 'Chloe',
-    email: 'chloe.yaounde@gmail.com',
-    phoneNumber: '+237 655 443 322',
-    pin: '123456',
-    password: '123456',
-    role: 'user',
-    nationality: 'Cameroon',
-    countryCode: 'CM',
-    currency: 'XAF',
-    dateOfBirth: '2001-11-04',
-    age: 23,
-    gender: 'female',
-    genderPreference: 'men',
-    town: 'Yaoundé',
-    neighborhood: 'Bastos',
-    profilePicture: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=800&auto=format&fit=crop&q=80',
-    photos: [
-      'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?w=800&auto=format&fit=crop&q=80'
-    ],
-    videos: [
-      {
-        id: 'vid_chloe_1',
-        url: 'https://assets.mixkit.co/videos/preview/mixkit-young-man-sitting-in-a-park-listening-to-music-40546-small.mp4',
-        duration: 24,
-        title: 'Art gallery & coffee tour',
-        createdAt: '2026-09-13T09:00:00Z'
-      }
-    ],
-    bio: 'Law student & amateur photographer. Looking to meet cheerful people for art galleries and weekend tea.',
-    interests: ['Photography', 'Law', 'Art', 'Fashion', 'Cafes'],
-    relationshipIntention: 'Casual social connection',
-    isVerified: true,
-    status: 'active',
-    registrationVoiceUrl: '',
-    registrationVoiceDuration: 3,
-    registrationVoiceDate: '2026-09-13T09:00:00Z',
-    isPremium: true,
-    referralCode: 'CHLOE_YDE',
-    walletId: 'SPK-381920',
-    lastSeenAt: new Date(Date.now() - 26 * 3600 * 1000).toISOString(),
-    createdAt: '2026-09-13T09:00:00Z'
-  },
-  {
-    id: 'usr_kevin_buea',
-    fullName: 'Kevin Moki',
-    displayName: 'Kevin',
-    phoneNumber: '+237 670 998 877',
-    role: 'user',
-    dateOfBirth: '1998-01-19',
-    age: 26,
-    gender: 'male',
-    genderPreference: 'everyone',
-    town: 'Buea',
-    neighborhood: 'Molyko',
-    profilePicture: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=800&auto=format&fit=crop&q=80',
-    photos: [
-      'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=800&auto=format&fit=crop&q=80'
-    ],
-    videos: [],
-    bio: 'Silicon Mountain Buea developer. Hiking Mount Cameroon, chilled vibes and startup conversations.',
-    interests: ['Hiking', 'Startups', 'Nature', 'Podcasts', 'Coding'],
-    relationshipIntention: 'Networking',
-    isVerified: true,
-    status: 'active',
-    registrationVoiceUrl: '',
-    registrationVoiceDuration: 4,
-    registrationVoiceDate: '2026-09-14T15:00:00Z',
-    isPremium: true,
-    referralCode: 'KEVIN_BUEA',
-    walletId: 'SPK-554109',
-    lastSeenAt: new Date(Date.now() - 2 * 86400 * 1000).toISOString(),
-    createdAt: '2026-09-14T15:00:00Z'
-  },
-  {
-    id: 'usr_brenda_limbe',
-    fullName: 'Brenda Eyong',
-    displayName: 'Brenda',
-    phoneNumber: '+237 674 332 211',
-    role: 'user',
-    dateOfBirth: '1999-07-30',
-    age: 25,
-    gender: 'female',
-    genderPreference: 'men',
-    town: 'Limbe',
-    neighborhood: 'Down Beach',
-    profilePicture: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=800&auto=format&fit=crop&q=80',
-    photos: [
-      'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&auto=format&fit=crop&q=80'
-    ],
-    videos: [],
-    bio: 'Seaside lover, botanical garden explorer, and fashion entrepreneur. Looking for my soulmate.',
-    interests: ['Beach', 'Fashion', 'Cooking', 'Travel', 'Entrepreneurship'],
-    relationshipIntention: 'Marriage',
-    isVerified: true,
-    status: 'active',
-    registrationVoiceUrl: '',
-    registrationVoiceDuration: 4,
-    registrationVoiceDate: '2026-09-15T11:00:00Z',
-    isPremium: true,
-    referralCode: 'BRENDA_LMB',
-    walletId: 'SPK-771234',
-    lastSeenAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
-    createdAt: '2026-09-15T11:00:00Z'
-  }
-];
+const INITIAL_USERS: UserProfile[] = [];
 
-export function hasVipAccess(user?: Partial<UserProfile> | null): boolean {
-  if (!user) return false;
-  return Boolean(
-    user.role === 'admin' ||
-      user.email === 'gabyjay16@gmail.com' ||
-      user.registrationTier === 'full' ||
-      user.isPremium
-  );
-}
-
-const INITIAL_ADS: Advertisement[] = [
-  {
-    id: 'ad_spice_douala',
-    title: 'Spice Lounge Bonapriso',
-    description: 'The premier hangout for singles & friend groups. Enjoy 20% off all grills & cocktails this weekend with code SPARK20!',
-    imageUrl: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=600&auto=format&fit=crop&q=80',
-    ctaButtonText: 'View Special Offer',
-    destinationUrl: 'https://spicelounge.cm',
-    advertiserName: 'Spice Lounge & Grill Douala',
-    targetTowns: ['Douala', 'Buea', 'Limbe'],
-    minAge: 20,
-    maxAge: 45,
-    gender: 'all',
-    active: true,
-    frequency: 3,
-    impressions: 12450,
-    clicks: 823,
-    startDate: '2026-09-01',
-    endDate: '2026-10-15',
-    createdAt: '2026-09-01T08:00:00Z'
-  },
-  {
-    id: 'ad_silicon_summit',
-    title: 'Silicon Mountain Summit 2026',
-    description: 'Connect with 500+ tech founders, designers & creators in Buea. Networking, fireside chats, and after-party.',
-    imageUrl: 'https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=600&auto=format&fit=crop&q=80',
-    ctaButtonText: 'Reserve Free Seat',
-    destinationUrl: 'https://siliconmountain.cm',
-    advertiserName: 'Silicon Mountain Tech Community',
-    targetTowns: ['Buea', 'Bamenda', 'Douala', 'Yaoundé'],
-    minAge: 18,
-    maxAge: 40,
-    gender: 'all',
-    active: true,
-    frequency: 4,
-    impressions: 8930,
-    clicks: 654,
-    startDate: '2026-09-10',
-    endDate: '2026-09-30',
-    createdAt: '2026-09-10T09:00:00Z'
-  }
-];
-
-const INITIAL_MATCHES: MatchConversation[] = [
-  {
-    id: 'match_sarah_brandon',
-    participants: ['usr_me_brandon', 'usr_sarah_bamenda'],
-    matchedAt: '2026-09-19T16:00:00Z',
-    lastMessageAt: '2026-09-20T19:40:00Z',
-    lastMessageText: 'Hey Brandon! Loved your voice note introduction.',
-    lastMessageSenderId: 'usr_sarah_bamenda',
-    userMessageCounts: {
-      'usr_me_brandon': 2,
-      'usr_sarah_bamenda': 3
-    },
-    userHasSentVoiceNote: {
-      'usr_me_brandon': false, // Notice Brandon hasn't sent a voice note yet in this chat!
-      'usr_sarah_bamenda': true
-    },
-    isVoiceVerified: false,
-    isIdentityRevealed: {
-      'usr_me_brandon': false,
-      'usr_sarah_bamenda': false
-    },
-    unreadCountByUser: {
-      'usr_me_brandon': 0,
-      'usr_sarah_bamenda': 0
-    },
-    status: 'active'
-  },
-  {
-    id: 'match_chloe_brandon',
-    participants: ['usr_me_brandon', 'usr_chloe_yaounde'],
-    matchedAt: '2026-09-21T08:00:00Z',
-    lastMessageAt: '2026-09-21T08:15:00Z',
-    lastMessageText: 'Hello 👋 Saw your profile and loved your passion for jazz!',
-    lastMessageSenderId: 'usr_chloe_yaounde',
-    userMessageCounts: {
-      'usr_me_brandon': 0, // Awaiting reply!
-      'usr_chloe_yaounde': 1
-    },
-    userHasSentVoiceNote: {
-      'usr_me_brandon': false,
-      'usr_chloe_yaounde': false
-    },
-    isVoiceVerified: false,
-    isIdentityRevealed: {
-      'usr_me_brandon': false,
-      'usr_chloe_yaounde': false
-    },
-    unreadCountByUser: {
-      'usr_me_brandon': 1,
-      'usr_chloe_yaounde': 0
-    },
-    status: 'active'
-  }
-];
-
-const INITIAL_MESSAGES: ChatMessage[] = [
-  {
-    id: 'msg_1',
-    conversationId: 'match_sarah_brandon',
-    senderId: 'usr_sarah_bamenda',
-    receiverId: 'usr_me_brandon',
-    text: 'Hey Brandon! Loved your voice note introduction. The energy was so genuine!',
-    isVoiceNote: false,
-    createdAt: '2026-09-19T16:05:00Z',
-    read: true
-  },
-  {
-    id: 'msg_2',
-    conversationId: 'match_sarah_brandon',
-    senderId: 'usr_me_brandon',
-    receiverId: 'usr_sarah_bamenda',
-    text: 'Thank you Sarah! Your acoustic covers must be amazing. What are you listening to today?',
-    isVoiceNote: false,
-    createdAt: '2026-09-19T16:20:00Z',
-    read: true
-  },
-  {
-    id: 'msg_3',
-    conversationId: 'match_sarah_brandon',
-    senderId: 'usr_sarah_bamenda',
-    receiverId: 'usr_me_brandon',
-    text: 'I recorded a quick hello snippet so you hear my acoustic setup!',
-    isVoiceNote: false,
-    createdAt: '2026-09-20T19:35:00Z',
-    read: true
-  },
-  {
-    id: 'msg_4',
-    conversationId: 'match_sarah_brandon',
-    senderId: 'usr_sarah_bamenda',
-    receiverId: 'usr_me_brandon',
-    voiceUrl: '', // playable
-    voiceDuration: 5,
-    isVoiceNote: true,
-    createdAt: '2026-09-20T19:36:00Z',
-    read: true
-  },
-  {
-    id: 'msg_5',
-    conversationId: 'match_sarah_brandon',
-    senderId: 'usr_me_brandon',
-    receiverId: 'usr_sarah_bamenda',
-    text: 'That sounds delightful! Do you ever play at Up Station lounges?',
-    isVoiceNote: false,
-    createdAt: '2026-09-20T19:40:00Z',
-    read: true
-  },
-  {
-    id: 'msg_chloe_1',
-    conversationId: 'match_chloe_brandon',
-    senderId: 'usr_chloe_yaounde',
-    receiverId: 'usr_me_brandon',
-    text: 'Hello 👋 Saw your profile and loved your passion for jazz!',
-    isVoiceNote: false,
-    createdAt: '2026-09-21T08:15:00Z',
-    read: false
-  }
-];
-
-const INITIAL_LINKUPS: LinkUpPost[] = [
-  {
-    id: 'link_1',
-    userId: 'usr_sarah_bamenda',
-    userDisplayName: 'Anonymous Judmi User',
-    userPhoto: '',
-    userAge: 24,
-    userGender: 'female',
-    isAnonymous: true,
-    town: 'Bamenda',
-    availability: 'Tonight',
-    time: '7:30 PM',
-    message: "I'm free tonight. Anyone wants to hang out for hot tea and live acoustic music near Up Station?",
-    createdAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
-    expiresAt: new Date(Date.now() + 21 * 3600 * 1000).toISOString(),
-    replyCount: 3,
-    status: 'active'
-  },
-  {
-    id: 'link_2',
-    userId: 'usr_junior_douala',
-    userDisplayName: 'Junior',
-    userPhoto: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=500&auto=format&fit=crop&q=80',
-    userAge: 28,
-    userGender: 'male',
-    isAnonymous: false,
-    town: 'Douala',
-    availability: 'This Afternoon',
-    time: '4:00 PM',
-    message: "Working remotely from a cafe in Bonapriso. Come co-work or grab fresh fruit juice!",
-    createdAt: new Date(Date.now() - 5 * 3600 * 1000).toISOString(),
-    expiresAt: new Date(Date.now() + 19 * 3600 * 1000).toISOString(),
-    replyCount: 5,
-    status: 'active'
-  },
-  {
-    id: 'link_3',
-    userId: 'usr_kevin_buea',
-    userDisplayName: 'Anonymous Judmi User',
-    userPhoto: '',
-    userAge: 25,
-    userGender: 'male',
-    isAnonymous: true,
-    town: 'Buea',
-    availability: 'Right Now',
-    time: 'Right Now',
-    message: "Brisk walk around Molyko track. Who's up for some light jogging and casual chat?",
-    createdAt: new Date(Date.now() - 1 * 3600 * 1000).toISOString(),
-    expiresAt: new Date(Date.now() + 23 * 3600 * 1000).toISOString(),
-    replyCount: 1,
-    status: 'active'
-  },
-  {
-    id: 'link_4',
-    userId: 'usr_brenda_limbe',
-    userDisplayName: 'Brenda',
-    userPhoto: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=500&auto=format&fit=crop&q=80',
-    userAge: 23,
-    userGender: 'female',
-    isAnonymous: false,
-    town: 'Limbe',
-    availability: 'Tonight',
-    time: '6:30 PM',
-    message: "Sunset sea breeze by Down Beach! Who wants roasted fish and plantains?",
-    createdAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
-    expiresAt: new Date(Date.now() + 22 * 3600 * 1000).toISOString(),
-    replyCount: 4,
-    status: 'active'
-  }
-];
-
-const INITIAL_TALK_POSTS: TalkPost[] = [
-  {
-    id: 'talk_1',
-    userId: 'usr_anon_1',
-    userDisplayName: 'Anonymous Judmi User',
-    userPhoto: '',
-    isAnonymous: true,
-    category: 'Lonely',
-    title: 'Feeling isolated in a new city after moving for work',
-    content: "I recently relocated to Douala for a new job. During working hours everything is okay, but by 7 PM when I get to my apartment, the silence feels overwhelming. I haven't made any real friends yet and don't know where to start.",
-    repliesCount: 4,
-    createdAt: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
-    likesCount: 18,
-    status: 'active'
-  },
-  {
-    id: 'talk_depressed_1',
-    userId: 'usr_anon_depressed',
-    userDisplayName: 'Anonymous Judmi User',
-    userPhoto: '',
-    isAnonymous: true,
-    category: 'Depressed',
-    title: 'Waking up with heavy emotional exhaustion and no motivation',
-    content: "Lately it feels like carrying a heavy backpack all day. Even simple tasks like replying to family messages or cooking feel huge. Just putting this here because holding it in makes it harder.",
-    repliesCount: 7,
-    createdAt: new Date(Date.now() - 6 * 3600 * 1000).toISOString(),
-    likesCount: 29,
-    status: 'active'
-  },
-  {
-    id: 'talk_2',
-    userId: 'usr_me_brandon',
-    userDisplayName: 'Brandon',
-    userPhoto: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500&auto=format&fit=crop&q=80',
-    isAnonymous: false,
-    category: 'Need Advice',
-    title: 'How do you keep genuine friendships alive in your late twenties?',
-    content: "Between careers, family expectations, and financial pressures, it feels like people disappear into their own bubbles. What practical habits help you stay connected with people you genuinely care about?",
-    repliesCount: 6,
-    createdAt: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
-    likesCount: 24,
-    status: 'active'
-  },
-  {
-    id: 'talk_3',
-    userId: 'usr_anon_3',
-    userDisplayName: 'Anonymous Judmi User',
-    userPhoto: '',
-    isAnonymous: true,
-    category: 'Need Advice',
-    title: 'Navigating relationship intentions when you are not ready for marriage yet',
-    content: "In our community, once you cross 25, every family member asks when you're tying the knot. How do you communicate healthy dating boundaries without feeling guilty or rushed?",
-    repliesCount: 9,
-    createdAt: new Date(Date.now() - 36 * 3600 * 1000).toISOString(),
-    likesCount: 31,
-    status: 'active'
-  }
-];
-
-const INITIAL_TALK_REPLIES: TalkReply[] = [
-  {
-    id: 'reply_1',
-    talkPostId: 'talk_1',
-    userId: 'usr_junior_douala',
-    userDisplayName: 'Junior',
-    userPhoto: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=500&auto=format&fit=crop&q=80',
-    isAnonymous: false,
-    content: "Bro, Douala can definitely feel fast and cold initially! Check out weekend morning runs at Bonamoussadi or open community events on Judmi. You're never truly alone, reach out whenever.",
-    createdAt: new Date(Date.now() - 8 * 3600 * 1000).toISOString()
-  },
-  {
-    id: 'reply_2',
-    talkPostId: 'talk_1',
-    userId: 'usr_chloe_yaounde',
-    userDisplayName: 'Anonymous Judmi User',
-    userPhoto: '',
-    isAnonymous: true,
-    content: "Sending you warmth! Moving is one of the top emotional stressors. Be kind to yourself this month. One connection at a time.",
-    createdAt: new Date(Date.now() - 6 * 3600 * 1000).toISOString()
-  }
-];
-
-const INITIAL_EVENTS: EventItem[] = [
-  {
-    id: 'evt_friday_hangout',
-    creatorId: 'usr_junior_douala',
-    creatorName: 'Junior Ebongue',
-    creatorPhoto: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=500&auto=format&fit=crop&q=80',
-    title: 'Friday Night Hangout',
-    description: 'Come chill, enjoy board games, soft afrobeat tunes, and meet friendly locals in a relaxed vibe. Everyone is welcome!',
-    date: '25 September 2026',
-    time: '8:00 PM',
-    town: 'Douala',
-    neighborhood: 'Bonapriso',
-    venue: 'Green Terrace Lounge',
-    photos: [
-      'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=600&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1528605248644-14dd04022da1?w=600&auto=format&fit=crop&q=80'
-    ],
-    chatMode: 'Open Chat',
-    joinedUserIds: ['usr_junior_douala', 'usr_me_brandon', 'usr_sarah_bamenda', 'usr_brenda_limbe'],
-    createdAt: '2026-09-18T10:00:00Z',
-    eventDateTime: '2026-09-25T20:00:00Z',
-    expiresAt: '2026-09-25T23:00:00Z', // +3 hours
-    status: 'upcoming'
-  },
-  {
-    id: 'evt_acoustic_night',
-    creatorId: 'usr_sarah_bamenda',
-    creatorName: 'Sarah Nfor',
-    creatorPhoto: 'https://images.unsplash.com/photo-1531746020798-e6953c6e8e04?w=500&auto=format&fit=crop&q=80',
-    title: 'Up Station Sunset Walk & Picnic',
-    description: 'Fresh mountain breeze, acoustic guitar jam, and sunset watching from the hill. Bring snacks and positive vibes!',
-    date: '26 September 2026',
-    time: '5:00 PM',
-    town: 'Bamenda',
-    neighborhood: 'Up Station',
-    venue: 'Scenic Hillside Overlook',
-    photos: [
-      'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=600&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1510312305653-8ed496efae75?w=600&auto=format&fit=crop&q=80'
-    ],
-    chatMode: 'Open Chat',
-    joinedUserIds: ['usr_sarah_bamenda', 'usr_me_brandon'],
-    createdAt: '2026-09-19T14:00:00Z',
-    eventDateTime: '2026-09-26T17:00:00Z',
-    expiresAt: '2026-09-26T20:00:00Z',
-    status: 'upcoming'
-  },
-  {
-    id: 'evt_tech_buea',
-    creatorId: 'usr_kevin_buea',
-    creatorName: 'Kevin Moki',
-    creatorPhoto: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=500&auto=format&fit=crop&q=80',
-    title: 'Silicon Mountain Saturday Code & Coffee',
-    description: 'Casual morning coworking and project feedback session for makers, designers, and students.',
-    date: '27 September 2026',
-    time: '10:00 AM',
-    town: 'Buea',
-    neighborhood: 'Molyko',
-    venue: 'Tech Hub Cafe Molyko',
-    photos: [
-      'https://images.unsplash.com/photo-1517048676732-d65bc937f952?w=600&auto=format&fit=crop&q=80'
-    ],
-    chatMode: 'Creator Only',
-    joinedUserIds: ['usr_kevin_buea'],
-    createdAt: '2026-09-20T08:00:00Z',
-    eventDateTime: '2026-09-27T10:00:00Z',
-    expiresAt: '2026-09-27T13:00:00Z',
-    status: 'upcoming'
-  }
-];
-
-const INITIAL_TRANSACTIONS: WalletTransaction[] = [
-  {
-    id: 'tx_init_1',
-    walletId: 'SPK-827491',
-    userId: 'usr_me_brandon',
-    transactionType: 'DEPOSIT',
-    sparks: 10,
-    cfaAmount: 5000,
-    reference: 'TX-DEP-99120',
-    provider: 'MTN_MOMO',
-    providerReference: 'MTN-CAM-882910',
-    status: 'COMPLETED',
-    note: 'Mobile Money Top Up (MTN MoMo)',
-    createdAt: '2026-09-18T11:00:00Z'
-  },
-  {
-    id: 'tx_init_2',
-    walletId: 'SPK-827491',
-    userId: 'usr_me_brandon',
-    transactionType: 'GIFT',
-    sparks: 2,
-    cfaAmount: 1000,
-    senderId: 'usr_sarah_bamenda',
-    senderWalletId: 'SPK-114920',
-    reference: 'TX-GIFT-44102',
-    provider: 'INTERNAL',
-    status: 'COMPLETED',
-    note: 'Gift from Sarah (1,000 CFA)',
-    createdAt: '2026-09-19T18:30:00Z'
-  }
-];
-
-const INITIAL_NOTIFICATIONS: InAppNotification[] = [
-  {
-    id: 'notif_1',
-    userId: 'usr_me_brandon',
-    title: 'New Match!',
-    message: 'You and Sarah Nfor liked each other. Say hello with a voice note!',
-    type: 'match',
-    relatedId: 'match_sarah_brandon',
-    read: false,
-    createdAt: '2026-09-21T16:00:00Z'
-  },
-  {
-    id: 'notif_2',
-    userId: 'usr_me_brandon',
-    title: 'Voice Verification Required 🎙️',
-    message: 'Sarah sent a voice note! Send a voice note back to unlock unlimited chatting.',
-    type: 'voice_requirement',
-    relatedId: 'match_sarah_brandon',
-    read: false,
-    createdAt: '2026-09-22T04:36:00Z'
-  },
-  {
-    id: 'notif_3',
-    userId: 'usr_me_brandon',
-    title: 'Wallet Gift Received 🎁',
-    message: 'You received 1,000 CFA from Sarah Nfor!',
-    type: 'spark_received',
-    relatedId: 'tx_init_2',
-    read: false,
-    createdAt: '2026-09-22T03:30:00Z'
-  },
-  {
-    id: 'notif_4',
-    userId: 'usr_me_brandon',
-    title: 'New Reply on Talk Forum 💬',
-    message: 'Junior and Chloe replied to "Feeling isolated in a new city after moving for work". Tap to join the conversation.',
-    type: 'talk_reply',
-    relatedId: 'talk_1',
-    read: false,
-    createdAt: '2026-09-22T02:15:00Z'
-  },
-  {
-    id: 'notif_5',
-    userId: 'usr_me_brandon',
-    title: 'Upcoming Event: Friday Night Hangout 🎉',
-    message: 'Junior Ebongue and 3 others are meeting at Bonapriso. Tap to view details and live event chat.',
-    type: 'event_join',
-    relatedId: 'evt_friday_hangout',
-    read: false,
-    createdAt: '2026-09-22T01:00:00Z'
-  },
-  {
-    id: 'notif_6',
-    userId: 'usr_me_brandon',
-    title: 'New Link Up in Bamenda ⚡',
-    message: 'Someone is free tonight for hot tea & acoustic music near Up Station. Tap to connect!',
-    type: 'linkup_reply',
-    relatedId: 'link_1',
-    read: true,
-    createdAt: '2026-09-21T18:30:00Z'
-  }
-];
-
-const INITIAL_REPORTS: ModerationReport[] = [
-  {
-    id: 'rep_voice_1',
-    reporterId: 'usr_junior_douala',
-    reporterName: 'Junior Ebongue',
-    targetType: 'voice_identity',
-    targetId: 'usr_brenda_limbe',
-    targetUserId: 'usr_brenda_limbe',
-    targetUserName: 'Brenda Eyong',
-    category: 'Suspicious voice',
-    reason: 'Voice tone in chat note sounds like a completely different person than the permanent registration voice note.',
-    conversationId: 'conv_sample_voice_rep',
-    status: 'pending',
-    createdAt: '2026-09-20T14:15:00Z'
-  },
-  {
-    id: 'rep_spam_2',
-    reporterId: 'usr_chloe_yaounde',
-    reporterName: 'Chloe Bella',
-    targetType: 'talk_post',
-    targetId: 'talk_spam_sample',
-    targetUserId: 'usr_anon_scam',
-    targetUserName: 'Suspicious Account',
-    category: 'Spam',
-    reason: 'Posting unsolicited third-party financial scheme links.',
-    status: 'reviewed',
-    outcome: 'Warning',
-    adminNotes: 'Post removed and user issued warning.',
-    reviewedBy: 'Admin_Master',
-    createdAt: '2026-09-19T09:10:00Z',
-    resolvedAt: '2026-09-19T10:00:00Z'
-  }
-];
-
-const INITIAL_AUDIT_LOGS: AdminAuditLog[] = [
-  {
-    id: 'log_1',
-    adminId: 'adm_root',
-    adminName: 'Super Admin',
-    action: 'PLATFORM_BOOTSTRAP',
-    targetType: 'system',
-    targetId: 'sys_judmispark',
-    reason: 'Initial production system verification and security parameters applied.',
-    createdAt: '2026-09-01T00:00:00Z'
-  },
-  {
-    id: 'log_2',
-    adminId: 'adm_root',
-    adminName: 'Super Admin',
-    action: 'APPROVE_ADVERT',
-    targetType: 'advertisement',
-    targetId: 'ad_spice_douala',
-    reason: 'Verified business credentials and approved sponsored placement.',
-    createdAt: '2026-09-01T08:15:00Z'
-  }
-];
+const INITIAL_ADS: Advertisement[] = [];
+const INITIAL_MATCHES: MatchConversation[] = [];
+const INITIAL_MESSAGES: ChatMessage[] = [];
+const INITIAL_LINKUPS: LinkUpPost[] = [];
+const INITIAL_TALK_POSTS: TalkPost[] = [];
+const INITIAL_TALK_REPLIES: TalkReply[] = [];
+const INITIAL_EVENTS: EventItem[] = [];
+const INITIAL_TRANSACTIONS: WalletTransaction[] = [];
+const INITIAL_NOTIFICATIONS: InAppNotification[] = [];
+const INITIAL_REPORTS: ModerationReport[] = [];
+const INITIAL_AUDIT_LOGS: AdminAuditLog[] = [];
 
 const IDB_NAME = 'judmispark_idb_kv';
 const IDB_STORE = 'kv';
@@ -968,12 +234,97 @@ class StorageManager {
   private dirtyKeys: Set<string> = new Set();
   private offloadingKeys: Set<string> = new Set();
   private idbPromise: Promise<IDBDatabase | null> | null = null;
+  private accountStateWrites: Map<string, Promise<void>> = new Map();
+  private profileWrite: Promise<void> = Promise.resolve();
 
   constructor() {
     if (typeof window !== 'undefined') {
       void this.hydrateFromIndexedDb();
       setTimeout(() => this.sweepExistingLargeMediaKeys(), 300);
     }
+  }
+
+  async hydrateAccountState(): Promise<void> {
+    try {
+      const response = await fetch('/api/app/state', {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+      if (!response.ok) return;
+      const payload = await response.json() as { records?: Array<{ key: string; value: unknown }> };
+      const records = Array.isArray(payload.records) ? payload.records : [];
+
+      for (const key of SERVER_ACCOUNT_STATE_KEYS) {
+        this.memoryStore.delete(key);
+        const record = records.find((entry) => entry.key === key);
+        if (record) {
+          this.memoryStore.set(key, JSON.stringify(this.fromServerAccountState(key, record.value)));
+        }
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('judmispark_storage_hydrated'));
+      }
+    } catch {
+      // Keep the authenticated app usable if preferences are temporarily unavailable.
+    }
+  }
+
+  async hydrateProfiles(): Promise<void> {
+    try {
+      const response = await fetch('/api/profiles', {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+      if (!response.ok) return;
+      const payload = await response.json() as { profiles?: UserProfile[] };
+      if (!Array.isArray(payload.profiles)) return;
+      this.setUsers(payload.profiles);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('judmispark_storage_hydrated'));
+      }
+    } catch {
+      // Keep the account profile usable if directory lookup is temporarily unavailable.
+    }
+  }
+
+  private toServerAccountState(key: string, value: unknown): unknown {
+    if (key === STORAGE_KEYS.PASSED_HISTORY && Array.isArray(value)) {
+      return value.map((entry) => {
+        const record = entry as Partial<PassedProfileRecord>;
+        return { profileId: record.userId, passedAt: record.passedAt };
+      });
+    }
+    return value;
+  }
+
+  private fromServerAccountState(key: string, value: unknown): unknown {
+    if (key === STORAGE_KEYS.PASSED_HISTORY && Array.isArray(value)) {
+      return value.map((entry) => {
+        const record = entry as { profileId?: string; passedAt?: string };
+        return { userId: record.profileId || '', passedAt: record.passedAt || '' };
+      });
+    }
+    return value;
+  }
+
+  private persistAccountState(key: string, value: unknown): void {
+    const safeValue = this.toServerAccountState(key, value);
+    const previous = this.accountStateWrites.get(key) || Promise.resolve();
+    const write = previous.catch(() => undefined).then(async () => {
+      const response = await fetch('/api/app/state', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key, value: safeValue })
+      });
+      if (!response.ok) {
+        throw new Error(`Account state write failed (${response.status}).`);
+      }
+    }).catch((error) => {
+      console.warn('Could not save account preference to the server.', error);
+    });
+    this.accountStateWrites.set(key, write);
   }
 
   hasVipAccess(user?: Partial<UserProfile> | null): boolean {
@@ -1045,6 +396,7 @@ class StorageManager {
 
       let hydratedAny = false;
       for (const [key, val] of entries) {
+        if (SERVER_OWNED_KEYS.has(key)) continue;
         if (this.dirtyKeys.has(key)) continue;
         const currentLs = this.safeLocalStorageGet(key);
         // Prefer IDB if localStorage was empty or compacted smaller than full IDB record
@@ -1062,6 +414,7 @@ class StorageManager {
   }
 
   private safeLocalStorageGet(key: string): string | null {
+    if (SERVER_OWNED_KEYS.has(key)) return null;
     try {
       return localStorage.getItem(key);
     } catch {
@@ -1234,7 +587,11 @@ class StorageManager {
   private getItem<T>(key: string, defaultValue: T): T {
     try {
       const memData = this.memoryStore.get(key);
-      const data = memData !== undefined ? memData : this.safeLocalStorageGet(key);
+      const data = memData !== undefined
+        ? memData
+        : SERVER_OWNED_KEYS.has(key)
+          ? null
+          : this.safeLocalStorageGet(key);
       return data ? JSON.parse(data) : defaultValue;
     } catch {
       return defaultValue;
@@ -1245,6 +602,11 @@ class StorageManager {
     const serialized = JSON.stringify(value);
     this.dirtyKeys.add(key);
     this.memoryStore.set(key, serialized);
+    if (SERVER_ACCOUNT_STATE_KEYS.has(key)) {
+      this.persistAccountState(key, value);
+      return;
+    }
+    if (SERVER_MEMORY_ONLY_KEYS.has(key)) return;
     if (typeof window !== 'undefined') {
       void this.writeToIdb(key, serialized);
     }
@@ -1256,8 +618,8 @@ class StorageManager {
 
   isUserLoggedIn(): boolean {
     const mem = this.memoryStore.get(STORAGE_KEYS.AUTH_LOGGED_IN);
-    const raw = mem !== undefined ? mem : this.safeLocalStorageGet(STORAGE_KEYS.AUTH_LOGGED_IN);
-    if (raw === null) return true; // Default to true for existing active session
+    const raw = mem;
+    if (raw === undefined) return false;
     return raw === 'true';
   }
 
@@ -1265,88 +627,31 @@ class StorageManager {
     const val = loggedIn ? 'true' : 'false';
     this.dirtyKeys.add(STORAGE_KEYS.AUTH_LOGGED_IN);
     this.memoryStore.set(STORAGE_KEYS.AUTH_LOGGED_IN, val);
-    try {
-      localStorage.setItem(STORAGE_KEYS.AUTH_LOGGED_IN, val);
-    } catch {
-      // Ignore quota error for tiny auth flag
-    }
   }
 
   logoutUser(): void {
     this.setUserLoggedIn(false);
+    for (const key of SERVER_ACCOUNT_STATE_KEYS) this.memoryStore.delete(key);
+    this.memoryStore.delete(STORAGE_KEYS.CURRENT_USER);
+    this.memoryStore.delete(STORAGE_KEYS.USERS);
   }
 
-  loginUserWithId(userId: string): UserProfile | null {
-    const users = this.getUsers();
-    const target = users.find(u => u.id === userId);
-    if (target) {
-      this.setCurrentUser(target);
-      this.setUserLoggedIn(true);
-      return target;
-    }
+  loginUserWithId(_userId: string): UserProfile | null {
     return null;
   }
 
-  loginUserWithEmail(email: string, password?: string): { success: boolean; user?: UserProfile; message?: string } {
-    const cleanEmail = email.trim().toLowerCase();
-    const users = this.getUsers();
-    const match = users.find(u => (u.email || '').trim().toLowerCase() === cleanEmail);
-
-    if (!match) {
-      return { success: false, message: 'Account not found with this email. Please check your email or register.' };
-    }
-
-    if (match.status === 'banned') {
-      return { success: false, message: 'This account has been banned due to platform guidelines violations.' };
-    }
-
-    const targetPassword = match.password || match.pin;
-    if (targetPassword && password && password.trim() !== targetPassword.trim()) {
-      return { success: false, message: 'Incorrect password. Please verify your 6-character password.' };
-    }
-
-    this.setCurrentUser(match);
-    this.setUserLoggedIn(true);
-    return { success: true, user: match };
+  loginUserWithEmail(_email: string, _password?: string): { success: boolean; user?: UserProfile; message?: string } {
+    return { success: false, message: 'Sign in through the secure server login form.' };
   }
 
-  loginUserWithPhone(phoneNumber: string, pin?: string): { success: boolean; user?: UserProfile; message?: string } {
-    const cleanPhone = phoneNumber.replace(/[\s\-\(\)]/g, '');
-    const users = this.getUsers();
-    const match = users.find(u => {
-      const uPhone = (u.phoneNumber || '').replace(/[\s\-\(\)]/g, '');
-      return uPhone.includes(cleanPhone) || cleanPhone.includes(uPhone);
-    });
-
-    if (match) {
-      this.setCurrentUser(match);
-      this.setUserLoggedIn(true);
-      return { success: true, user: match };
-    }
-    return { success: false, message: 'Account not found. Please register or check phone number.' };
+  loginUserWithPhone(_phoneNumber: string, _pin?: string): { success: boolean; user?: UserProfile; message?: string } {
+    return { success: false, message: 'Sign in through the secure server login form.' };
   }
 
   getCurrentUser(): UserProfile {
     const user = this.getItem<UserProfile>(STORAGE_KEYS.CURRENT_USER, DEFAULT_USER);
-    if (user.id === DEFAULT_USER.id || user.email === 'gabyjay16@gmail.com' || !user.email) {
-      user.email = 'gabyjay16@gmail.com';
-      user.role = 'admin';
-      user.canSendBroadcasts = true;
-      if (!user.kycStatus) user.kycStatus = 'approved';
-      if (!user.kycBadgeTier) user.kycBadgeTier = 'gold';
-      if (!user.username) user.username = 'gabsabrandon';
-      if (user.fullName === 'Brandon Tabi' || !user.fullName) {
-        user.fullName = 'Gabsa Brandon';
-      }
-      if (user.displayName === 'Brandon' || user.displayName === 'Brandon Tabi') {
-        user.displayName = 'Gabsa Brandon';
-      }
-    }
     if (!user.username) {
       user.username = (user.displayName || user.fullName || user.id).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16);
-    }
-    if (!user.registrationTier) {
-      user.registrationTier = 'full';
     }
     if (hasVipAccess(user)) {
       user.isPremium = true;
@@ -1379,22 +684,19 @@ class StorageManager {
     this.setItem(STORAGE_KEYS.USERS, users);
   }
 
+  setUsers(users: UserProfile[]): void {
+    this.setItem(STORAGE_KEYS.USERS, users);
+  }
+
   getUsers(): UserProfile[] {
     const users = this.getItem<UserProfile[]>(STORAGE_KEYS.USERS, INITIAL_USERS);
     return users.map((u, idx) => {
-      if (u.email === 'gabyjay16@gmail.com' || u.id === DEFAULT_USER.id) {
-        if (u.fullName === 'Brandon Tabi' || !u.fullName) u.fullName = 'Gabsa Brandon';
-        if (u.displayName === 'Brandon' || u.displayName === 'Brandon Tabi') u.displayName = 'Gabsa Brandon';
-        if (!u.kycStatus) u.kycStatus = 'approved';
-        if (!u.kycBadgeTier) u.kycBadgeTier = 'gold';
-        u.role = 'admin';
-      }
       const fallbackUsername = (u.displayName || u.fullName || u.id).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16);
       const photos = Array.isArray(u.photos) && u.photos.length > 0 
         ? u.photos 
         : (u.profilePicture ? [u.profilePicture] : []);
       const videos = Array.isArray(u.videos) ? u.videos : [];
-      const registrationTier = u.registrationTier || 'full';
+      const registrationTier = u.registrationTier || 'simple';
       const vip = hasVipAccess({ ...u, registrationTier });
       const fallbackLastSeen =
         u.lastSeenAt ||
@@ -1589,17 +891,7 @@ class StorageManager {
   }
 
   getReferrals(): ReferralRecord[] {
-    return this.getItem(STORAGE_KEYS.REFERRALS, [
-      {
-        id: 'ref_sample_1',
-        referrerId: 'usr_me_brandon',
-        referredUserId: 'usr_sample_prospect',
-        referredUserName: 'Emmanuel K.',
-        referralCode: 'BRANDON92',
-        status: 'pending',
-        createdAt: '2026-09-20T12:00:00Z'
-      }
-    ]);
+    return this.getItem(STORAGE_KEYS.REFERRALS, []);
   }
 
   setReferrals(refs: ReferralRecord[]): void {
@@ -1647,6 +939,10 @@ class StorageManager {
 
   getSwipedIds(): string[] {
     return this.getItem(STORAGE_KEYS.SWIPED_PROFILES, []);
+  }
+
+  setSwipedIds(ids: string[]): void {
+    this.setItem(STORAGE_KEYS.SWIPED_PROFILES, ids);
   }
 
   addSwipedId(id: string): void {
@@ -1724,6 +1020,23 @@ class StorageManager {
   }
 
   updateUser(user: UserProfile): void {
+    const previous = this.profileWrite;
+    this.profileWrite = previous.catch(() => undefined).then(async () => {
+      const response = await fetch('/api/auth/profile', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profile: user })
+      });
+      const payload = await response.json().catch(() => ({})) as { user?: UserProfile; error?: string };
+      if (!response.ok || !payload.user) {
+        throw new Error(payload.error || 'Could not save profile changes.');
+      }
+      this.setCurrentUser(payload.user);
+    }).catch((error) => {
+      console.warn('Could not save profile changes to the server.', error);
+    });
     this.setCurrentUser(user);
   }
 
@@ -1921,23 +1234,7 @@ class StorageManager {
 
   // LIKES MANAGEMENT
   getLikes(): LikeRecord[] {
-    return this.getItem<LikeRecord[]>(STORAGE_KEYS.LIKES, [
-      // Pre-seed some likes so user can see how incoming likes appear
-      {
-        id: 'like_chloe_me',
-        fromUserId: 'usr_chloe_yaounde',
-        toUserId: 'usr_me_brandon',
-        createdAt: '2026-09-21T08:00:00Z',
-        type: 'single_tap_like'
-      },
-      {
-        id: 'like_sarah_me',
-        fromUserId: 'usr_sarah_bamenda',
-        toUserId: 'usr_me_brandon',
-        createdAt: '2026-09-20T12:30:00Z',
-        type: 'single_tap_like'
-      }
-    ]);
+    return this.getItem<LikeRecord[]>(STORAGE_KEYS.LIKES, []);
   }
 
   setLikes(likes: LikeRecord[]): void {
@@ -2078,7 +1375,7 @@ class StorageManager {
   // Check if user has admin or wallet approver access
   canUserApproveWallets(user: UserProfile): boolean {
     if (!user) return false;
-    return user.role === 'admin' || user.email === 'gabyjay16@gmail.com' || Boolean(user.canApproveWallets);
+    return user.role === 'admin' || Boolean(user.canApproveWallets);
   }
 
   // Grant or revoke wallet top-up and withdrawal approval rights
@@ -2549,30 +1846,14 @@ class StorageManager {
     );
   }
 
-  resetUserPasswordByEmail(email: string, newPassword: string): { success: boolean; message: string } {
-    const cleanEmail = email.trim().toLowerCase();
-    const users = this.getUsers();
-    const idx = users.findIndex(u => (u.email || '').trim().toLowerCase() === cleanEmail);
-    if (idx < 0) {
-      return { success: false, message: 'No account found with that email address.' };
-    }
-    users[idx] = { ...users[idx], password: newPassword.trim(), pin: newPassword.trim() };
-    this.setItem(STORAGE_KEYS.USERS, users);
-    const curr = this.getCurrentUser();
-    if (curr.id === users[idx].id) {
-      this.setCurrentUser(users[idx]);
-    }
-    return { success: true, message: 'Password updated! You can now sign in with your new password.' };
+  resetUserPasswordByEmail(_email: string, _newPassword: string): { success: boolean; message: string } {
+    return { success: false, message: 'Secure server-side password recovery is not available yet.' };
   }
 
   // ======================== 2. PROFILE VIEWS (7D) & 24H REWIND PASS ========================
   recordProfileView(viewerId: string, viewedUserId: string): void {
     if (!viewerId || !viewedUserId || viewerId === viewedUserId) return;
-    const views = this.getItem<ProfileViewRecord[]>(STORAGE_KEYS.PROFILE_VIEWS, [
-      { id: 'pv_seed_1', viewerId: 'usr_sarah_bamenda', viewedUserId: 'usr_me_brandon', viewedAt: new Date(Date.now() - 8 * 3600 * 1000).toISOString() },
-      { id: 'pv_seed_2', viewerId: 'usr_chloe_yaounde', viewedUserId: 'usr_me_brandon', viewedAt: new Date(Date.now() - 26 * 3600 * 1000).toISOString() },
-      { id: 'pv_seed_3', viewerId: 'usr_brenda_limbe', viewedUserId: 'usr_me_brandon', viewedAt: new Date(Date.now() - 72 * 3600 * 1000).toISOString() },
-    ]);
+    const views = this.getItem<ProfileViewRecord[]>(STORAGE_KEYS.PROFILE_VIEWS, []);
     const existingIdx = views.findIndex(v => v.viewerId === viewerId && v.viewedUserId === viewedUserId);
     const record: ProfileViewRecord = {
       id: existingIdx >= 0 ? views[existingIdx].id : `pv_${Date.now()}`,
@@ -2587,11 +1868,7 @@ class StorageManager {
 
   getWeeklyProfileViews(userId: string): ProfileViewRecord[] {
     const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
-    const views = this.getItem<ProfileViewRecord[]>(STORAGE_KEYS.PROFILE_VIEWS, [
-      { id: 'pv_seed_1', viewerId: 'usr_sarah_bamenda', viewedUserId: 'usr_me_brandon', viewedAt: new Date(Date.now() - 8 * 3600 * 1000).toISOString() },
-      { id: 'pv_seed_2', viewerId: 'usr_chloe_yaounde', viewedUserId: 'usr_me_brandon', viewedAt: new Date(Date.now() - 26 * 3600 * 1000).toISOString() },
-      { id: 'pv_seed_3', viewerId: 'usr_brenda_limbe', viewedUserId: 'usr_me_brandon', viewedAt: new Date(Date.now() - 72 * 3600 * 1000).toISOString() },
-    ]);
+    const views = this.getItem<ProfileViewRecord[]>(STORAGE_KEYS.PROFILE_VIEWS, []);
     const uniqueByViewer = new Map<string, ProfileViewRecord>();
     for (const v of views) {
       if (v.viewedUserId === userId && new Date(v.viewedAt).getTime() >= cutoff) {
@@ -2627,8 +1904,8 @@ class StorageManager {
   // ======================== 3. INSTANT TOP-UP & GATEWAY CONFIG ========================
   getGatewayConfig(): GatewayConfig {
     return this.getItem<GatewayConfig>(STORAGE_KEYS.GATEWAY_CONFIG, {
-      fapshiFloatCfa: 150000,
-      fapshiEnabled: true,
+      fapshiFloatCfa: 0,
+      fapshiEnabled: false,
       updatedAt: new Date().toISOString()
     });
   }
@@ -2638,33 +1915,11 @@ class StorageManager {
   }
 
   processInstantTopUp(userId: string, walletId: string, cfaAmount: number, channel: 'MTN_MOMO' | 'ORANGE_MONEY'): WalletTransaction {
-    const cleanCfa = Math.max(500, Math.round(cfaAmount));
-    const tx: WalletTransaction = {
-      id: `tx_topup_${Date.now()}`,
-      walletId,
-      userId,
-      transactionType: 'DEPOSIT',
-      sparks: Math.round(cleanCfa / 500),
-      cfaAmount: cleanCfa,
-      reference: `TOP-${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
-      provider: 'FAPSHI',
-      providerReference: `${channel}-INSTANT`,
-      status: 'COMPLETED',
-      note: `Instant Topup (${channel === 'ORANGE_MONEY' ? 'Orange Money' : 'MTN MoMo'})`,
-      createdAt: new Date().toISOString()
-    };
-    this.addTransaction(tx);
-    this.addNotification({
-      id: `notif_topup_${Date.now()}`,
-      userId,
-      title: '⚡ Instant Topup Successful!',
-      message: `${cleanCfa.toLocaleString()} CFA credited to your wallet immediately.`,
-      type: 'wallet_topup',
-      relatedId: tx.id,
-      read: false,
-      createdAt: new Date().toISOString()
-    });
-    return tx;
+    void userId;
+    void walletId;
+    void cfaAmount;
+    void channel;
+    throw new Error('Client-side top-up crediting is disabled. Use the authenticated server payment flow.');
   }
 
   completeFapshiTopUp(params: {
@@ -2675,52 +1930,17 @@ class StorageManager {
     medium?: string;
     financialTransId?: string;
   }): { transaction: WalletTransaction; alreadyCredited: boolean } {
-    const existing = this.getTransactions().find(
-      (t) => t.provider === 'FAPSHI' && t.providerReference === params.transId
-    );
-    if (existing) {
-      return { transaction: existing, alreadyCredited: true };
-    }
-
-    const cleanCfa = Math.max(500, Math.round(params.cfaAmount));
-    const mediumLabel =
-      params.medium?.toLowerCase().includes('orange')
-        ? 'Orange Money'
-        : params.medium?.toLowerCase().includes('mobile')
-          ? 'MTN MoMo'
-          : 'Fapshi Mobile Money';
-
-    const tx: WalletTransaction = {
-      id: `tx_fapshi_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      walletId: params.walletId,
-      userId: params.userId,
-      transactionType: 'DEPOSIT',
-      sparks: Math.round(cleanCfa / 500),
-      cfaAmount: cleanCfa,
-      reference: params.financialTransId || params.transId,
-      provider: 'FAPSHI',
-      providerReference: params.transId,
-      status: 'COMPLETED',
-      note: `Fapshi Topup (${mediumLabel})`,
-      createdAt: new Date().toISOString()
-    };
-    this.addTransaction(tx);
-    this.addNotification({
-      id: `notif_fapshi_${Date.now()}`,
-      userId: params.userId,
-      title: '⚡ Fapshi Topup Successful!',
-      message: `${cleanCfa.toLocaleString()} CFA credited to your wallet (${mediumLabel}).`,
-      type: 'wallet_topup',
-      relatedId: tx.id,
-      read: false,
-      createdAt: new Date().toISOString()
-    });
-    return { transaction: tx, alreadyCredited: false };
+    void params;
+    throw new Error('Client-side Fapshi crediting is disabled. Payment confirmation must be recorded by the server.');
   }
 
   // Legacy wrapper for any caller
   processFapshiTopUp(userId: string, walletId: string, sparks: number, channel: 'MTN_MOMO' | 'ORANGE_MONEY'): WalletTransaction {
-    return this.processInstantTopUp(userId, walletId, sparks * 500, channel);
+    void userId;
+    void walletId;
+    void sparks;
+    void channel;
+    throw new Error('Client-side Fapshi top-ups are disabled.');
   }
 
   // ======================== 4. ESCROW CONTRACTS ========================
@@ -3847,105 +3067,30 @@ class StorageManager {
 
   // ======================== 6. KYC VERIFICATION ========================
   getKYCSubmissions(): KYCSubmission[] {
-    return this.getItem<KYCSubmission[]>(STORAGE_KEYS.KYC_SUBMISSIONS, [
-      {
-        id: 'kyc_seed_pending',
-        userId: 'usr_kevin_buea',
-        userName: 'Kevin Moki',
-        documentType: 'national_id',
-        frontPhotoUrl: 'https://images.unsplash.com/photo-1554224155-6726b3ff858f?w=500&auto=format&fit=crop&q=80',
-        backPhotoUrl: 'https://images.unsplash.com/photo-1554224154-26032ffc0d07?w=500&auto=format&fit=crop&q=80',
-        selfieWithDocUrl: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=500&auto=format&fit=crop&q=80',
-        status: 'pending',
-        submittedAt: new Date(Date.now() - 4 * 3600 * 1000).toISOString()
-      }
-    ]);
+    return this.getItem<KYCSubmission[]>(STORAGE_KEYS.KYC_SUBMISSIONS, []);
   }
 
   submitKYC(sub: KYCSubmission): void {
-    const all = this.getKYCSubmissions().filter(k => k.userId !== sub.userId || k.status !== 'pending');
-    all.unshift(sub);
-    this.setItem(STORAGE_KEYS.KYC_SUBMISSIONS, all);
-
-    const users = this.getUsers().map(u => u.id === sub.userId ? { ...u, kycStatus: 'pending' as const } : u);
-    this.setItem(STORAGE_KEYS.USERS, users);
-    const curr = this.getCurrentUser();
-    if (curr.id === sub.userId) this.setCurrentUser({ ...curr, kycStatus: 'pending' });
-
-    this.notifyAdminsAndApprovers('🪪 New KYC ID Submission', `${sub.userName} uploaded 3 ID verification photos for review.`, sub.id);
+    void sub;
+    console.warn('KYC submissions must use the authenticated server API.');
   }
 
   reviewKYC(subId: string, approved: boolean, reviewerName: string, reason?: string): void {
-    const list = this.getKYCSubmissions();
-    const idx = list.findIndex(k => k.id === subId);
-    if (idx < 0) return;
-    const sub = list[idx];
-    const now = new Date().toISOString();
-    sub.status = approved ? 'approved' : 'rejected';
-    sub.reviewedAt = now;
-    sub.reviewedBy = reviewerName;
-    if (!approved && reason) sub.rejectionReason = reason;
-    list[idx] = sub;
-    this.setItem(STORAGE_KEYS.KYC_SUBMISSIONS, list);
-
-    const users = this.getUsers().map(u => {
-      if (u.id !== sub.userId) return u;
-      return {
-        ...u,
-        isVerified: approved ? true : u.isVerified,
-        kycStatus: approved ? ('approved' as const) : ('rejected' as const),
-        kycBadgeTier: approved ? (this.hasVipAccess(u) ? ('gold' as const) : ('blue' as const)) : u.kycBadgeTier
-      };
-    });
-    this.setItem(STORAGE_KEYS.USERS, users);
-
-    const curr = this.getCurrentUser();
-    if (curr.id === sub.userId) {
-      this.setCurrentUser({
-        ...curr,
-        isVerified: approved ? true : curr.isVerified,
-        kycStatus: approved ? 'approved' : 'rejected',
-        kycBadgeTier: approved ? (this.hasVipAccess(curr) ? 'gold' : 'blue') : curr.kycBadgeTier
-      });
-    }
-
-    this.addAuditLog({
-      id: `log_kyc_${Date.now()}`,
-      adminId: 'admin',
-      adminName: reviewerName,
-      action: approved ? 'APPROVE_KYC' : 'REJECT_KYC',
-      targetType: 'kyc',
-      targetId: subId,
-      reason: approved ? `Approved KYC for ${sub.userName}` : `Rejected KYC: ${reason || 'Blurry document'}`,
-      createdAt: now
-    });
-
-    this.addNotification({
-      id: `notif_kyc_${Date.now()}`,
-      userId: sub.userId,
-      title: approved ? '✅ ID Verification Approved!' : '❌ ID Verification Rejected',
-      message: approved
-        ? 'Your Verified Badge is active! You can now create Social Pages and withdraw over 15,000 CFA/day.'
-        : `Your KYC photos were rejected (${reason || 'Unclear photo'}). Please re-upload.`,
-      type: 'kyc_status',
-      relatedId: sub.id,
-      read: false,
-      createdAt: now
-    });
+    void subId;
+    void approved;
+    void reviewerName;
+    void reason;
+    console.warn('KYC review is disabled until server-side reviewer authorization is implemented.');
   }
 
   // ======================== 7. LIFESTYLE, MOMENTS & SOCIAL PAGES ========================
   getFollowedUserIds(userId: string): string[] {
-    const map = this.getItem<Record<string, string[]>>(STORAGE_KEYS.USER_FOLLOWS, {
-      usr_me_brandon: ['usr_sarah_bamenda', 'usr_chloe_yaounde']
-    });
+    const map = this.getItem<Record<string, string[]>>(STORAGE_KEYS.USER_FOLLOWS, {});
     return map[userId] || [];
   }
 
   toggleFollowUser(followerId: string, targetUserId: string): boolean {
-    const map = this.getItem<Record<string, string[]>>(STORAGE_KEYS.USER_FOLLOWS, {
-      usr_me_brandon: ['usr_sarah_bamenda', 'usr_chloe_yaounde']
-    });
+    const map = this.getItem<Record<string, string[]>>(STORAGE_KEYS.USER_FOLLOWS, {});
     const list = map[followerId] || [];
     const exists = list.includes(targetUserId);
     map[followerId] = exists ? list.filter(id => id !== targetUserId) : [...list, targetUserId];
@@ -3954,34 +3099,7 @@ class StorageManager {
   }
 
   getLifestylePosts(): LifestylePost[] {
-    return this.getItem<LifestylePost[]>(STORAGE_KEYS.LIFESTYLE_POSTS, [
-      {
-        id: 'life_1',
-        authorId: 'usr_sarah_bamenda',
-        authorName: 'Sarah',
-        authorUsername: 'sarah',
-        authorPhoto: 'https://images.unsplash.com/photo-1531746020798-e6953c6e8e04?w=400&auto=format&fit=crop&q=80',
-        caption: 'Evening rehearsal in Up Station before Friday acoustic night.',
-        mediaUrl: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=800&auto=format&fit=crop&q=80',
-        signedToken: 'sig_99182_exp_24h',
-        town: 'Bamenda',
-        likedBy: ['usr_me_brandon'],
-        comments: [
-          {
-            id: 'lcmt_seed_1',
-            postId: 'life_1',
-            authorId: 'usr_chloe_yaounde',
-            authorName: 'Chloe',
-            authorUsername: 'chloe',
-            authorPhoto: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&auto=format&fit=crop&q=80',
-            text: 'Cannot wait for Friday night! Your acoustic set is always magic.',
-            createdAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString()
-          }
-        ],
-        shareCount: 1,
-        createdAt: new Date(Date.now() - 5 * 3600 * 1000).toISOString()
-      }
-    ]);
+    return this.getItem<LifestylePost[]>(STORAGE_KEYS.LIFESTYLE_POSTS, []);
   }
 
   setLifestylePosts(posts: LifestylePost[]): void {
@@ -4078,19 +3196,7 @@ class StorageManager {
 
   getMoments(): MomentStory[] {
     const now = Date.now();
-    const list = this.getItem<MomentStory[]>(STORAGE_KEYS.MOMENTS, [
-      {
-        id: 'mom_1',
-        userId: 'usr_chloe_yaounde',
-        userName: 'Chloe',
-        userPhoto: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&auto=format&fit=crop&q=80',
-        mediaUrl: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=700&auto=format&fit=crop&q=80',
-        caption: 'Morning espresso in Bastos ☕',
-        viewedBy: [],
-        createdAt: new Date(now - 2 * 3600 * 1000).toISOString(),
-        expiresAt: new Date(now + 22 * 3600 * 1000).toISOString()
-      }
-    ]);
+    const list = this.getItem<MomentStory[]>(STORAGE_KEYS.MOMENTS, []);
     return list.filter(m => new Date(m.expiresAt).getTime() > now);
   }
 
@@ -4099,24 +3205,7 @@ class StorageManager {
   }
 
   getSocialPages(): SocialPage[] {
-    return this.getItem<SocialPage[]>(STORAGE_KEYS.SOCIAL_PAGES, [
-      {
-        id: 'page_spice',
-        ownerId: 'usr_junior_douala',
-        ownerName: 'Junior',
-        hideOwnerIdentity: true,
-        name: 'Spice Lounge Bonapriso',
-        handle: 'spicelounge_dla',
-        category: 'Restaurant & Nightlife',
-        bio: 'Curated Afro-fusion dining, weekend live music & private social tables in Douala.',
-        town: 'Douala',
-        avatarUrl: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=400&auto=format&fit=crop&q=80',
-        coverUrl: 'https://images.unsplash.com/photo-1514933651103-005eec06c04b?w=900&auto=format&fit=crop&q=80',
-        isVerified: true,
-        followerIds: ['usr_me_brandon', 'usr_sarah_bamenda'],
-        createdAt: new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString()
-      }
-    ]);
+    return this.getItem<SocialPage[]>(STORAGE_KEYS.SOCIAL_PAGES, []);
   }
 
   setSocialPages(pages: SocialPage[]): void {
@@ -4211,23 +3300,7 @@ class StorageManager {
 
   // ======================== 8. JOBS & WORKER SERVICES ========================
   getJobs(): JobListing[] {
-    return this.getItem<JobListing[]>(STORAGE_KEYS.JOBS, [
-      {
-        id: 'job_1',
-        ownerId: 'usr_junior_douala',
-        ownerName: 'Junior',
-        ownerPhoto: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=400&auto=format&fit=crop&q=80',
-        title: 'UI/UX Mobile Designer (Contract)',
-        description: 'Looking for an experienced Figma designer in Douala or remote to redesign our merchant portal.',
-        salaryBudgetText: '150,000 - 250,000 CFA',
-        town: 'Douala',
-        category: 'Tech & Design',
-        status: 'active',
-        favoritedBy: [],
-        applicantIds: [],
-        createdAt: new Date(Date.now() - 20 * 3600 * 1000).toISOString()
-      }
-    ]);
+    return this.getItem<JobListing[]>(STORAGE_KEYS.JOBS, []);
   }
 
   setJobs(jobs: JobListing[]): void {
@@ -4235,28 +3308,7 @@ class StorageManager {
   }
 
   getWorkerServices(): WorkerServiceProfile[] {
-    return this.getItem<WorkerServiceProfile[]>(STORAGE_KEYS.WORKER_SERVICES, [
-      {
-        id: 'svc_1',
-        workerId: 'usr_chloe_yaounde',
-        workerName: 'Chloe',
-        workerPhoto: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&auto=format&fit=crop&q=80',
-        jobTitle: 'Event & Portrait Photographer',
-        description: 'High-resolution portraits, weddings, and lifestyle shoots across Yaoundé with same-week editing.',
-        skills: ['Portrait Photography', 'Lightroom', 'Event Coverage'],
-        pricingMode: 'fixed',
-        priceSparks: 40,
-        town: 'Yaoundé',
-        portfolioPhotos: [
-          'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=600&auto=format&fit=crop&q=80',
-          'https://images.unsplash.com/photo-1520854221256-17451cc331bf?w=600&auto=format&fit=crop&q=80'
-        ],
-        portfolioVideos: [],
-        status: 'active',
-        favoritedBy: [],
-        createdAt: new Date(Date.now() - 12 * 3600 * 1000).toISOString()
-      }
-    ]);
+    return this.getItem<WorkerServiceProfile[]>(STORAGE_KEYS.WORKER_SERVICES, []);
   }
 
   setWorkerServices(services: WorkerServiceProfile[]): void {
@@ -4355,18 +3407,7 @@ class StorageManager {
 
   // ======================== 8B. SERVICE REVIEWS & PAGE JOB ALERTS ========================
   getServiceReviews(serviceId?: string): ServiceReview[] {
-    const all = this.getItem<ServiceReview[]>(STORAGE_KEYS.SERVICE_REVIEWS, [
-      {
-        id: 'srev_seed_1',
-        serviceId: 'svc_1',
-        reviewerId: 'usr_sarah_bamenda',
-        reviewerName: 'Sarah',
-        reviewerPhoto: 'https://images.unsplash.com/photo-1531746020798-e6953c6e8e04?w=400&auto=format&fit=crop&q=80',
-        rating: 5,
-        comment: 'Super fast delivery and crisp studio portrait edits! Highly recommended in Yaoundé.',
-        createdAt: new Date(Date.now() - 48 * 3600 * 1000).toISOString()
-      }
-    ]);
+    const all = this.getItem<ServiceReview[]>(STORAGE_KEYS.SERVICE_REVIEWS, []);
     return serviceId ? all.filter(r => r.serviceId === serviceId) : all;
   }
 
@@ -4482,19 +3523,7 @@ class StorageManager {
 
   // ======================== 9. TRAVEL RIDE-SHARING ========================
   getTravelReviews(driverId?: string, rideId?: string): TravelReview[] {
-    const all = this.getItem<TravelReview[]>(STORAGE_KEYS.TRAVEL_REVIEWS, [
-      {
-        id: 'trev_seed_1',
-        rideId: 'ride_seed_junior_done_1',
-        driverId: 'usr_junior_douala',
-        reviewerId: 'usr_chloe_yaounde',
-        reviewerName: 'Chloe Bella',
-        reviewerPhoto: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&auto=format&fit=crop&q=80',
-        rating: 5,
-        comment: 'Smooth safe ride from Douala to Yaoundé, AC worked the whole way and arrived on time.',
-        createdAt: '2026-11-22T12:00:00Z'
-      }
-    ]);
+    const all = this.getItem<TravelReview[]>(STORAGE_KEYS.TRAVEL_REVIEWS, []);
     return all.filter(r => {
       if (driverId && r.driverId !== driverId) return false;
       if (rideId && r.rideId !== rideId) return false;
@@ -4517,20 +3546,7 @@ class StorageManager {
   }
 
   getPassengerRatings(passengerId?: string, rideId?: string): PassengerRating[] {
-    const all = this.getItem<PassengerRating[]>(STORAGE_KEYS.PASSENGER_RATINGS, [
-      {
-        id: 'prat_seed_1',
-        rideId: 'ride_seed_junior_done_1',
-        driverId: 'usr_junior_douala',
-        driverName: 'Junior Ebongue',
-        driverPhoto: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=800&auto=format&fit=crop&q=80',
-        passengerId: 'usr_chloe_yaounde',
-        passengerName: 'Chloe Bella',
-        rating: 5,
-        comment: 'Punctual at pickup and respectful throughout the journey!',
-        createdAt: '2026-11-22T12:15:00Z'
-      }
-    ]);
+    const all = this.getItem<PassengerRating[]>(STORAGE_KEYS.PASSENGER_RATINGS, []);
     return all.filter((r) => {
       if (passengerId && r.passengerId !== passengerId) return false;
       if (rideId && r.rideId !== rideId) return false;
@@ -4656,90 +3672,7 @@ class StorageManager {
   }
 
   getTravelRides(): TravelRide[] {
-    return this.getItem<TravelRide[]>(STORAGE_KEYS.TRAVEL_RIDES, [
-      {
-        id: 'ride_seed_1',
-        driverId: 'usr_me_brandon',
-        driverName: 'Gabsa Brandon',
-        driverPhoto: DEFAULT_USER.profilePicture,
-        driverVerified: true,
-        fromTown: 'Bamenda',
-        toTown: 'Douala',
-        departureDate: '2026-12-05',
-        departureTime: '07:30',
-        totalSeats: 4,
-        availableSeats: 3,
-        priceSparksPerSeat: 14,
-        luggageAllowance: 'Medium Suitcase',
-        plateNumber: 'NW 482 AA',
-        vehiclePhotos: ['https://images.unsplash.com/photo-1549317661-bd82d8be0c2a?w=600&auto=format&fit=crop&q=80'],
-        passengerInstructions: 'Meet at Commercial Avenue Total Station 15 minutes before departure.',
-        status: 'scheduled',
-        createdAt: new Date(Date.now() - 6 * 3600 * 1000).toISOString()
-      },
-      {
-        id: 'ride_seed_junior_open',
-        driverId: 'usr_junior_douala',
-        driverName: 'Junior Ebongue',
-        driverPhoto: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=800&auto=format&fit=crop&q=80',
-        driverVerified: true,
-        fromTown: 'Douala',
-        toTown: 'Yaoundé',
-        departureDate: '2026-12-03',
-        departureTime: '08:00',
-        totalSeats: 4,
-        availableSeats: 3,
-        priceSparksPerSeat: 10,
-        luggageAllowance: 'Medium Suitcase',
-        plateNumber: 'LT 914 CK',
-        vehiclePhotos: ['https://images.unsplash.com/photo-1503376780353-7e6692767b70?w=600&auto=format&fit=crop&q=80'],
-        passengerInstructions: 'AC SUV departing from Bonapriso Total Station.',
-        status: 'scheduled',
-        createdAt: new Date(Date.now() - 4 * 3600 * 1000).toISOString()
-      },
-      {
-        id: 'ride_seed_junior_done_1',
-        driverId: 'usr_junior_douala',
-        driverName: 'Junior Ebongue',
-        driverPhoto: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=800&auto=format&fit=crop&q=80',
-        driverVerified: true,
-        fromTown: 'Douala',
-        toTown: 'Yaoundé',
-        departureDate: '2026-11-22',
-        departureTime: '07:00',
-        totalSeats: 4,
-        availableSeats: 1,
-        priceSparksPerSeat: 10,
-        luggageAllowance: 'Medium Suitcase',
-        plateNumber: 'LT 914 CK',
-        vehiclePhotos: [],
-        status: 'completed',
-        startedAt: '2026-11-22T07:10:00Z',
-        completedAt: '2026-11-22T10:55:00Z',
-        createdAt: '2026-11-21T16:00:00Z'
-      },
-      {
-        id: 'ride_seed_junior_done_2',
-        driverId: 'usr_junior_douala',
-        driverName: 'Junior Ebongue',
-        driverPhoto: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=800&auto=format&fit=crop&q=80',
-        driverVerified: true,
-        fromTown: 'Yaoundé',
-        toTown: 'Buea',
-        departureDate: '2026-11-26',
-        departureTime: '09:00',
-        totalSeats: 3,
-        availableSeats: 0,
-        priceSparksPerSeat: 12,
-        luggageAllowance: 'Large Luggage',
-        plateNumber: 'LT 914 CK',
-        vehiclePhotos: [],
-        status: 'completed',
-        startedAt: '2026-11-26T09:05:00Z',
-        completedAt: '2026-11-26T13:30:00Z',
-        createdAt: '2026-11-25T14:20:00Z'
-      }
-    ]);
+    return this.getItem<TravelRide[]>(STORAGE_KEYS.TRAVEL_RIDES, []);
   }
 
   setTravelRides(rides: TravelRide[]): void {
@@ -4747,40 +3680,7 @@ class StorageManager {
   }
 
   getRideBookings(): RideBooking[] {
-    return this.getItem<RideBooking[]>(STORAGE_KEYS.RIDE_BOOKINGS, [
-      {
-        id: 'bk_seed_done_1',
-        rideId: 'ride_seed_junior_done_1',
-        passengerId: 'usr_chloe_yaounde',
-        passengerName: 'Chloe Bella',
-        driverId: 'usr_junior_douala',
-        seatsBooked: 1,
-        escrowSparks: 10,
-        paidSparks: 10,
-        boardingCode: 'JNR8821A',
-        boardingVerified: true,
-        status: 'completed',
-        boardedAt: '2026-11-22T07:10:00Z',
-        completedAt: '2026-11-22T10:55:00Z',
-        createdAt: '2026-11-21T18:00:00Z'
-      },
-      {
-        id: 'bk_seed_done_2',
-        rideId: 'ride_seed_junior_done_2',
-        passengerId: 'usr_brenda_limbe',
-        passengerName: 'Brenda Eyong',
-        driverId: 'usr_junior_douala',
-        seatsBooked: 2,
-        escrowSparks: 24,
-        paidSparks: 24,
-        boardingCode: 'JNR4490B',
-        boardingVerified: true,
-        status: 'completed',
-        boardedAt: '2026-11-26T09:05:00Z',
-        completedAt: '2026-11-26T13:30:00Z',
-        createdAt: '2026-11-25T15:10:00Z'
-      }
-    ]);
+    return this.getItem<RideBooking[]>(STORAGE_KEYS.RIDE_BOOKINGS, []);
   }
 
   setRideBookings(bookings: RideBooking[]): void {
@@ -5582,11 +4482,7 @@ class StorageManager {
   }
 
   recordPageVisit(page: string, durationSeconds: number): void {
-    const stats = this.getItem<PageTrafficStat[]>(STORAGE_KEYS.PAGE_TRAFFIC, [
-      { page: 'discover', visits: 42, totalDurationSeconds: 1840 },
-      { page: 'wallet', visits: 19, totalDurationSeconds: 920 },
-      { page: 'travel', visits: 12, totalDurationSeconds: 640 },
-    ]);
+    const stats = this.getItem<PageTrafficStat[]>(STORAGE_KEYS.PAGE_TRAFFIC, []);
     const idx = stats.findIndex(s => s.page === page);
     if (idx >= 0) {
       stats[idx] = {
@@ -5607,11 +4503,7 @@ class StorageManager {
     const cutoff = Date.now() - 90 * 1000;
     const beats = this.getItem<ActivityHeartbeat[]>(STORAGE_KEYS.HEARTBEATS, []);
     const active = beats.filter(b => new Date(b.lastBeatAt).getTime() >= cutoff);
-    const pageTraffic = this.getItem<PageTrafficStat[]>(STORAGE_KEYS.PAGE_TRAFFIC, [
-      { page: 'discover', visits: 42, totalDurationSeconds: 1840 },
-      { page: 'wallet', visits: 19, totalDurationSeconds: 920 },
-      { page: 'travel', visits: 12, totalDurationSeconds: 640 },
-    ]);
+    const pageTraffic = this.getItem<PageTrafficStat[]>(STORAGE_KEYS.PAGE_TRAFFIC, []);
     return { activeUsersLast90s: active, pageTraffic };
   }
 
@@ -5650,15 +4542,6 @@ class StorageManager {
       createdAt: now
     });
 
-    this.addAdminSupportMessage({
-      id: `sup_welcome_${Date.now()}_${user.id}`,
-      threadUserId: user.id,
-      senderId: 'usr_me_brandon',
-      senderName: 'Platform Admin',
-      senderRole: 'admin',
-      text: `${title}\n${body}`,
-      createdAt: now
-    });
   }
 
   getAdminSupportMessages(threadUserId?: string): AdminSupportMessage[] {

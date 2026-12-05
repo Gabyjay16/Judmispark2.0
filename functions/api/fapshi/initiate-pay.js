@@ -1,8 +1,8 @@
 import { getWalletSession, isSameOrigin, json, readJson } from '../wallet/auth/_shared.js';
-import { checkTopupInitiationLimit, fapshiBaseUrl, fapshiJson, fapshiReady, providerHeaders, validCheckoutLink } from './_shared.js';
+import { checkTopupInitiationLimit, fapshiBaseUrl, fapshiCollectionEnabled, fapshiJson, providerHeaders, validCheckoutLink } from './_shared.js';
 
 const REQUEST_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const MIN_AMOUNT_CFA = 500;
+const MIN_AMOUNT_CFA = 550;
 const MAX_AMOUNT_CFA = 5_000_000;
 
 function orderReply(order) {
@@ -17,18 +17,18 @@ function orderReply(order) {
 }
 
 export async function onRequestPost({ request, env }) {
-  if (!isSameOrigin(request)) return fapshiJson({ error: 'Cross-origin request rejected.' }, 403);
+  if (!request.headers.get('Origin') || !isSameOrigin(request)) return fapshiJson({ error: 'Cross-origin request rejected.' }, 403);
   const session = await getWalletSession(request, env).catch(() => null);
   if (!session) return fapshiJson({ error: 'Sign in to your wallet before starting a top-up.' }, 401);
-  if (!fapshiReady(env)) return fapshiJson({ error: 'Fapshi checkout is not configured yet.' }, 503);
+  if (!fapshiCollectionEnabled(env)) return fapshiJson({ error: 'Fapshi collection is not configured or has been disabled by the server.' }, 503);
 
   const parsed = await readJson(request);
   if (parsed.error) return fapshiJson({ error: parsed.error }, 400);
   const body = parsed.value || {};
   const amount = Number(body.amount);
   const requestId = typeof body.requestId === 'string' ? body.requestId : '';
-  if (!Number.isSafeInteger(amount) || amount < MIN_AMOUNT_CFA || amount > MAX_AMOUNT_CFA || amount % 500 !== 0) {
-    return fapshiJson({ error: `Top-up amount must be between ${MIN_AMOUNT_CFA} and ${MAX_AMOUNT_CFA} CFA in 500-CFA increments.` }, 400);
+  if (!Number.isSafeInteger(amount) || amount < MIN_AMOUNT_CFA || amount > MAX_AMOUNT_CFA) {
+    return fapshiJson({ error: `Top-up amount must be between ${MIN_AMOUNT_CFA} and ${MAX_AMOUNT_CFA} CFA.` }, 400);
   }
   if (!REQUEST_ID_PATTERN.test(requestId)) return fapshiJson({ error: 'Invalid payment request reference.' }, 400);
 

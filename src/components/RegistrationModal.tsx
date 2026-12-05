@@ -6,7 +6,6 @@ import {
 } from '../types';
 import { AudioRecorder } from './AudioRecorder';
 import { RecordedAudioData } from '../utils/audio';
-import { storage } from '../utils/storage';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
 import { COUNTRIES, getCountryByName, CountryData } from '../utils/countries';
 import { setStoredLanguage, SupportedLanguage, useTranslation } from '../utils/i18n';
@@ -161,6 +160,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -176,8 +176,8 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         username: existingUser.username || existingUser.displayName.toLowerCase().replace(/[^a-z0-9]/g, '') + Math.floor(10 + Math.random() * 89),
         email: existingUser.email || '',
         phoneNumber: existingUser.phoneNumber || '',
-        pin: existingUser.pin || '123456',
-        confirmPin: existingUser.pin || '123456',
+        pin: '',
+        confirmPin: '',
         nationality: country.name,
         town: existingUser.town || country.towns[0] || 'Bamenda',
         profilePhotoUrl: existingUser.profilePicture || '',
@@ -221,12 +221,6 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     });
   };
 
-  const calculateAge = (dob: string): number => {
-    const diff = Date.now() - new Date(dob).getTime();
-    const ageDt = new Date(diff);
-    return Math.abs(ageDt.getUTCFullYear() - 1970);
-  };
-
   const handleInterestToggle = (interest: string) => {
     if (formData.interests.includes(interest)) {
       setFormData({ ...formData, interests: formData.interests.filter(i => i !== interest) });
@@ -247,7 +241,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   };
 
   // ================= SIMPLE REGISTRATION SUBMIT =================
-  const handleSimpleSubmit = (e: React.FormEvent) => {
+  const handleSimpleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = simpleForm.name.trim();
     const cleanContact = simpleForm.contact.trim();
@@ -260,14 +254,9 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       return;
     }
     const isEmail = cleanContact.includes('@');
-    const users = storage.getUsers();
     if (isEmail) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanContact.toLowerCase())) {
         setError(lang === 'fr' ? 'Adresse email invalide.' : 'Please enter a valid email address.');
-        return;
-      }
-      if (users.some(u => (u.email || '').trim().toLowerCase() === cleanContact.toLowerCase())) {
-        setError(lang === 'fr' ? 'Un compte existe déjà avec cet email.' : 'An account with this email already exists.');
         return;
       }
     } else {
@@ -278,8 +267,8 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       }
     }
 
-    if (simpleForm.password.trim().length < 6) {
-      setError(lang === 'fr' ? 'Le mot de passe doit contenir au moins 6 caractères.' : 'Password must be at least 6 characters.');
+    if (simpleForm.password.length < 10) {
+      setError(lang === 'fr' ? 'Le mot de passe doit contenir au moins 10 caractères.' : 'Password must be at least 10 characters.');
       return;
     }
     if (simpleForm.password !== simpleForm.confirmPassword) {
@@ -289,67 +278,47 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
     const country = getCountryByName(simpleForm.nationality);
     const finalTown = simpleForm.town === 'custom' ? (simpleForm.customTown.trim() || country.towns[0]) : simpleForm.town;
-    const randomSuffix = Math.floor(100000 + Math.random() * 900000);
-    const baseUsername = cleanName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'member';
-    const newUser: UserProfile = {
-      id: `usr_${Date.now()}`,
-      username: `${baseUsername}_${randomSuffix.toString().slice(-3)}`,
-      fullName: cleanName,
-      displayName: cleanName.split(' ')[0] || cleanName,
-      email: isEmail ? cleanContact.toLowerCase() : `${baseUsername}${randomSuffix}@judmi.app`,
-      phoneNumber: isEmail ? `${country.dialCode} 600000000` : cleanContact,
-      pin: simpleForm.password.trim(),
-      password: simpleForm.password.trim(),
-      role: 'user',
-      dateOfBirth: '2000-01-01',
-      age: 24,
-      gender: 'female',
-      genderPreference: 'everyone',
-      nationality: country.name,
-      countryCode: country.code,
-      currency: country.currency,
-      preferredLanguage: simpleForm.language,
-      town: finalTown,
-      profilePicture: DEFAULT_AVATARS.female,
-      photos: [DEFAULT_AVATARS.female],
-      bio: simpleForm.language === 'fr' ? 'Nouveau membre sur la plateforme.' : 'New community member.',
-      interests: ['Networking', 'Travel'],
-      relationshipIntention: 'Networking',
-      relationshipIntentions: ['Networking'],
-      registrationTier: 'simple',
-      hasSeenDiscoverHints: false,
-      isVerified: false,
-      kycStatus: 'unverified',
-      status: 'active',
-      registrationVoiceUrl: '',
-      registrationVoiceDuration: 4,
-      registrationVoiceDate: new Date().toISOString(),
-      isPremium: false,
-      referralCode: `${baseUsername.toUpperCase().slice(0, 6)}${Math.floor(10 + Math.random() * 89)}`,
-      walletId: `WLT-${randomSuffix}`,
-      discreteTalkNotifications: true,
-      createdAt: new Date().toISOString()
-    };
-
-    setStoredLanguage(simpleForm.language);
-    setLang(simpleForm.language);
-    storage.setCurrentUser(newUser);
-    storage.setUserLoggedIn(true);
-    storage.deliverWelcomeMessageToNewUser(newUser);
-
-    storage.addNotification({
-      id: `notif_simple_${Date.now()}`,
-      userId: newUser.id,
-      title: simpleForm.language === 'fr' ? 'Compte rapide activé !' : 'Simple Account Ready!',
-      message: simpleForm.language === 'fr'
-        ? 'Vous pouvez maintenant discuter, sauvegarder, noter et réserver des trajets. Complétez l’inscription complète pour créer des offres et débloquer le VIP.'
-        : 'You can now chat, save listings, post reviews, and book rides. Complete Full Registration anytime to post jobs/services and unlock Free VIP.',
-      type: 'system',
-      read: false,
-      createdAt: new Date().toISOString()
-    });
-
-    onRegistered(newUser);
+    setIsSubmitting(true);
+    try {
+      const response = await fetch('/api/auth/register', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password: simpleForm.password,
+          profile: {
+            fullName: cleanName,
+            displayName: cleanName.split(' ')[0] || cleanName,
+            email: isEmail ? cleanContact.toLowerCase() : '',
+            phoneNumber: isEmail ? '' : cleanContact,
+            nationality: country.name,
+            countryCode: country.code,
+            currency: country.currency,
+            preferredLanguage: simpleForm.language,
+            town: finalTown,
+            profilePicture: DEFAULT_AVATARS.female,
+            photos: [DEFAULT_AVATARS.female],
+            bio: simpleForm.language === 'fr' ? 'Nouveau membre sur la plateforme.' : 'New community member.',
+            interests: ['Networking', 'Travel'],
+            relationshipIntention: 'Networking',
+            relationshipIntentions: ['Networking'],
+            registrationTier: 'simple'
+          }
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data?.authenticated || !data?.user?.id) {
+        setError(data?.error || (lang === 'fr' ? 'Impossible de créer le compte.' : 'Unable to create your account.'));
+        return;
+      }
+      setStoredLanguage(simpleForm.language);
+      setLang(simpleForm.language);
+      onRegistered(data.user as UserProfile);
+    } catch {
+      setError(lang === 'fr' ? 'Erreur réseau pendant l’inscription.' : 'Network error during registration.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   // ================= FULL / UPGRADE STEP 1 =================
@@ -364,31 +333,20 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       setError(lang === 'fr' ? "Le nom d'utilisateur doit contenir au moins 3 lettres/chiffres" : 'Username must be at least 3 letters, numbers, or underscores');
       return;
     }
-    if (!existingUser && !storage.isUsernameAvailable(cleanUsername)) {
-      setError(lang === 'fr' ? "Ce nom d'utilisateur est déjà pris" : 'That @username is already taken. Please choose another.');
-      return;
-    }
     const cleanEmail = formData.email.trim().toLowerCase();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setError(lang === 'fr' ? 'Veuillez entrer une adresse email valide' : 'Please enter a valid email address');
       return;
     }
-    if (!existingUser) {
-      const existingUsers = storage.getUsers();
-      if (existingUsers.some(u => (u.email || '').trim().toLowerCase() === cleanEmail)) {
-        setError(lang === 'fr' ? 'Un compte existe déjà avec cette adresse email' : 'An account with this email already exists');
-        return;
-      }
-    }
     if (!formData.phoneNumber.trim()) {
       setError(lang === 'fr' ? 'Veuillez entrer votre numéro de téléphone mobile' : 'Please enter your mobile phone number');
       return;
     }
-    if (formData.pin.trim().length < 6) {
-      setError(lang === 'fr' ? 'Le mot de passe doit comporter au moins 6 caractères' : 'Password must be at least 6 characters');
+    if (!existingUser && formData.pin.length < 10) {
+      setError(lang === 'fr' ? 'Le mot de passe doit comporter au moins 10 caractères' : 'Password must be at least 10 characters');
       return;
     }
-    if (formData.pin.trim() !== formData.confirmPin.trim()) {
+    if (!existingUser && formData.pin !== formData.confirmPin) {
       setError(lang === 'fr' ? 'Les deux mots de passe ne correspondent pas.' : 'Passwords do not match.');
       return;
     }
@@ -404,36 +362,28 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     setStep(2);
   };
 
-  const handleFinalSubmit = () => {
+  const handleFinalSubmit = async () => {
     if (!recordedVoice) {
       setError(lang === 'fr' ? "Un enregistrement vocal de présentation est obligatoire." : 'A permanent registration voice recording is required before completing registration.');
       return;
     }
-
-    const age = calculateAge(formData.dateOfBirth);
-    const randomSuffix = Math.floor(100000 + Math.random() * 900000);
-    const cleanDisplayName = formData.displayName.replace(/\s+/g, '').toUpperCase();
+    if (!existingUser && formData.pin.length < 10) {
+      setError(lang === 'fr' ? 'Le mot de passe doit contenir au moins 10 caractères.' : 'Password must be at least 10 characters.');
+      return;
+    }
     const finalTown = formData.town === 'custom' ? formData.customTown.trim() : formData.town;
-
     const defaultPic = formData.profilePhotoUrl || existingUser?.profilePicture || DEFAULT_AVATARS[formData.gender] || DEFAULT_AVATARS.female;
     const finalIntentions = formData.relationshipIntentions.length > 0
       ? formData.relationshipIntentions
       : (['Relationship'] as RelationshipIntention[]);
     const finalIntentionString = finalIntentions.join(' & ');
-
-    const newUser: UserProfile = {
-      ...(existingUser || {}),
-      id: existingUser ? existingUser.id : `usr_${Date.now()}`,
-      username: formData.username.trim().toLowerCase().replace(/^@/, ''),
+    const profile = {
       fullName: formData.fullName,
       displayName: formData.displayName,
+      username: formData.username.trim().toLowerCase().replace(/^@/, ''),
       email: formData.email.trim().toLowerCase(),
       phoneNumber: formData.phoneNumber,
-      pin: formData.pin.trim(),
-      password: formData.pin.trim(),
-      role: existingUser?.role || 'user',
       dateOfBirth: formData.dateOfBirth,
-      age: age || 22,
       gender: formData.gender,
       genderPreference: formData.genderPreference,
       nationality: formData.nationality,
@@ -441,70 +391,38 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       currency: currentCountry.currency,
       preferredLanguage: lang,
       town: finalTown,
-      neighborhood: formData.neighborhood || undefined,
+      neighborhood: formData.neighborhood,
       profilePicture: defaultPic,
       photos: existingUser?.photos?.length ? existingUser.photos : [defaultPic],
-      bio: formData.bio || (lang === 'fr' ? 'Membre vérifié prêt à se connecter.' : 'Verified member ready to connect.'),
+      bio: formData.bio || (lang === 'fr' ? 'Membre prêt à se connecter.' : 'Community member ready to connect.'),
       interests: formData.interests.length > 0 ? formData.interests : ['Music', 'Travel'],
       relationshipIntention: finalIntentionString,
       relationshipIntentions: finalIntentions,
       registrationTier: 'full',
-      hasSeenDiscoverHints: existingUser ? Boolean(existingUser.hasSeenDiscoverHints) : false,
-      isVerified: existingUser?.kycStatus === 'approved',
-      kycStatus: existingUser?.kycStatus || 'unverified',
-      status: 'active',
       registrationVoiceUrl: recordedVoice.blobUrl,
-      registrationVoiceDuration: recordedVoice.duration,
-      registrationVoiceDate: new Date().toISOString(),
-      // Rule #7: Completing second/full registration automatically unlocks all Premium VIP services!
-      isPremium: true,
-      referralCode: existingUser?.referralCode || `${cleanDisplayName}${Math.floor(10 + Math.random() * 89)}`,
-      walletId: existingUser?.walletId || `WLT-${randomSuffix}`,
-      discreteTalkNotifications: true,
-      createdAt: existingUser?.createdAt || new Date().toISOString()
+      registrationVoiceDuration: recordedVoice.duration
     };
 
-    storage.setCurrentUser(newUser);
-    storage.setUserLoggedIn(true);
-
-    if (!existingUser && formData.referralCode && formData.referralCode.trim()) {
-      const refResult = storage.processReferralRegistration(
-        newUser.id,
-        newUser.displayName,
-        formData.referralCode.trim()
-      );
-      if (refResult.referrerFound) {
-        storage.addNotification({
-          id: `notif_ref_applied_${Date.now()}`,
-          userId: newUser.id,
-          title: lang === 'fr' ? 'Code de parrainage activé ✨' : 'Referral Link Verified ✨',
-          message: lang === 'fr'
-            ? `Vous avez utilisé le code de ${refResult.referrerName || 'un ami'} !`
-            : `You registered using ${refResult.referrerName || 'a friend'}'s referral link!`,
-          type: 'system',
-          read: false,
-          createdAt: new Date().toISOString()
-        });
+    setIsSubmitting(true);
+    setError(null);
+    try {
+      const response = await fetch(existingUser ? '/api/auth/profile' : '/api/auth/register', {
+        method: existingUser ? 'PUT' : 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(existingUser ? { profile } : { profile, password: formData.pin })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data?.user?.id || (existingUser ? !data.authenticated : !data.authenticated)) {
+        setError(data?.error || (lang === 'fr' ? 'Impossible de terminer l’inscription.' : 'Unable to complete registration.'));
+        return;
       }
+      onRegistered(data.user as UserProfile);
+    } catch {
+      setError(lang === 'fr' ? 'Erreur réseau pendant l’inscription.' : 'Network error during registration.');
+    } finally {
+      setIsSubmitting(false);
     }
-
-    if (!existingUser) {
-      storage.deliverWelcomeMessageToNewUser(newUser);
-    }
-
-    storage.addNotification({
-      id: `notif_${Date.now()}`,
-      userId: newUser.id,
-      title: lang === 'fr' ? 'Inscription Complète & VIP Débloqué ! 👑' : 'Full Registration Complete & VIP Unlocked! 👑',
-      message: lang === 'fr'
-        ? `Tous les services Premium VIP sont maintenant activés pour vous à ${newUser.town}. Vous pouvez aussi publier des emplois et services.`
-        : `All Premium VIP services are now unlocked for you in ${newUser.town}. You can now also create jobs and services.`,
-      type: 'system',
-      read: false,
-      createdAt: new Date().toISOString()
-    });
-
-    onRegistered(newUser);
   };
 
   return (
@@ -520,15 +438,15 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
             <div>
               <h2 className="text-base font-extrabold text-[#2D151E]">
                 {mode === 'upgrade'
-                  ? (lang === 'fr' ? 'Compléter l’inscription (VIP gratuit)' : 'Complete Full Registration (Free VIP)')
+                  ? (lang === 'fr' ? 'Compléter le profil' : 'Complete Full Registration')
                   : mode === 'simple'
                   ? (lang === 'fr' ? 'Inscription Rapide' : 'Simple Registration')
-                  : (lang === 'fr' ? 'Inscription Complète (VIP)' : 'Full Registration (Free VIP)')}
+                  : (lang === 'fr' ? 'Inscription Complète' : 'Full Registration')}
               </h2>
               <p className="text-[10px] text-[#8A767E]">
                 {mode === 'simple'
                   ? (lang === 'fr' ? 'Accès rapide aux discussions, trajets, avis & favoris' : 'Quick access to chat, saves, reviews & ride bookings')
-                  : (lang === 'fr' ? 'Débloque tous les services VIP + publication d’emplois & services' : 'Unlocks all Premium VIP features + post jobs & services')}
+                  : (lang === 'fr' ? 'Complétez votre profil pour publier des emplois et services' : 'Complete your profile to post Jobs & Services')}
               </p>
             </div>
           </div>
@@ -586,7 +504,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
               }`}
             >
               <Crown size={13} />
-              <span>{lang === 'fr' ? 'Complète (VIP)' : 'Full (Free VIP)'}</span>
+              <span>{lang === 'fr' ? 'Complète' : 'Full'}</span>
             </button>
           </div>
         )}
@@ -704,14 +622,14 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  {lang === 'fr' ? 'Mot de passe (6+ car.)' : 'Password (6+ chars)'}
+                  {lang === 'fr' ? 'Mot de passe (10+ car.)' : 'Password (10+ chars)'}
                 </label>
                 <div className="relative">
                   <Lock size={14} className="absolute left-3 top-3 text-[#8A767E]" />
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
-                    minLength={6}
+                    minLength={10}
                     value={simpleForm.password}
                     onChange={(e) => setSimpleForm({ ...simpleForm, password: e.target.value })}
                     placeholder="••••••"
@@ -734,7 +652,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
-                  minLength={6}
+                  minLength={10}
                   value={simpleForm.confirmPassword}
                   onChange={(e) => setSimpleForm({ ...simpleForm, confirmPassword: e.target.value })}
                   placeholder="••••••"
@@ -926,14 +844,14 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                      {lang === 'fr' ? 'Mot de passe (6+ car.)' : 'Password (6+ chars)'}
+                      {lang === 'fr' ? 'Mot de passe (10+ car.)' : 'Password (10+ chars)'}
                     </label>
                     <div className="relative">
                       <Lock size={14} className="absolute left-3 top-3 text-[#8A767E]" />
                       <input
                         type={showPassword ? 'text' : 'password'}
-                        minLength={6}
-                        required
+                        minLength={10}
+                        required={!existingUser}
                         value={formData.pin}
                         onChange={(e) => setFormData({ ...formData, pin: e.target.value })}
                         placeholder="••••••"
@@ -957,8 +875,8 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                       <Lock size={14} className="absolute left-3 top-3 text-[#8A767E]" />
                       <input
                         type={showConfirmPassword ? 'text' : 'password'}
-                        minLength={6}
-                        required
+                        minLength={10}
+                        required={!existingUser}
                         value={formData.confirmPin}
                         onChange={(e) => setFormData({ ...formData, confirmPin: e.target.value })}
                         placeholder="••••••"
@@ -1151,10 +1069,9 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 )}
 
                 <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
-                  <strong>{lang === 'fr' ? 'Avantage VIP gratuit :' : 'Free VIP Included:'}</strong>{' '}
                   {lang === 'fr'
-                    ? 'Terminer cette inscription complète débloque automatiquement tous les services Premium VIP. La vérification ID (KYC) n’est demandée que pour créer une page ou retirer plus de 15 000 CFA/jour.'
-                    : 'Completing Full Registration automatically unlocks all Premium VIP features! ID verification is separate and only needed for Social Pages or withdrawals over 15,000 CFA/day.'}
+                    ? 'La vérification d’identité (KYC) peut être requise pour certaines fonctionnalités. Les retraits ne sont pas disponibles actuellement.'
+                    : 'Identity verification (KYC) may be required for some features. Withdrawals are not currently available.'}
                 </div>
 
                 <button
@@ -1177,7 +1094,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   <p className="text-xs text-[#5C454F] leading-relaxed">
                     {lang === 'fr'
                       ? `Enregistrez une courte salutation vocale (5-15s) pour confirmer votre authenticité.`
-                      : `Record a short 5-15 second voice greeting to verify your profile and unlock Free VIP.`}
+                      : `Record a short 5-15 second voice greeting to verify your profile.`}
                   </p>
                 </div>
 
@@ -1192,8 +1109,8 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                     <CheckCircle2 size={16} />
                     <span>
                       {lang === 'fr'
-                        ? `Voix enregistrée (${recordedVoice.duration}s). Prêt à débloquer le VIP !`
-                        : `Voice recorded (${recordedVoice.duration}s). Ready to unlock Premium VIP!`}
+                        ? `Voix enregistrée (${recordedVoice.duration}s). Prête à être envoyée.`
+                        : `Voice recorded (${recordedVoice.duration}s). Ready to submit.`}
                     </span>
                   </div>
                 )}
@@ -1218,7 +1135,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                         : 'bg-[#FAF4F0] text-[#8A767E] border border-[#E5D7CE] cursor-not-allowed opacity-60'
                     }`}
                   >
-                    <span>{lang === 'fr' ? 'Activer Compte & VIP Gratuit' : 'Complete & Unlock Premium VIP'}</span>
+                    <span>{lang === 'fr' ? 'Terminer l’inscription' : 'Complete Registration'}</span>
                     <CheckCircle2 size={14} />
                   </button>
                 </div>

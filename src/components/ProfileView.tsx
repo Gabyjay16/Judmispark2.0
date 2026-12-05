@@ -325,7 +325,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             EMAIL
           </span>
           <span className="text-xs sm:text-sm font-bold text-[#2D151E] font-mono truncate max-w-[200px]">
-            {currentUser.email || 'gabyjay16@gmail.com'}
+            {currentUser.email || txText('No email on file', 'Aucun e-mail renseigné')}
           </span>
         </div>
 
@@ -376,8 +376,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <span className="block">{t.upgradeFullAccount}</span>
                 <span className="block text-[10px] font-medium text-white/90">
                   {currentLang === 'fr'
-                    ? 'Débloquez VIP gratuit, emplois & services'
-                    : 'Unlock all Free VIP perks, post Jobs & Services'}
+                    ? 'Complétez votre profil pour publier des emplois et services'
+                    : 'Complete your profile to post Jobs & Services'}
                 </span>
               </div>
             </div>

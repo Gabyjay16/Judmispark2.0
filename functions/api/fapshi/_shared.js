@@ -2,6 +2,9 @@ import { json, sha256Hex } from '../wallet/auth/_shared.js';
 
 export const SANDBOX_BASE_URL = 'https://sandbox.fapshi.com';
 export const LIVE_BASE_URL = 'https://live.fapshi.com';
+// Collection is enabled by owner authorization; D1 records confirmed CFA top-ups,
+// but the app currently does not expose them as spendable or withdrawable funds.
+const TOPUP_COLLECTION_AUTHORIZED = true;
 
 export function fapshiBaseUrl(env) {
   const configured = typeof env.FAPSHI_BASE_URL === 'string' ? env.FAPSHI_BASE_URL.trim().replace(/\/+$/, '') : '';
@@ -12,6 +15,10 @@ export function fapshiBaseUrl(env) {
 
 export function fapshiReady(env) {
   return Boolean(env.FAPSHI_API_USER && env.FAPSHI_API_KEY && fapshiBaseUrl(env));
+}
+
+export function fapshiCollectionEnabled(env) {
+  return TOPUP_COLLECTION_AUTHORIZED && fapshiReady(env) && env.FAPSHI_TOPUPS_ENABLED !== 'false';
 }
 
 export function fapshiJson(body, status = 200, headers = {}) {

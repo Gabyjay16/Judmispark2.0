@@ -336,7 +336,6 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const isKYCApproved = currentUser.kycStatus === 'approved';
   const currencyMeta = getCurrencyMeta(currentUser);
 
-  const gatewayConfig = storage.getGatewayConfig();
   const intlConfig = storage.getIntlPaymentConfig();
 
   // Fapshi hosted Initiate Pay wallet top-ups
@@ -344,6 +343,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const instantTopupCfa = Math.max(0, Number(instantTopupCfaStr) || 0);
   const [instantCheckoutOpen, setInstantCheckoutOpen] = useState(false);
   const [fapshiConfigured, setFapshiConfigured] = useState<boolean | null>(null);
+  const [fapshiCollectionActive, setFapshiCollectionActive] = useState(false);
   const [fapshiEnvironment, setFapshiEnvironment] = useState<'sandbox' | 'live' | 'invalid' | null>(null);
   const [fapshiLoading, setFapshiLoading] = useState(false);
   const [fapshiChecking, setFapshiChecking] = useState(false);
@@ -353,26 +353,27 @@ export const WalletView: React.FC<WalletViewProps> = ({
     walletId: string;
     email: string;
   } | null>(null);
-  const [walletAuthEmail, setWalletAuthEmail] = useState(currentUser.email || '');
-  const [walletAuthPassword, setWalletAuthPassword] = useState('');
-  const [walletAuthMode, setWalletAuthMode] = useState<'register' | 'login'>('register');
-  const [walletAuthLoading, setWalletAuthLoading] = useState(false);
-  const [walletAuthError, setWalletAuthError] = useState<string | null>(null);
+  const [serverWalletSummary, setServerWalletSummary] = useState<{
+    walletId: string;
+    confirmedTopupsCfa: number;
+    confirmedTopupCount: number;
+    ledger: Array<{
+      id: string;
+      type: 'TOPUP';
+      provider: string;
+      reference: string;
+      amountCfa: number;
+      createdAt: string;
+    }>;
+  } | null>(null);
+  const [walletSummaryLoading, setWalletSummaryLoading] = useState(true);
   const [fapshiPendingTx, setFapshiPendingTx] = useState<{
     orderId: string;
     transId?: string;
     status: string;
     link?: string;
     amountCfa: number;
-  } | null>(() => {
-    try {
-      const saved = sessionStorage.getItem(`judmi_fapshi_pending_${currentUser.id}`);
-      const parsed = saved ? JSON.parse(saved) : null;
-      return parsed && typeof parsed.orderId === 'string' ? parsed : null;
-    } catch {
-      return null;
-    }
-  });
+  } | null>(null);
   const walletAuthMatchesCurrentUser =
     walletAuthSession?.appUserId === currentUser.id && walletAuthSession?.walletId === currentUser.walletId;
 
@@ -476,7 +477,19 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const lockedEscrowCfa = storage.calculateLockedEscrowCfa(currentUser.id);
   const availableBalanceCfa = storage.calculateAvailableBalanceCfa(currentUser.id);
   const dailyWithdrawnCfa = storage.getDailyWithdrawnCfa(currentUser.id);
-  const transactions = storage.getUserTransactions(currentUser.id);
+  const transactions: WalletTransaction[] = (serverWalletSummary?.ledger || []).map((entry) => ({
+    id: entry.id,
+    walletId: currentUser.walletId,
+    userId: currentUser.id,
+    transactionType: 'DEPOSIT',
+    sparks: 0,
+    cfaAmount: entry.amountCfa,
+    reference: entry.reference,
+    provider: entry.provider === 'FAPSHI' ? 'FAPSHI' : undefined,
+    status: 'COMPLETED',
+    note: lang === 'fr' ? 'Recharge confirmée (registre D1)' : 'Confirmed top-up (D1 ledger)',
+    createdAt: entry.createdAt
+  }));
 
   const escrows = storage
     .getEscrows()
@@ -530,46 +543,30 @@ export const WalletView: React.FC<WalletViewProps> = ({
     });
   };
 
-  // Sync server-side wallet auth, Fapshi readiness, and previously credited D1 ledger entries
-  const syncWalletLedger = async (session: { appUserId: string; walletId: string; email: string } | null) => {
-    if (!session || session.appUserId !== currentUser.id || session.walletId !== currentUser.walletId) return;
-    try {
-      let synced = false;
-      let offset = 0;
-      do {
-        const res = await fetch(`/api/wallet/ledger?offset=${offset}`, { credentials: 'same-origin' });
-        if (!res.ok) return;
-        const data = (await res.json().catch(() => ({}))) as Record<string, any>;
-        const entries = Array.isArray(data.entries) ? data.entries : [];
-        for (const entry of entries) {
-          if (typeof entry?.providerReference !== 'string') continue;
-          const cfaAmount = Number(entry.amountCfa);
-          if (!Number.isSafeInteger(cfaAmount) || cfaAmount < 500 || cfaAmount % 500 !== 0) continue;
-          storage.completeFapshiTopUp({
-            userId: currentUser.id,
-            walletId: currentUser.walletId,
-            cfaAmount,
-            transId: entry.providerReference
-          });
-          synced = true;
-        }
-        const nextOffset = data.nextOffset;
-        if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset) break;
-        offset = nextOffset;
-      } while (true);
-      if (synced) onRefreshUser();
-    } catch {
-      // The browser wallet remains usable if a ledger sync is temporarily unavailable.
+  // Wallet identity uses the same D1-backed app session; there is no separate wallet account.
+  const fapshiRequestIds = useRef(new Map<number, string>());
+  const refreshServerWalletSummary = async () => {
+    const response = await fetch('/api/wallet/summary', {
+      credentials: 'same-origin',
+      cache: 'no-store'
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data?.walletId !== currentUser.walletId) {
+      throw new Error(data?.error || 'Unable to load the server wallet ledger.');
     }
+    setServerWalletSummary(data);
   };
 
   useEffect(() => {
     let active = true;
-    fetch('/api/fapshi/config', { credentials: 'same-origin' })
-      .then((r) => r.json())
+    setWalletSummaryLoading(true);
+    setServerWalletSummary(null);
+    fetch('/api/fapshi/config', { credentials: 'same-origin', cache: 'no-store' })
+      .then((response) => response.json())
       .then((data) => {
         if (!active) return;
         setFapshiConfigured(data?.configured === true);
+        setFapshiCollectionActive(data?.collectionEnabled === true);
         setFapshiEnvironment(
           data?.environment === 'live' || data?.environment === 'sandbox' || data?.environment === 'invalid'
             ? data.environment
@@ -579,104 +576,60 @@ export const WalletView: React.FC<WalletViewProps> = ({
       .catch(() => {
         if (active) {
           setFapshiConfigured(false);
+          setFapshiCollectionActive(false);
           setFapshiEnvironment(null);
         }
       });
 
-    fetch('/api/wallet/auth/session', { credentials: 'same-origin' })
-      .then((r) => r.json())
-      .then((data) => {
+    fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
         if (!active) return;
         const session = data?.authenticated && data?.session ? data.session : null;
+        if (session?.appUserId !== currentUser.id || session?.walletId !== currentUser.walletId) {
+          setWalletAuthSession(null);
+          setServerWalletSummary(null);
+          setWalletSummaryLoading(false);
+          return;
+        }
         setWalletAuthSession(session);
-        if (session) void syncWalletLedger(session);
+        const [pendingResponse, summaryResponse] = await Promise.all([
+          fetch('/api/fapshi/orders/pending', {
+            credentials: 'same-origin',
+            cache: 'no-store'
+          }),
+          fetch('/api/wallet/summary', {
+            credentials: 'same-origin',
+            cache: 'no-store'
+          })
+        ]);
+        const [pendingData, summaryData] = await Promise.all([
+          pendingResponse.json().catch(() => ({})),
+          summaryResponse.json().catch(() => ({}))
+        ]);
+        if (active && pendingResponse.ok && pendingData?.order?.orderId) {
+          setFapshiPendingTx(pendingData.order);
+        }
+        if (active && summaryResponse.ok && summaryData?.walletId === currentUser.walletId) {
+          setServerWalletSummary(summaryData);
+        }
+        if (active) setWalletSummaryLoading(false);
       })
       .catch(() => {
-        if (active) setWalletAuthSession(null);
+        if (active) {
+          setWalletAuthSession(null);
+          setServerWalletSummary(null);
+          setWalletSummaryLoading(false);
+        }
       });
+
     return () => {
       active = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser.id, currentUser.walletId]);
 
-  useEffect(() => {
-    try {
-      const key = `judmi_fapshi_pending_${currentUser.id}`;
-      if (fapshiPendingTx) {
-        sessionStorage.setItem(key, JSON.stringify(fapshiPendingTx));
-      } else {
-        sessionStorage.removeItem(key);
-      }
-    } catch {
-      // ignore sessionStorage failures
-    }
-  }, [fapshiPendingTx, currentUser.id]);
-
-  const submitWalletAuth = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setWalletAuthError(null);
-    setWalletAuthLoading(true);
-    try {
-      const endpoint = walletAuthMode === 'register'
-        ? '/api/wallet/auth/register'
-        : '/api/wallet/auth/login';
-      const body: Record<string, string> = {
-        email: walletAuthEmail.trim(),
-        password: walletAuthPassword
-      };
-      if (walletAuthMode === 'register') {
-        body.appUserId = currentUser.id;
-        body.walletId = currentUser.walletId;
-      }
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      const data = (await res.json().catch(() => ({}))) as Record<string, any>;
-      if (!res.ok || !data?.session) {
-        setWalletAuthError(data?.error || (lang === 'fr' ? 'Connexion au portefeuille impossible.' : 'Unable to connect wallet account.'));
-        return;
-      }
-      const session = data.session as { appUserId: string; walletId: string; email: string };
-      if (session.appUserId !== currentUser.id || session.walletId !== currentUser.walletId) {
-        await fetch('/api/wallet/auth/session', { method: 'POST', credentials: 'same-origin' });
-        setWalletAuthSession(null);
-        setWalletAuthError(lang === 'fr'
-          ? 'Ce compte portefeuille est associé à un autre profil. Connectez-vous avec le compte associé à ce profil.'
-          : 'That wallet account is linked to a different profile. Sign in with the wallet account linked to this profile.');
-        return;
-      }
-      setWalletAuthSession(session);
-      setWalletAuthPassword('');
-      setWalletAuthEmail(session.email);
-      setWalletAuthError(null);
-      await syncWalletLedger(session);
-    } catch {
-      setWalletAuthError(lang === 'fr' ? 'Erreur réseau pendant la connexion.' : 'Network error while connecting wallet account.');
-    } finally {
-      setWalletAuthLoading(false);
-    }
-  };
-
-  const logoutWalletAuth = async () => {
-    try {
-      await fetch('/api/wallet/auth/session', { method: 'POST', credentials: 'same-origin' });
-    } finally {
-      setWalletAuthSession(null);
-      setWalletAuthPassword('');
-    }
-  };
-
-  const fapshiRequestKey = (amount: number) => `judmi_fapshi_request_${currentUser.id}_${amount}`;
   const clearFapshiRequestKey = (amount: number) => {
-    try {
-      sessionStorage.removeItem(fapshiRequestKey(amount));
-    } catch {
-      // ignore sessionStorage failures
-    }
+    fapshiRequestIds.current.delete(amount);
   };
 
   const verifyFapshiStatus = async (orderId: string, silent = false) => {
@@ -699,30 +652,27 @@ export const WalletView: React.FC<WalletViewProps> = ({
           return;
         }
         const confirmedAmount = Number(data.amountCfa);
-        if (!Number.isSafeInteger(confirmedAmount) || confirmedAmount < 500) {
+        if (!Number.isSafeInteger(confirmedAmount) || confirmedAmount < 550) {
           setFapshiError(lang === 'fr' ? 'Montant de paiement invalide.' : 'Invalid confirmed payment amount.');
           return;
         }
-        const transId = data.transId;
-        const creditRes = storage.completeFapshiTopUp({
-          userId: currentUser.id,
-          walletId: currentUser.walletId,
-          cfaAmount: confirmedAmount,
-          transId,
-          medium: typeof data.medium === 'string' ? data.medium : undefined,
-          financialTransId: typeof data.financialTransId === 'string' ? data.financialTransId : undefined
-        });
         clearFapshiRequestKey(fapshiPendingTx?.amountCfa || confirmedAmount);
         setFapshiPendingTx(null);
         setInstantCheckoutOpen(false);
         setFapshiError(null);
+        try {
+          await refreshServerWalletSummary();
+        } catch {
+          setFapshiError(lang === 'fr'
+            ? 'Le paiement a été confirmé, mais le registre D1 ne peut pas être actualisé pour le moment.'
+            : 'Payment was confirmed, but the D1 ledger could not be refreshed right now.');
+        }
         setFeedback({
           type: 'success',
-          message: creditRes.alreadyCredited
-            ? lang === 'fr' ? `Paiement ${transId} déjà crédité sur votre portefeuille.` : `Payment ${transId} was already credited to your wallet.`
-            : lang === 'fr' ? `${formatMoney(confirmedAmount, currentUser)} crédité via Fapshi !` : `${formatMoney(confirmedAmount, currentUser)} credited via Fapshi!`
+          message: lang === 'fr'
+            ? `${confirmedAmount.toLocaleString()} CFA reçu et enregistré dans D1. Ce crédit n’est pas encore dépensable ni retirable.`
+            : `${confirmedAmount.toLocaleString()} CFA received and recorded in D1. This credit is not yet spendable or withdrawable.`
         });
-        onRefreshUser();
         setActiveTab('overview');
         return;
       }
@@ -769,38 +719,43 @@ export const WalletView: React.FC<WalletViewProps> = ({
   // Cameroon top-ups use hosted Fapshi checkout only.
   const handleStartInstantTopup = (event: React.FormEvent) => {
     event.preventDefault();
+    if (!fapshiCollectionActive) {
+      setFeedback({ type: 'error', message: lang === 'fr'
+        ? 'Le paiement Fapshi n’est pas disponible actuellement.'
+        : 'Fapshi checkout is not available right now.' });
+      return;
+    }
     if (!isCameroon) {
       setFeedback({ type: 'error', message: lang === 'fr' ? 'La recharge mobile instantanée arrive bientôt dans votre pays.' : 'Instant mobile money top-up is coming soon to your country.' });
       return;
     }
-    if (instantTopupCfa < 500 || instantTopupCfa % 500 !== 0) {
-      setFeedback({ type: 'error', message: instantTopupCfa < 500
-        ? lang === 'fr' ? 'Le montant minimum de recharge est de 500 CFA.' : 'Minimum top-up amount is 500 CFA.'
-        : lang === 'fr' ? 'Le montant doit augmenter par tranches de 500 CFA.' : 'Top-up amounts must use 500-CFA increments.' });
+    if (!Number.isSafeInteger(instantTopupCfa) || instantTopupCfa < 550) {
+      setFeedback({ type: 'error', message: lang === 'fr'
+        ? 'Le montant minimum de recharge est de 550 CFA.'
+        : 'Minimum top-up amount is 550 CFA.' });
       return;
     }
     setFapshiError(null);
-    setWalletAuthError(null);
     setInstantCheckoutOpen(true);
   };
 
   const handleFapshiHostedCheckout = async () => {
     setFapshiError(null);
+    if (!fapshiCollectionActive) {
+      setFapshiError(lang === 'fr'
+        ? 'Le paiement Fapshi n’est pas disponible actuellement.'
+        : 'Fapshi checkout is not available right now.');
+      return;
+    }
     if (!walletAuthMatchesCurrentUser) {
       setFapshiError(lang === 'fr' ? 'Connectez-vous à votre compte portefeuille avant de continuer.' : 'Sign in to your wallet account before continuing.');
       return;
     }
     setFapshiLoading(true);
-    const requestKey = fapshiRequestKey(instantTopupCfa);
-    let requestId = '';
-    try {
-      requestId = sessionStorage.getItem(requestKey) || '';
-      if (!requestId) {
-        requestId = crypto.randomUUID();
-        sessionStorage.setItem(requestKey, requestId);
-      }
-    } catch {
+    let requestId = fapshiRequestIds.current.get(instantTopupCfa) || '';
+    if (!requestId) {
       requestId = crypto.randomUUID();
+      fapshiRequestIds.current.set(instantTopupCfa, requestId);
     }
     try {
       const res = await fetch('/api/fapshi/initiate-pay', {
@@ -1045,129 +1000,18 @@ export const WalletView: React.FC<WalletViewProps> = ({
     if (requestedWithdrawCfa < 550) {
       setFeedback({
         type: 'error',
-        message:
-          lang === 'fr'
-            ? `Le retrait minimum est de ${formatMoney(550, currentUser)}.`
-            : `Minimum withdrawal is ${formatMoney(550, currentUser)}.`
+        message: lang === 'fr'
+          ? `Le retrait minimum sera de ${formatMoney(550, currentUser)}.`
+          : `Minimum withdrawal will be ${formatMoney(550, currentUser)}.`
       });
       return;
     }
-    if (kycBlockedForThisAmount) {
-      setFeedback({
-        type: 'error',
-        message:
-          lang === 'fr'
-            ? `La vérification d'identité (KYC) est requise avant de retirer plus de ${formatMoney(15000, currentUser)} par jour.`
-            : `ID Verification (KYC) is required before withdrawing more than ${formatMoney(15000, currentUser)} in a single day.`
-      });
-      return;
-    }
-    if (availableBalanceCfa < requestedWithdrawCfa) {
-      setFeedback({
-        type: 'error',
-        message:
-          lang === 'fr'
-            ? `Solde disponible insuffisant (${formatMoney(availableBalanceCfa, currentUser)} disponible).`
-            : `Insufficient available balance (${formatMoney(availableBalanceCfa, currentUser)} available).`
-      });
-      return;
-    }
-
-    if (useFlutterwavePhone) {
-      const cleanPhone = withdrawForm.phone.replace(/\s+/g, '');
-      const cleanConfirm = withdrawForm.phoneConfirm.replace(/\s+/g, '');
-      if (!cleanPhone || cleanPhone.length < 6) {
-        setFeedback({
-          type: 'error',
-          message:
-            lang === 'fr'
-              ? 'Veuillez saisir un numéro de téléphone valide.'
-              : 'Please enter a valid phone number.'
-        });
-        return;
-      }
-      if (cleanPhone !== cleanConfirm) {
-        setFeedback({
-          type: 'error',
-          message:
-            lang === 'fr'
-              ? 'Les numéros de téléphone ne correspondent pas. Veuillez confirmer.'
-              : 'Phone numbers do not match! Please re-type your phone number to confirm.'
-        });
-        return;
-      }
-
-      const res = storage.createWithdrawalRequest({
-        userId: currentUser.id,
-        walletId: currentUser.walletId,
-        cfaAmount: requestedWithdrawCfa,
-        feeCfa: totalFeeCfa,
-        netCfaAmount: netWithdrawCfa,
-        provider: 'FLUTTERWAVE',
-        momoNumber: cleanPhone,
-        momoAccountName: currentUser.fullName || currentUser.displayName || 'Account Holder'
-      });
-
-      if (res.success) {
-        setFeedback({
-          type: 'success',
-          message: res.queuedLowFloat
-            ? lang === 'fr'
-              ? `Liquidité temporairement basse — votre retrait Flutterwave de ${formatMoney(netWithdrawCfa, currentUser)} est en file prioritaire.`
-              : `Gateway float is low — your ${formatMoney(netWithdrawCfa, currentUser)} Flutterwave cashout entered the priority queue.`
-            : lang === 'fr'
-            ? `Retrait Flutterwave de ${formatMoney(netWithdrawCfa, currentUser)} net envoyé au ${cleanPhone} !`
-            : `Flutterwave withdrawal of ${formatMoney(netWithdrawCfa, currentUser)} net sent to ${cleanPhone}!`
-        });
-        onRefreshUser();
-        setActiveTab('overview');
-      } else {
-        setFeedback({
-          type: 'error',
-          message: res.message || (lang === 'fr' ? 'Échec de la demande de retrait.' : 'Failed to submit withdrawal request.')
-        });
-      }
-    } else {
-      const addr = withdrawForm.intlAddress.trim();
-      const addrConfirm = withdrawForm.intlAddressConfirm.trim();
-      if (!addr || addr !== addrConfirm) {
-        setFeedback({
-          type: 'error',
-          message:
-            lang === 'fr'
-              ? 'Les adresses de destination ne correspondent pas.'
-              : 'Payout destination addresses do not match.'
-        });
-        return;
-      }
-      const res = storage.createWithdrawalRequest({
-        userId: currentUser.id,
-        walletId: currentUser.walletId,
-        cfaAmount: requestedWithdrawCfa,
-        feeCfa: totalFeeCfa,
-        netCfaAmount: netWithdrawCfa,
-        provider: withdrawForm.intlMethod,
-        momoNumber: addr,
-        momoAccountName: currentUser.fullName || currentUser.displayName
-      });
-
-      if (res.success) {
-        setFeedback({
-          type: 'success',
-          message:
-            lang === 'fr'
-              ? `Retrait international de ${formatMoney(netWithdrawCfa, currentUser)} envoyé à l'Admin (traitement sous 2 heures).`
-              : `International withdrawal of ${formatMoney(netWithdrawCfa, currentUser)} sent to Platform Admin (processed within 2 hours).`
-        });
-        onRefreshUser();
-        setActiveTab('overview');
-      } else {
-        setFeedback({
-          type: 'error',
-          message: res.message || (lang === 'fr' ? 'Échec de la demande de retrait.' : 'Failed to submit withdrawal request.')
-        });
-      }
-    }
+    setFeedback({
+      type: 'error',
+      message: lang === 'fr'
+        ? 'Les retraits ne sont pas encore activés. Aucune demande de paiement n’a été envoyée.'
+        : 'Withdrawals are not enabled yet. No payout request was sent.'
+    });
   };
 
   // Escrow Handlers (with Item 7 Confirmation Prompt)
@@ -1559,7 +1403,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
         </div>
       )}
 
-      {/* Main Balance Card */}
+      {/* Server-confirmed top-up summary; not a spendable balance until all wallet mutations are server-backed. */}
       <div className="bg-gradient-to-r from-[#FA4468] via-[#FF586E] to-[#FF7558] rounded-3xl p-6 text-white shadow-xl relative overflow-hidden">
         <div className="absolute top-0 right-0 w-48 h-48 bg-white/15 rounded-full blur-2xl -mr-10 -mt-10" />
 
@@ -1586,33 +1430,21 @@ export const WalletView: React.FC<WalletViewProps> = ({
         <div className="relative z-10">
           <div className="flex items-center justify-between flex-wrap gap-1">
             <span className="text-xs font-semibold text-white/90">
-              {lang === 'fr' ? 'Solde Disponible' : 'Available Balance'}
+              {lang === 'fr' ? 'Recharges confirmées (D1)' : 'Confirmed top-ups (D1)'}
             </span>
-            <div className="flex items-center gap-1.5">
-              {lockedEscrowCfa > 0 && (
-                <span className="text-[10px] font-bold bg-black/25 px-2 py-0.5 rounded-full text-white flex items-center gap-1">
-                  <Lock size={10} /> {formatMoney(lockedEscrowCfa, currentUser)}{' '}
-                  {lang === 'fr' ? 'Bloqué en Séquestre' : 'Locked in Escrow'}
-                </span>
-              )}
-              {totalBalanceCfa - lockedEscrowCfa > availableBalanceCfa && (
-                <span className="text-[10px] font-bold bg-white/20 px-2 py-0.5 rounded-full text-white">
-                  {formatMoney(totalBalanceCfa - lockedEscrowCfa - availableBalanceCfa, currentUser)}{' '}
-                  {lang === 'fr' ? 'en attente' : 'pending'}
-                </span>
-              )}
-            </div>
           </div>
           <div className="flex items-baseline gap-2 mt-1">
             <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white tabular-nums">
-              {formatMoney(availableBalanceCfa, currentUser)}
+              {walletSummaryLoading
+                ? (lang === 'fr' ? 'Chargement…' : 'Loading…')
+                : `${(serverWalletSummary?.confirmedTopupsCfa || 0).toLocaleString()} CFA`}
             </h1>
           </div>
-          {!isCameroon && (
-            <p className="text-xs font-semibold text-white/90 mt-1">
-              ≈ {availableBalanceCfa.toLocaleString()} CFA
-            </p>
-          )}
+          <p className="text-[10px] font-semibold text-white/90 mt-1">
+            {lang === 'fr'
+              ? 'Total des recharges confirmées uniquement — ce n’est pas le solde disponible.'
+              : 'Confirmed top-ups only — this is not your available/spendable balance.'}
+          </p>
         </div>
 
         <div className="grid grid-cols-3 gap-2 mt-6 pt-4 border-t border-white/20 relative z-10">
@@ -1719,7 +1551,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
           <div className="space-y-2">
             {filteredTransactions.length === 0 ? (
               <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
-                {lang === 'fr'
+                {walletSummaryLoading
+                  ? (lang === 'fr' ? 'Chargement du registre D1…' : 'Loading D1 ledger…')
+                  : lang === 'fr'
                   ? 'Aucune transaction dans cette vue.'
                   : 'No transactions found in this view.'}
               </div>
@@ -1784,13 +1618,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
                       <div className="text-right shrink-0">
                         <div className={`text-xs font-black tabular-nums ${isCredit ? 'text-emerald-600' : 'text-[#2D151E]'}`}>
-                          {isCredit ? '+' : '-'}{formatMoney(absCfa, currentUser)}
+                          {isCredit ? '+' : '-'}{absCfa.toLocaleString()} CFA
                         </div>
-                        {!isCameroon && (
-                          <span className="text-[10px] text-[#8A767E] block">
-                            {absCfa.toLocaleString()} CFA
-                          </span>
-                        )}
                       </div>
                     </div>
 
@@ -1839,10 +1668,18 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 </p>
               </div>
 
+              {fapshiCollectionActive && (
+                <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] leading-relaxed">
+                  {lang === 'fr'
+                    ? 'Important : le paiement confirmé sera enregistré en CFA dans D1, mais le crédit ne pourra pas encore être dépensé ou retiré.'
+                    : 'Important: confirmed payments are recorded in CFA in D1, but the credit cannot yet be spent or withdrawn.'}
+                </div>
+              )}
+
               {fapshiConfigured === false && (
                 <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
                   {lang === 'fr'
-                    ? 'Le paiement Fapshi est désactivé jusqu’à la configuration sécurisée des identifiants serveur renouvelés.'
+                    ? 'Les identifiants serveur Fapshi ne sont pas configurés. Le paiement reste indisponible.'
                     : 'Fapshi checkout is disabled until rotated server credentials are configured securely.'}
                 </div>
               )}
@@ -1892,20 +1729,20 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     {lang === 'fr' ? 'Montant à recharger (CFA)' : 'Amount to Top Up (CFA)'}
                   </label>
                   <span className="text-[10px] font-bold text-[#8A767E]">
-                    {lang === 'fr' ? 'Min : 500 CFA · pas de 500' : 'Min: 500 CFA · increments of 500'}
+                    {lang === 'fr' ? 'Minimum : 550 CFA' : 'Minimum: 550 CFA'}
                   </span>
                 </div>
                 <input
                   type="number"
-                  min={500}
-                  step={500}
+                  min={550}
+                  step={1}
                   required
                   value={instantTopupCfaStr}
                   onChange={(e) => setInstantTopupCfaStr(e.target.value)}
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-3 text-sm font-black text-[#2D151E]"
                 />
                 <div className="grid grid-cols-4 gap-2 mt-2">
-                  {[500, 1000, 2500, 5000].map((n) => (
+                  {[550, 1000, 2500, 5000].map((n) => (
                     <button
                       key={n}
                       type="button"
@@ -1924,13 +1761,20 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
               <button
                 type="submit"
-                disabled={!gatewayConfig.fapshiEnabled || instantTopupCfa < 500 || instantTopupCfa % 500 !== 0}
+                disabled={!fapshiCollectionActive || instantTopupCfa < 550}
                 className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-extrabold text-xs shadow-md cursor-pointer disabled:opacity-50"
               >
                 {lang === 'fr'
                   ? `Continuer vers la recharge (${instantTopupCfa.toLocaleString()} CFA)`
                   : `Continue to Instant Topup (${instantTopupCfa.toLocaleString()} CFA)`}
               </button>
+              {!fapshiCollectionActive && fapshiConfigured === true && (
+                <p className="text-[10px] leading-relaxed text-amber-800 text-center">
+                  {lang === 'fr'
+                    ? 'Le paiement Fapshi est actuellement désactivé côté serveur.'
+                    : 'Fapshi checkout is currently disabled by the server configuration.'}
+                </p>
+              )}
             </form>
           ) : (
             <form onSubmit={handleIntlDepositSubmit} className="space-y-4">
@@ -2317,13 +2161,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
               </>
             )}
 
+            <p className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-[11px] leading-relaxed text-amber-900">
+              {lang === 'fr'
+                ? 'Les retraits MoMo ne sont pas disponibles pendant la phase de collecte. Le minimum sera de 550 CFA lorsqu’ils seront activés.'
+                : 'MoMo withdrawals are not available during the collection-first phase. The minimum will be 550 CFA when payouts are enabled.'}
+            </p>
             <button
               type="submit"
-              disabled={
-                kycBlockedForThisAmount ||
-                availableBalanceCfa < requestedWithdrawCfa ||
-                requestedWithdrawCfa < 550
-              }
+              disabled
               className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs shadow-md cursor-pointer disabled:opacity-50"
             >
               {lang === 'fr'
@@ -3869,8 +3714,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 onClick={() => {
                   setInstantCheckoutOpen(false);
                   setFapshiError(null);
-                  setWalletAuthError(null);
-                }}
+                              }}
                 className="cursor-pointer"
                 aria-label={lang === 'fr' ? 'Fermer' : 'Close'}
               >
@@ -3885,74 +3729,27 @@ export const WalletView: React.FC<WalletViewProps> = ({
               </p>
             </div>
 
+            {fapshiCollectionActive && (
+              <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] leading-relaxed">
+                {lang === 'fr'
+                  ? 'Attention : le paiement confirmé apparaîtra dans le registre D1, mais le montant n’est pas encore utilisable ou retirable dans l’application.'
+                  : 'Warning: confirmed payment will appear in the D1 ledger, but the amount is not yet usable or withdrawable in the app.'}
+              </div>
+            )}
+
             {!walletAuthMatchesCurrentUser ? (
-              <form onSubmit={submitWalletAuth} className="space-y-3 p-3.5 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE]">
-                <div>
-                  <p className="text-xs font-extrabold text-[#2D151E]">
-                    {lang === 'fr' ? 'Compte portefeuille sécurisé' : 'Secure wallet account'}
-                  </p>
-                  <p className="text-[11px] text-[#8A767E] mt-1 leading-relaxed">
-                    {lang === 'fr'
-                      ? 'Créez un identifiant portefeuille ou connectez-vous. Les recharges vérifiées seront enregistrées dans le registre D1.'
-                      : 'Create a wallet sign-in or log in. Verified top-ups are recorded in the D1 wallet ledger.'}
-                  </p>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button type="button" onClick={() => { setWalletAuthMode('register'); setWalletAuthError(null); }} className={`py-2 rounded-xl border text-[11px] font-bold ${walletAuthMode === 'register' ? 'bg-[#2D151E] text-white border-[#2D151E]' : 'bg-white border-[#E5D7CE] text-[#2D151E]'}`}>
-                    {lang === 'fr' ? 'Créer le compte' : 'Create account'}
-                  </button>
-                  <button type="button" onClick={() => { setWalletAuthMode('login'); setWalletAuthError(null); }} className={`py-2 rounded-xl border text-[11px] font-bold ${walletAuthMode === 'login' ? 'bg-[#2D151E] text-white border-[#2D151E]' : 'bg-white border-[#E5D7CE] text-[#2D151E]'}`}>
-                    {lang === 'fr' ? 'Connexion' : 'Sign in'}
-                  </button>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">Email</label>
-                  <input
-                    type="email"
-                    autoComplete="email"
-                    required
-                    maxLength={254}
-                    value={walletAuthEmail}
-                    onChange={(event) => setWalletAuthEmail(event.target.value)}
-                    className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-bold text-[#2D151E]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">{lang === 'fr' ? 'Mot de passe du portefeuille' : 'Wallet password'}</label>
-                  <input
-                    type="password"
-                    autoComplete={walletAuthMode === 'register' ? 'new-password' : 'current-password'}
-                    required
-                    minLength={10}
-                    maxLength={128}
-                    value={walletAuthPassword}
-                    onChange={(event) => setWalletAuthPassword(event.target.value)}
-                    className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-bold text-[#2D151E]"
-                  />
-                  <p className="text-[10px] text-[#8A767E] mt-1">
-                    {walletAuthMode === 'register'
-                      ? lang === 'fr' ? '10 caractères minimum. Utilisez un email auquel vous avez accès.' : 'At least 10 characters. Use an email address you control.'
-                      : lang === 'fr' ? 'Saisissez le mot de passe de votre compte portefeuille.' : 'Enter the password for your wallet account.'}
-                  </p>
-                </div>
-                {walletAuthError && <p className="text-[11px] font-semibold text-rose-700">{walletAuthError}</p>}
-                <button type="submit" disabled={walletAuthLoading} className="w-full py-2.5 rounded-full bg-[#2D151E] text-white text-xs font-extrabold disabled:opacity-50">
-                  {walletAuthLoading
-                    ? lang === 'fr' ? 'Connexion…' : 'Connecting…'
-                    : walletAuthMode === 'register'
-                      ? lang === 'fr' ? 'Créer le compte portefeuille' : 'Create wallet account'
-                      : lang === 'fr' ? 'Se connecter' : 'Sign in'}
-                </button>
-              </form>
+              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] leading-relaxed">
+                {lang === 'fr'
+                  ? 'Connectez-vous d’abord à votre compte Judmispark. Le portefeuille est automatiquement inclus dans ce compte, sans identifiant séparé.'
+                  : 'Sign in to your Judmispark account first. Your wallet is included automatically; there is no separate wallet account.'}
+              </div>
             ) : (
               <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-[11px] font-extrabold text-emerald-900">{lang === 'fr' ? 'Portefeuille connecté' : 'Wallet account connected'}</p>
+                  <p className="text-[11px] font-extrabold text-emerald-900">{lang === 'fr' ? 'Portefeuille lié au compte' : 'Wallet linked to your app account'}</p>
                   <p className="text-[10px] text-emerald-800 truncate">{walletAuthSession?.email}</p>
                 </div>
-                <button type="button" onClick={() => void logoutWalletAuth()} className="shrink-0 text-[10px] font-bold text-emerald-900 underline">
-                  {lang === 'fr' ? 'Déconnexion' : 'Sign out'}
-                </button>
+                <CheckCircle2 size={16} className="text-emerald-700 shrink-0" />
               </div>
             )}
 
@@ -3967,8 +3764,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 {fapshiEnvironment === 'invalid'
                   ? lang === 'fr' ? 'La configuration de l’environnement Fapshi est invalide.' : 'Fapshi environment configuration is invalid.'
                   : lang === 'fr'
-                    ? 'Le paiement Fapshi est désactivé jusqu’à la configuration sécurisée des identifiants serveur renouvelés.'
-                    : 'Fapshi checkout stays disabled until rotated server credentials are configured securely.'}
+                    ? 'Les identifiants serveur Fapshi ne sont pas configurés. Le paiement reste indisponible.'
+                    : 'Fapshi server credentials are not configured. Checkout remains unavailable.'}
               </div>
             )}
 
@@ -4018,7 +3815,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
             ) : walletAuthMatchesCurrentUser ? (
               <button
                 type="button"
-                disabled={fapshiLoading || fapshiConfigured !== true || !gatewayConfig.fapshiEnabled}
+                disabled={fapshiLoading || fapshiConfigured !== true || !fapshiCollectionActive}
                 onClick={() => void handleFapshiHostedCheckout()}
                 className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
               >

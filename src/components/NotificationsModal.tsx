@@ -291,28 +291,17 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                   />
                 </label>
 
-                <label className="flex items-center justify-between cursor-pointer">
-                  <div>
-                    <div className="text-xs text-[#2D151E]">{txText('Background Activity Alerts', 'Alertes en Arrière-plan')}</div>
-                    <div className="text-[10px] text-[#8A767E]">{txText('Alerts when you minimize the tab', 'Alertes quand l’onglet est réduit')}</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={settings.backgroundSimulation}
-                    onChange={() => handleToggleSetting('backgroundSimulation')}
-                    className="w-4 h-4 accent-[#FF4A70] rounded cursor-pointer"
-                  />
-                </label>
               </div>
             </div>
 
-            <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-3 text-[11px] text-[#8A767E] space-y-1">
-              <p className="font-semibold text-[#2D151E]">📱 {txText('Mobile & Desktop Compatibility:', 'Compatibilité Mobile & Bureau :')}</p>
-              <ul className="list-disc pl-4 space-y-0.5 text-[10px] text-[#8A767E]">
-                <li><strong>{txText('Desktop (Chrome, Safari, Edge, Firefox):', 'Ordinateur (Chrome, Safari, Edge, Firefox) :')}</strong> {txText('Native OS push banners when tab is minimized or in background.', 'Bannières push natives lorsque l’onglet est en arrière-plan.')}</li>
-                <li><strong>{txText('Android (Chrome):', 'Android (Chrome) :')}</strong> {txText('Full lock screen, sound, and notification tray alerts.', 'Alertes écran verrouillé, sonores et tiroir de notifications.')}</li>
-                <li><strong>{txText('iPhone / iPad (iOS 16.4+):', 'iPhone / iPad (iOS 16.4+) :')}</strong> {txText('Tap Share > "Add to Home Screen" to receive Web Push alerts like a native app.', 'Appuyez sur Partager > « Sur l’écran d’accueil » pour recevoir les alertes Push.')}</li>
-              </ul>
+            <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-3 text-[11px] text-[#8A767E]">
+              <p className="font-semibold text-[#2D151E]">{txText('Notification availability', 'Disponibilité des notifications')}</p>
+              <p className="mt-1 text-[10px] leading-relaxed">
+                {txText(
+                  'Browser notifications are available while Judmi is open. Server-backed push delivery and background notifications are not enabled yet.',
+                  'Les notifications du navigateur sont disponibles lorsque Judmi est ouvert. Les notifications push côté serveur et en arrière-plan ne sont pas encore activées.'
+                )}
+              </p>
             </div>
           </div>
         ) : (

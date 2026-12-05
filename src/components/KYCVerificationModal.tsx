@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { KYCSubmission, UserProfile } from '../types';
-import { storage } from '../utils/storage';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
 import { useTranslation } from '../utils/i18n';
 import {
@@ -14,6 +13,15 @@ import {
   FileCheck2,
   Clock
 } from 'lucide-react';
+
+interface KycStatusRecord {
+  id: string;
+  documentType: KYCSubmission['documentType'];
+  status: KYCSubmission['status'];
+  submittedAt: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
+}
 
 interface KYCVerificationModalProps {
   currentUser: UserProfile;
@@ -38,14 +46,33 @@ export const KYCVerificationModal: React.FC<KYCVerificationModalProps> = ({
   const [selfieWithDocUrl, setSelfieWithDocUrl] = useState('');
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [latestSubmission, setLatestSubmission] = useState<KycStatusRecord | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [statusLoaded, setStatusLoaded] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    setError('');
+    setSuccessMsg('');
+    setLatestSubmission(null);
+    setStatusLoaded(false);
+    fetch('/api/kyc/submissions', { credentials: 'same-origin', cache: 'no-store' })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || 'Verification status is unavailable.');
+        if (active) setLatestSubmission(payload.submission || null);
+      })
+      .catch((fetchError) => {
+        if (active) setError(fetchError instanceof Error ? fetchError.message : 'Verification status is unavailable.');
+      })
+      .finally(() => {
+        if (active) setStatusLoaded(true);
+      });
+    return () => { active = false; };
+  }, [isOpen, currentUser.id]);
 
   if (!isOpen) return null;
-
-  const existingSubmissions = storage
-    .getKYCSubmissions()
-    .filter((s) => s.userId === currentUser.id)
-    .sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
-  const latestSubmission = existingSubmissions[0];
 
   const handlePhotoUpload = (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -54,7 +81,7 @@ export const KYCVerificationModal: React.FC<KYCVerificationModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type.toLowerCase())) {
       setError(txText('Please upload a valid image file (JPG, PNG, WEBP).', 'Veuillez téléverser une image valide (JPG, PNG, WEBP).'));
       return;
     }
@@ -69,10 +96,10 @@ export const KYCVerificationModal: React.FC<KYCVerificationModalProps> = ({
         setter(url);
         setError('');
       }
-    });
+    }).catch(() => setError(txText('The image could not be read. Please choose another file.', 'Impossible de lire l’image. Veuillez en choisir une autre.')));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
@@ -85,27 +112,36 @@ export const KYCVerificationModal: React.FC<KYCVerificationModalProps> = ({
       );
       return;
     }
-
-    const submission: KYCSubmission = {
-      id: `kyc_${Date.now()}`,
-      userId: currentUser.id,
-      userName: currentUser.fullName || currentUser.displayName,
-      documentType,
-      frontPhotoUrl,
-      backPhotoUrl,
-      selfieWithDocUrl,
-      status: 'pending',
-      submittedAt: new Date().toISOString()
-    };
-
-    storage.submitKYC(submission);
-    setSuccessMsg(
-      txText(
-        'Your 3-photo KYC verification package has been submitted for audited review.',
-        'Votre dossier KYC (3 photos) a été soumis pour vérification.'
-      )
-    );
-    onSubmitted();
+    setIsSubmitting(true);
+    try {
+      const response = await fetch('/api/kyc/submissions', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          documentType,
+          frontPhotoDataUrl: frontPhotoUrl,
+          backPhotoDataUrl: backPhotoUrl,
+          selfiePhotoDataUrl: selfieWithDocUrl
+        })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'The verification request could not be submitted.');
+      setLatestSubmission(payload.submission || null);
+      setSuccessMsg(txText(
+        'Your documents were saved securely and your verification is pending review.',
+        'Vos documents ont été enregistrés de manière sécurisée et votre vérification est en attente.'
+      ));
+      setFrontPhotoUrl('');
+      setBackPhotoUrl('');
+      setSelfieWithDocUrl('');
+      onSubmitted();
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : 'The verification request could not be submitted.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -132,7 +168,7 @@ export const KYCVerificationModal: React.FC<KYCVerificationModalProps> = ({
         </div>
 
         <div className="p-5 space-y-4">
-          {currentUser.kycStatus === 'approved' && (
+          {(currentUser.kycStatus === 'approved' || latestSubmission?.status === 'approved') && (
             <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-start gap-3">
               <CheckCircle2 size={18} className="text-emerald-600 shrink-0 mt-0.5" />
               <div>
@@ -152,7 +188,7 @@ export const KYCVerificationModal: React.FC<KYCVerificationModalProps> = ({
             </div>
           )}
 
-          {currentUser.kycStatus === 'pending' && !successMsg && (
+          {(currentUser.kycStatus === 'pending' || latestSubmission?.status === 'pending') && !successMsg && (
             <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-3">
               <Clock size={18} className="text-amber-600 shrink-0 mt-0.5" />
               <div>
@@ -167,7 +203,7 @@ export const KYCVerificationModal: React.FC<KYCVerificationModalProps> = ({
             </div>
           )}
 
-          {currentUser.kycStatus === 'rejected' && latestSubmission?.rejectionReason && (
+          {(currentUser.kycStatus === 'rejected' || latestSubmission?.status === 'rejected') && latestSubmission?.rejectionReason && (
             <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 flex items-start gap-3">
               <AlertCircle size={18} className="text-rose-600 shrink-0 mt-0.5" />
               <div>
@@ -199,7 +235,7 @@ export const KYCVerificationModal: React.FC<KYCVerificationModalProps> = ({
             </div>
           )}
 
-          {currentUser.kycStatus !== 'approved' && !successMsg && (
+          {currentUser.kycStatus !== 'approved' && currentUser.kycStatus !== 'pending' && latestSubmission?.status !== 'approved' && latestSubmission?.status !== 'pending' && statusLoaded && !successMsg && (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-[#2D151E] mb-1.5">
@@ -344,9 +380,12 @@ export const KYCVerificationModal: React.FC<KYCVerificationModalProps> = ({
 
               <button
                 type="submit"
+                disabled={isSubmitting}
                 className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-extrabold text-xs shadow-md shadow-rose-500/25 hover:opacity-95 transition cursor-pointer"
               >
-                {txText('Submit KYC Documents for Verification', 'Soumettre mes documents KYC')}
+                {isSubmitting
+                  ? txText('Saving securely…', 'Enregistrement sécurisé…')
+                  : txText('Submit KYC Documents for Verification', 'Soumettre mes documents KYC')}
               </button>
             </form>
           )}

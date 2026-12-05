@@ -114,52 +114,27 @@ const VALID_ACTIVE_TABS: ActiveTab[] = [
 
 const readSavedActiveTab = (): ActiveTab => {
   if (typeof window === 'undefined') return 'discover';
-  try {
-    const hash = window.location.hash;
-    if (hash.startsWith('#tab=')) {
-      const candidate = hash.slice(5) as ActiveTab;
-      if (VALID_ACTIVE_TABS.includes(candidate)) return candidate;
-    }
-    const saved = localStorage.getItem('judmispark_active_tab') as ActiveTab | null;
-    if (saved && VALID_ACTIVE_TABS.includes(saved)) return saved;
-  } catch {
-    // Ignore storage read errors
+  const hash = window.location.hash;
+  if (hash.startsWith('#tab=')) {
+    const candidate = hash.slice(5) as ActiveTab;
+    if (VALID_ACTIVE_TABS.includes(candidate)) return candidate;
   }
   return 'discover';
 };
 
 const readSavedWalletTab = (): WalletTabType => {
-  if (typeof window === 'undefined') return 'overview';
-  try {
-    const saved = localStorage.getItem('judmispark_wallet_tab') as WalletTabType | null;
-    if (
-      saved &&
-      ['overview', 'buy', 'send', 'withdraw', 'escrow', 'savings', 'allowances'].includes(saved)
-    ) {
-      return saved;
-    }
-  } catch {
-    // Ignore storage read errors
-  }
   return 'overview';
 };
 
 const readSavedGuestView = (): 'home' | 'travel' | 'jobs' => {
-  if (typeof window === 'undefined') return 'home';
-  try {
-    const saved = localStorage.getItem('judmispark_guest_view');
-    if (saved === 'travel' || saved === 'jobs' || saved === 'home') return saved;
-  } catch {
-    // Ignore
-  }
   return 'home';
 };
 
 export default function App() {
   const { lang, setLanguage, t } = useTranslation();
 
-  const [currentUser, setCurrentUser] = useState<UserProfile>(storage.getCurrentUser());
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => storage.isUserLoggedIn());
+  const [currentUser, setCurrentUser] = useState<UserProfile>(GUEST_VIEW_USER);
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
   const [guestBrowseView, setGuestBrowseView] = useState<'home' | 'travel' | 'jobs'>(readSavedGuestView);
   const [activeTab, setActiveTabState] = useState<ActiveTab>(readSavedActiveTab);
   const [walletInitialTab, setWalletInitialTabState] = useState<WalletTabType>(readSavedWalletTab);
@@ -232,11 +207,6 @@ export default function App() {
 
   useEffect(() => {
     activeTabRef.current = activeTab;
-    try {
-      localStorage.setItem('judmispark_active_tab', activeTab);
-    } catch {
-      // Ignore quota error
-    }
     if (typeof window !== 'undefined' && isLoggedIn) {
       const targetHash = `#tab=${activeTab}`;
       if (window.location.hash !== targetHash && !window.location.pathname.match(/^\/(event|ticket)\//)) {
@@ -251,11 +221,6 @@ export default function App() {
 
   useEffect(() => {
     guestBrowseViewRef.current = guestBrowseView;
-    try {
-      localStorage.setItem('judmispark_guest_view', guestBrowseView);
-    } catch {
-      // Ignore
-    }
   }, [guestBrowseView]);
 
   const setActiveTab = (nextTab: ActiveTab) => {
@@ -276,11 +241,6 @@ export default function App() {
 
   const setWalletInitialTab = (nextWalletTab: WalletTabType) => {
     setWalletInitialTabState(nextWalletTab);
-    try {
-      localStorage.setItem('judmispark_wallet_tab', nextWalletTab);
-    } catch {
-      // Ignore
-    }
   };
 
   useEffect(() => {
@@ -346,10 +306,6 @@ export default function App() {
           const prevTab = tabHistoryRef.current[tabHistoryRef.current.length - 1] || 'discover';
           setActiveTabState(prevTab);
         }
-        // Explicitly preserve logged-in session state
-        if (!storage.isUserLoggedIn()) {
-          storage.setUserLoggedIn(true);
-        }
         setIsLoggedIn(true);
       }
 
@@ -370,13 +326,16 @@ export default function App() {
     setTimeout(() => setToastMessage((cur) => (cur === msg ? null : cur)), 3500);
   };
 
-  const refreshData = () => {
-    const user = storage.getCurrentUser();
+  const refreshData = (suppliedUser?: UserProfile) => {
+    const user = suppliedUser || storage.getCurrentUser();
+    storage.setCurrentUser(user);
     setCurrentUser(user);
-    if (storage.isUserLoggedIn()) {
+    if (isLoggedIn) {
       storage.checkAndNotifyDueAllowances(user.id);
     }
-    setBalanceCfa(storage.calculateAvailableBalanceCfa(user.id));
+    // Wallet value is intentionally not read from browser storage. The ledger API
+    // will be used when the complete server-authoritative wallet UI is enabled.
+    setBalanceCfa(0);
 
     const notifs = storage.getUserNotifications(user.id);
     setNotifications(notifs);
@@ -393,6 +352,49 @@ export default function App() {
       );
     if (unreadBroadcast) {
       setActiveBroadcast(unreadBroadcast);
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (cancelled || !response.ok || !data?.authenticated || !data?.user?.id) return;
+        const user = data.user as UserProfile;
+        setCurrentUser(user);
+        setIsLoggedIn(true);
+        if (user.preferredLanguage) setLanguage(user.preferredLanguage);
+        refreshData(user);
+        if (!hasVipAccess(user)) {
+          setTimeout(() => setIsReferralPromoOpen(true), 700);
+        }
+      })
+      .catch(() => {
+        // Stay in guest mode if session verification is unavailable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const logoutFromServer = async () => {
+    try {
+      const response = await fetch('/api/auth/session', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      });
+      if (!response.ok) throw new Error('logout_failed');
+      realtime.disconnect();
+      storage.logoutUser();
+      setIsLoggedIn(false);
+      setCurrentUser(GUEST_VIEW_USER);
+      setGuestBrowseView('home');
+      setBalanceCfa(0);
+    } catch {
+      showToast(lang === 'fr' ? 'Impossible de terminer la session. Réessayez.' : 'Could not end the session. Please try again.');
     }
   };
 
@@ -415,24 +417,20 @@ export default function App() {
     const handleHydrated = () => refreshData();
     window.addEventListener('judmispark_storage_hydrated', handleHydrated);
 
-    const user = storage.getCurrentUser();
-    if (storage.isUserLoggedIn() && user.preferredLanguage && user.preferredLanguage !== lang) {
-      setLanguage(user.preferredLanguage);
-    }
-
-    if (storage.isUserLoggedIn() && !hasVipAccess(user) && !storage.hasUserSeenReferralPromo(user.id)) {
-      const timer = setTimeout(() => setIsReferralPromoOpen(true), 700);
-      return () => {
-        clearTimeout(timer);
-        unsubscribe();
-        window.removeEventListener('judmispark_storage_hydrated', handleHydrated);
-      };
-    }
     return () => {
       unsubscribe();
       window.removeEventListener('judmispark_storage_hydrated', handleHydrated);
     };
   }, []);
+
+  useEffect(() => {
+    if (isLoggedIn) {
+      void storage.hydrateAccountState();
+      void storage.hydrateProfiles();
+    } else {
+      storage.logoutUser();
+    }
+  }, [isLoggedIn, currentUser.id]);
 
   // Real-time WebSocket presence + WebRTC incoming call signaling
   useEffect(() => {
@@ -670,8 +668,7 @@ export default function App() {
                 setLanguage(user.preferredLanguage);
               }
               setIsLoggedIn(true);
-              storage.setUserLoggedIn(true);
-              refreshData();
+              refreshData(user);
               setActiveTab('discover');
             }}
             onBrowseTravel={() => setGuestBrowseView('travel')}
@@ -757,9 +754,8 @@ export default function App() {
               setLanguage(user.preferredLanguage);
             }
             setIsLoggedIn(true);
-            storage.setUserLoggedIn(true);
             setRegistrationModal({ open: false, mode: 'simple' });
-            refreshData();
+            refreshData(user);
             if (guestBrowseView === 'travel') {
               setActiveTab('travel');
             } else if (guestBrowseView === 'jobs') {
@@ -833,10 +829,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                realtime.disconnect();
-                storage.logoutUser();
-                setIsLoggedIn(false);
-                setGuestBrowseView('home');
+                void logoutFromServer();
               }}
               className="flex-1 py-2.5 px-4 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] text-xs font-bold cursor-pointer"
             >
@@ -1113,9 +1106,7 @@ export default function App() {
             currentUser={currentUser}
             onRefreshUser={refreshData}
             onLogout={() => {
-              storage.logoutUser();
-              setIsLoggedIn(false);
-              setGuestBrowseView('home');
+              void logoutFromServer();
             }}
             onNavigateToWallet={() => {
               setWalletInitialTab('overview');
@@ -1294,14 +1285,13 @@ export default function App() {
             setLanguage(user.preferredLanguage);
           }
           setIsLoggedIn(true);
-          storage.setUserLoggedIn(true);
           setRegistrationModal({ open: false, mode: 'simple' });
-          refreshData();
+          refreshData(user);
           showToast(
             user.registrationTier === 'full'
               ? lang === 'fr'
-                ? 'Inscription complète réussie ! Tous les avantages VIP sont débloqués.'
-                : 'Full Registration complete! All VIP perks unlocked.'
+                ? 'Inscription complète réussie !'
+                : 'Full Registration complete!'
               : lang === 'fr'
               ? 'Profil mis à jour !'
               : 'Profile updated!'

@@ -53,7 +53,7 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
   const supportRoomId = `support_${threadUserId}`;
   const adminFallbackUser = storage
     .getUsers()
-    .find((u) => u.role === 'admin' || u.email === 'gabyjay16@gmail.com');
+    .find((u) => u.role === 'admin');
   const otherUserId = asAdmin ? threadUserId : adminFallbackUser?.id;
   const otherUser = otherUserId
     ? storage.getUsers().find((u) => u.id === otherUserId)

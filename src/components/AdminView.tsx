@@ -50,7 +50,7 @@ interface AdminViewProps {
 }
 
 export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }) => {
-  const isSuperAdmin = currentUser.role === 'admin' || currentUser.email === 'gabyjay16@gmail.com';
+  const isSuperAdmin = currentUser.role === 'admin';
   const canApprove = storage.canUserApproveWallets(currentUser);
   const canBroadcast = isSuperAdmin || Boolean(currentUser.canSendBroadcasts);
 
@@ -246,23 +246,17 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
   };
 
   const handleReviewKYC = (subId: string, approved: boolean) => {
-    if (!approved && !kycRejectReason.trim()) {
-      setBanner({
-        type: 'error',
-        message: txText('Please enter a rejection reason before rejecting KYC.', 'Veuillez saisir un motif avant de rejeter le KYC.')
-      });
-      return;
-    }
-    storage.reviewKYC(subId, approved, currentUser.displayName, kycRejectReason.trim() || undefined);
+    void subId;
+    void approved;
     setInspectingKYC(null);
     setKycRejectReason('');
     setBanner({
-      type: 'success',
-      message: approved
-        ? txText('KYC approved & badge granted!', 'KYC approuvé et badge accordé !')
-        : txText('KYC submission rejected.', 'Demande KYC rejetée.')
+      type: 'error',
+      message: txText(
+        'KYC review is unavailable until server-side reviewer permissions are configured.',
+        'La vérification KYC est indisponible jusqu’à la configuration des autorisations serveur.'
+      )
     });
-    refreshAll();
   };
 
   const handleResolveEscrowDispute = (esc: EscrowContract) => {
@@ -1181,7 +1175,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
         <div className="space-y-3">
           {kycSubmissions.length === 0 ? (
             <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
-              {txText('No KYC submissions found.', 'Aucune demande KYC trouvée.')}
+              {txText(
+                'KYC review is not connected to an authorized server-side reviewer yet. Local approvals are disabled.',
+                'La vérification KYC n’est pas encore reliée à un évaluateur autorisé sur le serveur. Les approbations locales sont désactivées.'
+              )}
             </div>
           ) : (
             kycSubmissions.map((sub) => (

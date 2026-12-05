@@ -11,7 +11,6 @@ import {
   Zap
 } from 'lucide-react';
 import { UserProfile } from '../types';
-import { storage } from '../utils/storage';
 import { useTranslation } from '../utils/i18n';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -35,17 +34,12 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
   const [loginError, setLoginError] = useState<string | null>(null);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isRecoveryOpen, setIsRecoveryOpen] = useState(false);
-  const [recoveryEmail, setRecoveryEmail] = useState('');
-  const [recoveryCodeSent, setRecoveryCodeSent] = useState<string | null>(null);
-  const [recoveryCodeInput, setRecoveryCodeInput] = useState('');
-  const [recoveryNewPassword, setRecoveryNewPassword] = useState('');
-  const [recoveryFeedback, setRecoveryFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
   const toggleLanguage = () => {
     setLang(lang === 'en' ? 'fr' : 'en');
   };
 
-  const handleEmailLogin = (e: React.FormEvent) => {
+  const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!emailInput.trim()) {
       setLoginError(lang === 'fr' ? 'Veuillez entrer votre email ou téléphone' : 'Please enter your email or phone');
@@ -56,17 +50,25 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
       return;
     }
 
-    const clean = emailInput.trim();
-    const res = clean.includes('@')
-      ? storage.loginUserWithEmail(clean, pinInput)
-      : storage.loginUserWithPhone(clean, pinInput);
-
-    if (res.success && res.user) {
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: emailInput.trim(), password: pinInput })
+      });
+      const data = await response.json().catch(() => ({}));
+      const user = data?.user as UserProfile | undefined;
+      if (!response.ok || !user?.id || !data?.authenticated) {
+        setLoginError(data?.error || (lang === 'fr' ? 'Identifiants incorrects.' : 'Incorrect login credentials.'));
+        return;
+      }
       setLoginError(null);
       setIsLoginModalOpen(false);
-      onLoginSuccess(res.user);
-    } else {
-      setLoginError(res.message || (lang === 'fr' ? 'Identifiants incorrects.' : 'Incorrect login credentials.'));
+      setPinInput('');
+      onLoginSuccess(user);
+    } catch {
+      setLoginError(lang === 'fr' ? 'Erreur réseau pendant la connexion.' : 'Network error during sign-in.');
     }
   };
 
@@ -321,7 +323,7 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
                   <input
                     type={showPin ? 'text' : 'password'}
                     required
-                    maxLength={20}
+                    maxLength={128}
                     value={pinInput}
                     onChange={(e) => setPinInput(e.target.value)}
                     placeholder="••••••"
@@ -350,9 +352,6 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
                 type="button"
                 onClick={() => {
                   setIsLoginModalOpen(false);
-                  setRecoveryFeedback(null);
-                  setRecoveryCodeSent(null);
-                  setRecoveryEmail(emailInput);
                   setIsRecoveryOpen(true);
                 }}
                 className="text-xs font-semibold text-[#7A666F] hover:text-[#2D151E] cursor-pointer"
@@ -392,106 +391,11 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
               </button>
             </div>
 
-            {recoveryFeedback && (
-              <div className={`p-3 rounded-2xl text-xs font-semibold border ${
-                recoveryFeedback.type === 'error'
-                  ? 'bg-rose-50 border-rose-200 text-rose-700'
-                  : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-              }`}>
-                {recoveryFeedback.text}
-              </div>
-            )}
-
-            {!recoveryCodeSent ? (
-              <div className="space-y-3">
-                <p className="text-xs text-[#7A666F]">
-                  {lang === 'fr'
-                    ? 'Entrez votre email pour recevoir un code de réinitialisation.'
-                    : 'Enter your registered email to receive a password reset code.'}
-                </p>
-                <input
-                  type="email"
-                  value={recoveryEmail}
-                  onChange={(e) => setRecoveryEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="w-full bg-white border border-[#E5D7CE] rounded-2xl py-3 px-4 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const clean = recoveryEmail.trim().toLowerCase();
-                    const found = storage.getUsers().find(u => (u.email || '').trim().toLowerCase() === clean);
-                    if (!found) {
-                      setRecoveryFeedback({
-                        type: 'error',
-                        text: lang === 'fr' ? 'Aucun compte trouvé avec cet e-mail.' : 'No account found with that email address.'
-                      });
-                      return;
-                    }
-                    const code = Math.floor(100000 + Math.random() * 900000).toString();
-                    setRecoveryCodeSent(code);
-                    setRecoveryFeedback({
-                      type: 'success',
-                      text: lang === 'fr'
-                        ? `Code de vérification envoyé à ${clean} : ${code}`
-                        : `Verification code sent to ${clean}: ${code}`
-                    });
-                  }}
-                  className="w-full py-3 rounded-full bg-[#FF4A70] text-white font-bold text-xs cursor-pointer hover:bg-[#e63e62]"
-                >
-                  {lang === 'fr' ? 'Envoyer le code' : 'Send Reset Code'}
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <input
-                  type="text"
-                  value={recoveryCodeInput}
-                  onChange={(e) => setRecoveryCodeInput(e.target.value)}
-                  placeholder={lang === 'fr' ? 'Entrez le code à 6 chiffres' : 'Enter 6-digit verification code'}
-                  className="w-full bg-white border border-[#E5D7CE] rounded-2xl py-3 px-4 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
-                />
-                <input
-                  type="password"
-                  maxLength={6}
-                  value={recoveryNewPassword}
-                  onChange={(e) => setRecoveryNewPassword(e.target.value)}
-                  placeholder={lang === 'fr' ? 'Nouveau mot de passe (6 car.)' : 'New 6-character password'}
-                  className="w-full bg-white border border-[#E5D7CE] rounded-2xl py-3 px-4 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (recoveryCodeInput.trim() !== recoveryCodeSent) {
-                      setRecoveryFeedback({
-                        type: 'error',
-                        text: lang === 'fr' ? 'Code de vérification invalide.' : 'Invalid verification code.'
-                      });
-                      return;
-                    }
-                    if (recoveryNewPassword.trim().length !== 6) {
-                      setRecoveryFeedback({
-                        type: 'error',
-                        text: lang === 'fr' ? 'Le mot de passe doit contenir exactement 6 caractères.' : 'Password must be exactly 6 characters.'
-                      });
-                      return;
-                    }
-                    const res = storage.resetUserPasswordByEmail(recoveryEmail, recoveryNewPassword);
-                    setRecoveryFeedback({ type: res.success ? 'success' : 'error', text: res.message });
-                    if (res.success) {
-                      setEmailInput(recoveryEmail);
-                      setTimeout(() => {
-                        setIsRecoveryOpen(false);
-                        setIsLoginModalOpen(true);
-                      }, 900);
-                    }
-                  }}
-                  className="w-full py-3 rounded-full bg-[#FF4A70] text-white font-bold text-xs cursor-pointer hover:bg-[#e63e62]"
-                >
-                  {lang === 'fr' ? 'Mettre à jour le mot de passe' : 'Update Password'}
-                </button>
-              </div>
-            )}
+            <p className="text-xs leading-relaxed text-[#7A666F]">
+              {lang === 'fr'
+                ? 'La récupération sécurisée du mot de passe n’est pas encore disponible. Aucun code ne sera généré dans votre navigateur. Contactez le support de la plateforme pour obtenir de l’aide.'
+                : 'Secure password recovery is not available yet. A reset code cannot be generated in your browser. Please contact platform support for assistance.'}
+            </p>
           </div>
         </div>
       )}

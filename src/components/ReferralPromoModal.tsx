@@ -133,11 +133,11 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
             <div>
               <div className="flex items-center gap-1.5">
                 <span className="text-[10px] font-black tracking-wider uppercase bg-[#FAF4F0] text-[#FF4A70] border border-[#FF4A70]/30 px-2 py-0.5 rounded-full">
-                  {isVip ? txText('VIP Active', 'VIP Actif') : txText('Special Offer', 'Offre Spéciale')}
+                  {isVip ? txText('VIP Active', 'VIP Actif') : txText('Invite Friends', 'Inviter des amis')}
                 </span>
               </div>
               <h3 className="text-lg font-black text-[#2D151E] mt-0.5">
-                {isVip ? txText('Your Premium VIP Is Active! 👑', 'Votre VIP Premium est Actif ! 👑') : txText('Get Free Premium VIP! 👑', 'Obtenez le VIP Gratuit ! 👑')}
+                {isVip ? txText('Your Premium VIP Is Active! 👑', 'Votre VIP Premium est Actif ! 👑') : txText('Invite Friends to Judmi', 'Invitez vos amis sur Judmi')}
               </h3>
             </div>
           </div>
@@ -157,17 +157,9 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
           {/* Promo Explainer Card */}
           <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-3.5 space-y-2">
             <p className="text-xs text-[#5C454F] leading-relaxed font-medium">
-              {isFr ? (
-                <>
-                  Invitez vos amis sur <strong className="text-[#2D151E]">Judmi</strong> ou terminez votre inscription complète pour{' '}
-                  <strong className="text-[#FF4A70]">débloquer 100% du service VIP Premium gratuitement</strong> (valeur 5 000 CFA / mois) !
-                </>
-              ) : (
-                <>
-                  Invite your friends to <strong className="text-[#2D151E]">Judmi</strong> or complete Full Registration so your account{' '}
-                  <strong className="text-[#FF4A70]">instantly unlocks 100% Free Premium VIP Service</strong> (Worth 5,000 CFA / month)!
-                </>
-              )}
+              {isFr
+                ? <>Partagez votre code personnel pour inviter vos amis sur <strong className="text-[#2D151E]">Judmi</strong>. Les récompenses de parrainage ne sont pas actuellement activées.</>
+                : <>Share your personal code to invite friends to <strong className="text-[#2D151E]">Judmi</strong>. Referral rewards are not currently active.</>}
             </p>
 
             {/* Referral Code Box */}
@@ -204,7 +196,7 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
           </div>
 
           {/* Premium Services List */}
-          <div className="space-y-2">
+          {isVip && <div className="space-y-2">
             <div className="flex items-center justify-between px-1">
               <h4 className="text-xs font-black uppercase tracking-wider text-[#2D151E] flex items-center gap-1.5">
                 <Sparkles size={13} className="text-[#FF4A70]" />
@@ -236,7 +228,7 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
                 </div>
               ))}
             </div>
-          </div>
+          </div>}
         </div>
 
         {/* Footer Actions */}
@@ -250,7 +242,7 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
             className="flex-1 py-3 px-4 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-md shadow-rose-500/25 transition active:scale-95 cursor-pointer"
           >
             <Share2 size={15} />
-            <span>{txText('Share Invite & Unlock VIP', 'Partager & Débloquer VIP')}</span>
+            <span>{txText('Share Invite', 'Partager l’invitation')}</span>
           </button>
 
           <button

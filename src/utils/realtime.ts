@@ -65,30 +65,6 @@ class RealtimeClient {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private realtimeAvailable: boolean | null = null;
   private typingSendTimers: Record<string, ReturnType<typeof setTimeout>> = {};
-  private lastPersistedLastSeenKey = 'judmispark_last_seen_cache';
-
-  constructor() {
-    if (typeof window !== 'undefined') {
-      try {
-        const cached = localStorage.getItem(this.lastPersistedLastSeenKey);
-        if (cached) {
-          this.lastSeenByUser = JSON.parse(cached);
-        }
-      } catch {
-        // Ignore storage read issues
-      }
-    }
-  }
-
-  private persistLastSeenCache() {
-    if (typeof window === 'undefined') return;
-    try {
-      localStorage.setItem(this.lastPersistedLastSeenKey, JSON.stringify(this.lastSeenByUser));
-    } catch {
-      // Ignore quota errors
-    }
-  }
-
   private emitChange() {
     this.listeners.forEach((cb) => {
       try {
@@ -105,7 +81,6 @@ class RealtimeClient {
     this.currentUserId = userId;
     this.onlineUserIds.add(userId);
     this.lastSeenByUser[userId] = new Date().toISOString();
-    this.persistLastSeenCache();
 
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       if (!isSameUser) {
@@ -126,8 +101,7 @@ class RealtimeClient {
     if (this.currentUserId) {
       this.lastSeenByUser[this.currentUserId] = new Date().toISOString();
       this.onlineUserIds.delete(this.currentUserId);
-      this.persistLastSeenCache();
-    }
+      }
     this.currentUserId = null;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
@@ -160,8 +134,7 @@ class RealtimeClient {
           if (ws.readyState === WebSocket.OPEN && this.currentUserId) {
             ws.send(JSON.stringify({ type: 'presence:ping' }));
             this.lastSeenByUser[this.currentUserId] = new Date().toISOString();
-            this.persistLastSeenCache();
-          }
+                  }
         }, 25000);
       };
 
@@ -180,8 +153,7 @@ class RealtimeClient {
           this.onlineUserIds = nextOnline;
           if (msg.lastSeenByUser && typeof msg.lastSeenByUser === 'object') {
             this.lastSeenByUser = { ...this.lastSeenByUser, ...msg.lastSeenByUser };
-            this.persistLastSeenCache();
-          }
+                  }
           if (msg.typingByRoom && typeof msg.typingByRoom === 'object') {
             this.typingByRoom = msg.typingByRoom;
           }
@@ -197,8 +169,7 @@ class RealtimeClient {
           }
           if (msg.lastSeenAt) {
             this.lastSeenByUser[msg.userId] = msg.lastSeenAt;
-            this.persistLastSeenCache();
-          }
+                  }
           this.emitChange();
           return;
         }

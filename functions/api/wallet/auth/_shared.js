@@ -99,13 +99,21 @@ export async function getWalletSession(request, env) {
   const token = cookieValue(request, cookieName(request));
   if (!token) return null;
   const tokenHash = await sha256Hex(token);
-  return env.DB.prepare(
-    `SELECT s.account_id, u.app_user_id, u.wallet_id, u.email
+  const session = await env.DB.prepare(
+    `SELECT s.account_id, u.app_user_id, u.wallet_id, u.email, u.profile_json
        FROM wallet_sessions s
        JOIN wallet_auth_users u ON u.account_id = s.account_id
       WHERE s.token_hash = ? AND s.expires_at > ?
       LIMIT 1`
   ).bind(tokenHash, new Date().toISOString()).first();
+  if (!session) return null;
+  try {
+    session.user = JSON.parse(session.profile_json || '{}');
+  } catch {
+    session.user = null;
+  }
+  if (!session.user || session.user.id !== session.app_user_id) return null;
+  return session;
 }
 
 export async function createWalletSession(request, env, accountId) {

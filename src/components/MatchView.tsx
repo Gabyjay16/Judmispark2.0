@@ -39,9 +39,6 @@ interface MatchViewProps {
 
 type MatchesFilterTab = 'all' | 'likes' | 'awaiting' | 'active';
 
-const STORAGE_KEY_LAST_SEEN_AWAITING_TIME = 'judmispark_last_seen_awaiting_time';
-const STORAGE_KEY_SEEN_LIKE_USERS = 'judmispark_seen_like_user_ids';
-
 export const MatchView: React.FC<MatchViewProps> = ({
   currentUser,
   onOpenChat,
@@ -61,24 +58,12 @@ export const MatchView: React.FC<MatchViewProps> = ({
   const [showLikedYouLockModal, setShowLikedYouLockModal] = useState(false);
   
   // Track seen like profiles so they stop bouncing once opened
-  const [seenLikeUserIds, setSeenLikeUserIds] = useState<Set<string>>(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY_SEEN_LIKE_USERS);
-      return stored ? new Set(JSON.parse(stored)) : new Set();
-    } catch {
-      return new Set();
-    }
-  });
+  const [seenLikeUserIds, setSeenLikeUserIds] = useState<Set<string>>(() => new Set());
 
   const markLikeAsSeenAndOpenProfile = (user: UserProfile) => {
     setSeenLikeUserIds(prev => {
       const next = new Set(prev);
       next.add(user.id);
-      try {
-        localStorage.setItem(STORAGE_KEY_SEEN_LIKE_USERS, JSON.stringify(Array.from(next)));
-      } catch {
-        // Ignore storage quota error
-      }
       return next;
     });
     onOpenProfile(user);
@@ -87,6 +72,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
   // Awaiting Messages Dropdown state (closed automatically by default)
   const [isAwaitingDropdownOpen, setIsAwaitingDropdownOpen] = useState(false);
   const [hasNewAwaitingAlert, setHasNewAwaitingAlert] = useState(false);
+  const [lastSeenAwaitingTime, setLastSeenAwaitingTime] = useState(Date.now());
 
   // Load matches
   const reloadMatches = () => {
@@ -141,22 +127,14 @@ export const MatchView: React.FC<MatchViewProps> = ({
   }, [matchesList, currentUser.id]);
 
   // Check for new awaiting messages to trigger gentle blinking count badge
-  // Using persistent last-seen timestamp so it stays quiet across page navigation once opened!
+  // The seen timestamp is transient; account-level notification state will move to D1.
   useEffect(() => {
     if (awaitingReplyMatches.length === 0) {
       setHasNewAwaitingAlert(false);
       return;
     }
 
-    let lastSeenTime = 0;
-    try {
-      lastSeenTime = parseInt(
-        localStorage.getItem(STORAGE_KEY_LAST_SEEN_AWAITING_TIME) || '0',
-        10
-      );
-    } catch {
-      lastSeenTime = 0;
-    }
+    const lastSeenTime = lastSeenAwaitingTime;
 
     // If there is ANY awaiting match whose message/match arrived AFTER lastSeenTime:
     const hasUnseenAwaiting = awaitingReplyMatches.some(m => {
@@ -169,15 +147,10 @@ export const MatchView: React.FC<MatchViewProps> = ({
     } else {
       setHasNewAwaitingAlert(false);
     }
-  }, [awaitingReplyMatches, isAwaitingDropdownOpen]);
+  }, [awaitingReplyMatches, isAwaitingDropdownOpen, lastSeenAwaitingTime]);
 
   const markAwaitingAsSeen = () => {
-    const now = Date.now();
-    try {
-      localStorage.setItem(STORAGE_KEY_LAST_SEEN_AWAITING_TIME, now.toString());
-    } catch {
-      // Ignore storage quota error
-    }
+    setLastSeenAwaitingTime(Date.now());
     setHasNewAwaitingAlert(false);
   };
 
