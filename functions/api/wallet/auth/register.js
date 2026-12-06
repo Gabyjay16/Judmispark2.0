@@ -1,4 +1,5 @@
 import {
+  MAX_PASSWORD_ITERATIONS,
   checkRateLimit,
   createWalletSession,
   hashPassword,
@@ -10,7 +11,7 @@ import {
 } from './_shared.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PASSWORD_ITERATIONS = 310_000;
+const PASSWORD_ITERATIONS = MAX_PASSWORD_ITERATIONS;
 const MAX_BODY_BYTES = 32_768;
 const RELATIONSHIP_INTENTIONS = new Set([
   'Relationship', 'Marriage', 'Friendship', 'Casual social connection',

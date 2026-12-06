@@ -1,6 +1,7 @@
 const COOKIE_SECURE_NAME = '__Host-judmi_wallet_session';
 const COOKIE_LOCAL_NAME = 'judmi_wallet_session';
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
+export const MAX_PASSWORD_ITERATIONS = 100_000;
 
 export function json(body, status = 200, extraHeaders = {}) {
   return Response.json(body, {
@@ -60,7 +61,12 @@ function hashOperationError(error, operation) {
   return wrapped;
 }
 
-export async function hashPassword(password, saltBase64Url, iterations = 310_000) {
+export async function hashPassword(password, saltBase64Url, iterations = MAX_PASSWORD_ITERATIONS) {
+  if (!Number.isInteger(iterations) || iterations < 1 || iterations > MAX_PASSWORD_ITERATIONS) {
+    const error = new RangeError('Unsupported PBKDF2 iteration count');
+    error.hashOperation = 'validate_iterations';
+    throw error;
+  }
   const salt = fromBase64Url(saltBase64Url);
   let key;
   try {

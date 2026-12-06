@@ -101,6 +101,7 @@ test('registration creates an authenticated account with an automatic wallet ide
   assert.equal(created.user.walletId, created.session.walletId);
   assert.equal(created.user.role, 'user');
   assert.equal(created.user.isPremium, false);
+  assert.equal(env.DB.account.password_iterations, 100_000);
   assert.ok(cookieFrom(registration).startsWith('__Host-judmi_wallet_session='));
 
   const loginResponse = await login({
@@ -119,6 +120,30 @@ test('registration creates an authenticated account with an automatic wallet ide
   const recovered = await sessionResponse.json();
   assert.equal(recovered.authenticated, true);
   assert.equal(recovered.user.walletId, created.session.walletId);
+});
+
+test('login uses a supported dummy hash and fails closed for stored iteration counts above the Worker limit', async () => {
+  const env = { DB: new MemoryD1() };
+  const unknown = await login({
+    request: requestJson('/api/auth/login', { identifier: 'missing@example.test', password: 'SafePassphrase2026' }),
+    env
+  });
+  assert.equal(unknown.status, 401);
+
+  const registration = await register({
+    request: requestJson('/api/auth/register', {
+      password: 'SafePassphrase2026',
+      profile: { email: 'over-limit@example.test', fullName: 'Over Limit' }
+    }),
+    env
+  });
+  assert.equal(registration.status, 201);
+  env.DB.account.password_iterations = 310_000;
+  const unsupported = await login({
+    request: requestJson('/api/auth/login', { identifier: 'over-limit@example.test', password: 'SafePassphrase2026' }),
+    env
+  });
+  assert.equal(unsupported.status, 401);
 });
 
 test('registration backend errors return a support reference and log a scrubbed failure stage', async () => {

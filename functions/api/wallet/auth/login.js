@@ -1,4 +1,5 @@
 import {
+  MAX_PASSWORD_ITERATIONS,
   checkRateLimit,
   constantTimeEqual,
   createWalletSession,
@@ -10,7 +11,7 @@ import {
 } from './_shared.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const DUMMY_ITERATIONS = 310_000;
+const DUMMY_ITERATIONS = MAX_PASSWORD_ITERATIONS;
 
 export async function onRequestPost({ request, env }) {
   if (!request.headers.get('Origin') || !isSameOrigin(request)) return json({ error: 'Cross-origin request rejected.' }, 403);
@@ -49,7 +50,10 @@ export async function onRequestPost({ request, env }) {
         ).bind(phone).first();
 
     const salt = account?.password_salt || randomSalt();
-    const iterations = Number(account?.password_iterations || DUMMY_ITERATIONS);
+    const storedIterations = Number(account?.password_iterations);
+    const supportsStoredIterations = Number.isInteger(storedIterations) &&
+      storedIterations >= 1 && storedIterations <= MAX_PASSWORD_ITERATIONS;
+    const iterations = account && supportsStoredIterations ? storedIterations : DUMMY_ITERATIONS;
     const candidateHash = await hashPassword(password, salt, iterations);
     let profile = null;
     try {
@@ -57,7 +61,7 @@ export async function onRequestPost({ request, env }) {
     } catch {
       profile = null;
     }
-    if (!account || !constantTimeEqual(candidateHash, account.password_hash) ||
+    if (!account || !supportsStoredIterations || !constantTimeEqual(candidateHash, account.password_hash) ||
         !profile || profile.id !== account.app_user_id) {
       return json({ error: 'Email/phone or password is incorrect.' }, 401);
     }
