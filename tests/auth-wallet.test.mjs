@@ -6,9 +6,10 @@ import { onRequestGet as sessionGet } from '../functions/api/wallet/auth/session
 import { onRequestPut as updateProfile } from '../functions/api/auth/profile.js';
 
 class MemoryD1 {
-  constructor() {
+  constructor({ failRegistrationInsert = false } = {}) {
     this.account = null;
     this.sessions = new Map();
+    this.failRegistrationInsert = failRegistrationInsert;
   }
 
   prepare(sql) {
@@ -19,6 +20,7 @@ class MemoryD1 {
       async run() {
         const values = this.values;
         if (sql.includes('INSERT INTO wallet_auth_users')) {
+          if (db.failRegistrationInsert) throw new Error('Database insert failed for secret@example.test');
           db.account = {
             account_id: values[0], app_user_id: values[1], wallet_id: values[2], email: values[3],
             password_salt: values[4], password_hash: values[5], password_iterations: values[6],
@@ -117,6 +119,33 @@ test('registration creates an authenticated account with an automatic wallet ide
   const recovered = await sessionResponse.json();
   assert.equal(recovered.authenticated, true);
   assert.equal(recovered.user.walletId, created.session.walletId);
+});
+
+test('registration backend errors return a support reference and log a scrubbed failure stage', async () => {
+  const email = 'secret@example.test';
+  const env = { DB: new MemoryD1({ failRegistrationInsert: true }) };
+  const originalConsoleError = console.error;
+  const logged = [];
+  console.error = (...args) => logged.push(args);
+  let response;
+  try {
+    response = await register({
+      request: requestJson('/api/auth/register', {
+        password: 'SafePassphrase2026',
+        profile: { email, fullName: 'Diagnostic Member' }
+      }),
+      env
+    });
+  } finally {
+    console.error = originalConsoleError;
+  }
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.error, 'Registration is temporarily unavailable.');
+  assert.match(body.reference, /^[0-9a-f-]{36}$/i);
+  assert.equal(logged.length, 1);
+  assert.equal(logged[0][1].stage, 'account_insert');
+  assert.ok(!JSON.stringify(logged).includes(email));
 });
 
 test('profile updates cannot self-assign admin, wallet-approval, or premium access', async () => {

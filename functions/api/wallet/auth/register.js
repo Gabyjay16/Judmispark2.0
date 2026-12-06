@@ -143,6 +143,8 @@ export async function onRequestPost({ request, env }) {
   if (publicEmail && !EMAIL_PATTERN.test(publicEmail)) return json({ error: 'Enter a valid email address.' }, 400);
   if (cleanText(source.fullName, 120).length < 2) return json({ error: 'Enter your name.' }, 400);
 
+  const failureId = crypto.randomUUID();
+  let stage = 'rate_limit';
   try {
     const identity = publicEmail || phoneNumber;
     if (!(await checkRateLimit(env, request, `register:${identity}`, 5, 900))) {
@@ -150,18 +152,21 @@ export async function onRequestPost({ request, env }) {
     }
 
     const internalEmail = publicEmail || `phone-${await sha256Hex(phoneNumber)}@phone.judmi.invalid`;
+    stage = 'password_hash';
     const salt = randomSalt();
     const passwordHash = await hashPassword(password, salt, PASSWORD_ITERATIONS);
     const accountId = crypto.randomUUID();
     const appUserId = `usr_${crypto.randomUUID()}`;
     const walletId = `WLT-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
     const now = new Date().toISOString();
+    stage = 'profile_build';
     const profile = profileForStorage(source, {
       appUserId,
       walletId,
       publicEmail,
       phoneDisplay
     });
+    stage = 'account_insert';
     const inserted = await env.DB.prepare(
       `INSERT INTO wallet_auth_users
        (account_id, app_user_id, wallet_id, email, password_salt, password_hash,
@@ -183,6 +188,7 @@ export async function onRequestPost({ request, env }) {
     ).run();
     if (!inserted.success) return json({ error: 'Unable to create your account.' }, 503);
 
+    stage = 'session_insert';
     const cookie = await createWalletSession(request, env, accountId);
     return json({
       authenticated: true,
@@ -194,6 +200,11 @@ export async function onRequestPost({ request, env }) {
     if (message.includes('unique') || message.includes('constraint')) {
       return json({ error: 'An account already exists with this email, phone number, or username.' }, 409);
     }
-    return json({ error: 'Registration is temporarily unavailable.' }, 503);
+    const safeMessage = String(error?.message || 'Unknown error')
+      .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]')
+      .replace(/\b\+?\d[\d ()-]{5,}\d\b/g, '[number]')
+      .slice(0, 240);
+    console.error('[wallet-registration-failure]', { failureId, stage, name: error?.name || 'Error', message: safeMessage });
+    return json({ error: 'Registration is temporarily unavailable.', reference: failureId }, 503);
   }
 }
