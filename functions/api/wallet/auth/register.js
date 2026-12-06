@@ -204,7 +204,9 @@ export async function onRequestPost({ request, env }) {
       .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]')
       .replace(/\b\+?\d[\d ()-]{5,}\d\b/g, '[number]')
       .slice(0, 240);
+    const safeKinds = new Set(['Error', 'TypeError', 'RangeError', 'OperationError', 'NotSupportedError', 'DataError', 'InvalidAccessError', 'SecurityError']);
+    const failureKind = safeKinds.has(error?.name) ? error.name : 'UnknownError';
     console.error('[wallet-registration-failure]', { failureId, stage, name: error?.name || 'Error', message: safeMessage });
-    return json({ error: 'Registration is temporarily unavailable.', reference: failureId, failureStage: stage }, 503);
+    return json({ error: 'Registration is temporarily unavailable.', reference: failureId, failureStage: stage, failureKind }, 503);
   }
 }
