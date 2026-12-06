@@ -20,7 +20,7 @@ export async function onRequestPost({ request, env }) {
   if (!request.headers.get('Origin') || !isSameOrigin(request)) return fapshiJson({ error: 'Cross-origin request rejected.' }, 403);
   const session = await getWalletSession(request, env).catch(() => null);
   if (!session) return fapshiJson({ error: 'Sign in to your wallet before starting a top-up.' }, 401);
-  if (!fapshiCollectionEnabled(env)) return fapshiJson({ error: 'Fapshi collection is not configured or has been disabled by the server.' }, 503);
+  if (!fapshiCollectionEnabled(env)) return fapshiJson({ error: 'Payment collection is not configured or has been disabled by the server.' }, 503);
 
   const parsed = await readJson(request);
   if (parsed.error) return fapshiJson({ error: parsed.error }, 400);
@@ -44,7 +44,7 @@ export async function onRequestPost({ request, env }) {
       if (existing.payment_link && existing.trans_id) return fapshiJson(orderReply(existing));
       if (existing.status === 'SUCCESSFUL') return fapshiJson(orderReply(existing));
       if (existing.status === 'CREATE_FAILED') {
-        return fapshiJson({ error: 'Fapshi rejected this attempt. Start a new payment attempt.', safeToRetry: true }, 409);
+        return fapshiJson({ error: 'The payment gateway rejected this attempt. Start a new payment attempt.', safeToRetry: true }, 409);
       }
       return fapshiJson({
         error: 'The payment request outcome is not yet known. Do not start another payment until this attempt is reconciled.',
@@ -86,7 +86,7 @@ export async function onRequestPost({ request, env }) {
         `UPDATE fapshi_topups SET status = 'UNKNOWN', updated_at = ? WHERE id = ?`
       ).bind(new Date().toISOString(), orderId).run();
       return fapshiJson({
-        error: 'Fapshi did not return a response. This attempt is saved; do not retry it automatically.',
+        error: 'The payment gateway did not return a response. This attempt is saved; do not retry it automatically.',
         outcomeUnknown: true,
         orderId
       }, 502);
@@ -98,7 +98,7 @@ export async function onRequestPost({ request, env }) {
         `UPDATE fapshi_topups SET status = 'CREATE_FAILED', updated_at = ? WHERE id = ?`
       ).bind(new Date().toISOString(), orderId).run();
       return fapshiJson({
-        error: typeof responseBody?.message === 'string' ? responseBody.message : 'Fapshi could not create the payment request.',
+        error: typeof responseBody?.message === 'string' ? responseBody.message : 'The payment gateway could not create the payment request.',
         safeToRetry: true
       }, response.status >= 400 && response.status < 500 ? 400 : 502);
     }
@@ -110,7 +110,7 @@ export async function onRequestPost({ request, env }) {
         `UPDATE fapshi_topups SET status = 'UNKNOWN', updated_at = ? WHERE id = ?`
       ).bind(new Date().toISOString(), orderId).run();
       return fapshiJson({
-        error: 'Fapshi returned an incomplete checkout response. This attempt is saved for reconciliation; do not retry it.',
+        error: 'The payment gateway returned an incomplete checkout response. This attempt is saved for reconciliation; do not retry it.',
         outcomeUnknown: true,
         orderId
       }, 502);
@@ -133,6 +133,6 @@ export async function onRequestPost({ request, env }) {
       alreadyCompleted: false
     }, 201);
   } catch {
-    return fapshiJson({ error: 'Unable to save or create the Fapshi payment request.' }, 503);
+    return fapshiJson({ error: 'Unable to save or create the payment request.' }, 503);
   }
 }

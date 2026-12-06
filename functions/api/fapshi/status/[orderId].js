@@ -29,7 +29,7 @@ async function reconcileUnknownOrder(order, baseUrl, env) {
     `${baseUrl}/transaction/${encodeURIComponent(order.id)}`,
     env
   );
-  if (!response.ok) return { error: response.status === 429 ? 'Fapshi status limit reached. Wait before checking again.' : 'Unable to reconcile this payment request yet.', status: response.status === 429 ? 429 : 502 };
+  if (!response.ok) return { error: response.status === 429 ? 'Too many status checks. Wait before checking again.' : 'Unable to reconcile this payment request yet.', status: response.status === 429 ? 429 : 502 };
 
   const rows = Array.isArray(data)
     ? data
@@ -85,7 +85,7 @@ export async function onRequestGet({ request, env, params }) {
     if (order.status === 'REVIEW_REQUIRED') {
       return fapshiJson({ error: 'This payment needs support review and has not been credited.', orderId, status: order.status }, 409);
     }
-    if (!fapshiReady(env)) return fapshiJson({ error: 'Fapshi verification is not configured yet.' }, 503);
+    if (!fapshiReady(env)) return fapshiJson({ error: 'Payment verification is not configured yet.' }, 503);
 
     const nowMs = Date.now();
     const throttle = await env.DB.prepare(
@@ -107,7 +107,7 @@ export async function onRequestGet({ request, env, params }) {
           orderId,
           status: 'UNKNOWN',
           amountCfa: Number(order.amount_cfa),
-          error: 'No matching Fapshi transaction is visible yet. This attempt will not be retried automatically.'
+          error: 'No matching payment transaction is visible yet. This attempt will not be retried automatically.'
         }, 202);
       }
       order = await env.DB.prepare(
@@ -122,9 +122,9 @@ export async function onRequestGet({ request, env, params }) {
       env
     );
     if (!response.ok) {
-      return fapshiJson({ error: response.status === 429 ? 'Fapshi status limit reached. Wait before checking again.' : 'Fapshi could not verify this payment yet.' }, response.status === 429 ? 429 : 502, response.status === 429 ? { 'Retry-After': '60' } : {});
+      return fapshiJson({ error: response.status === 429 ? 'Too many status checks. Wait before checking again.' : 'Could not verify this payment yet.' }, response.status === 429 ? 429 : 502, response.status === 429 ? { 'Retry-After': '60' } : {});
     }
-    if (!data || typeof data !== 'object') return fapshiJson({ error: 'Fapshi returned an invalid status response.' }, 502);
+    if (!data || typeof data !== 'object') return fapshiJson({ error: 'Payment gateway returned an invalid status response.' }, 502);
 
     const amountMatches = Number(data.amount) === Number(order.amount_cfa);
     const externalIdMatches = String(data.externalId || '') === order.external_id;
@@ -138,7 +138,7 @@ export async function onRequestGet({ request, env, params }) {
     }
 
     const providerStatus = typeof data.status === 'string' ? data.status.toUpperCase() : '';
-    if (!KNOWN_STATUSES.has(providerStatus)) return fapshiJson({ error: 'Fapshi returned an unknown payment status.' }, 502);
+    if (!KNOWN_STATUSES.has(providerStatus)) return fapshiJson({ error: 'Payment gateway returned an unknown payment status.' }, 502);
     const now = new Date().toISOString();
     const medium = typeof data.medium === 'string' ? data.medium : null;
     const financialTransId = typeof data.financialTransId === 'string' ? data.financialTransId : null;
@@ -177,6 +177,6 @@ export async function onRequestGet({ request, env, params }) {
     if (updated?.status === 'SUCCESSFUL' && !ledger) return fapshiJson({ error: 'Payment was confirmed but wallet ledger recording is pending. Check again shortly.' }, 503);
     return cachedReply(updated, Boolean(ledger));
   } catch {
-    return fapshiJson({ error: 'Unable to verify or record this Fapshi payment.' }, 503);
+    return fapshiJson({ error: 'Unable to verify or record this payment.' }, 503);
   }
 }

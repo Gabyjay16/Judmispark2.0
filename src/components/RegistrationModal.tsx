@@ -121,9 +121,9 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const [mode, setMode] = useState<'simple' | 'full' | 'upgrade'>(initialMode);
   const [step, setStep] = useState<1 | 2>(1);
 
-  // Simple registration state (Name, Email or Phone, Country, Town, Language, Password)
+  // Simple registration state (Nickname, Email or Phone, Country, Town, Language, Password)
   const [simpleForm, setSimpleForm] = useState({
-    name: '',
+    nickname: '',
     contact: '',
     nationality: 'Cameroon',
     town: 'Bamenda' as TownLocation,
@@ -243,10 +243,10 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   // ================= SIMPLE REGISTRATION SUBMIT =================
   const handleSimpleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanName = simpleForm.name.trim();
+    const cleanNickname = simpleForm.nickname.trim();
     const cleanContact = simpleForm.contact.trim();
-    if (!cleanName) {
-      setError(lang === 'fr' ? 'Veuillez entrer votre nom.' : 'Please enter your name.');
+    if (cleanNickname.length < 2) {
+      setError(lang === 'fr' ? 'Veuillez entrer un surnom (au moins 2 caractères).' : 'Please enter your nickname (at least 2 characters).');
       return;
     }
     if (!cleanContact) {
@@ -287,8 +287,8 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         body: JSON.stringify({
           password: simpleForm.password,
           profile: {
-            fullName: cleanName,
-            displayName: cleanName.split(' ')[0] || cleanName,
+            fullName: cleanNickname,
+            displayName: cleanNickname,
             email: isEmail ? cleanContact.toLowerCase() : '',
             phoneNumber: isEmail ? '' : cleanContact,
             nationality: country.name,
@@ -520,16 +520,17 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
           <form onSubmit={handleSimpleSubmit} className="space-y-3.5">
             <div>
               <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                {lang === 'fr' ? 'Nom' : 'Name'}
+                {lang === 'fr' ? 'Surnom / Pseudo' : 'Nickname'}
               </label>
               <div className="relative">
                 <User size={14} className="absolute left-3 top-3 text-[#8A767E]" />
                 <input
                   type="text"
                   required
-                  value={simpleForm.name}
-                  onChange={(e) => setSimpleForm({ ...simpleForm, name: e.target.value })}
-                  placeholder={lang === 'fr' ? 'ex: Sarah Nfor' : 'e.g. Sarah Nfor'}
+                  minLength={2}
+                  value={simpleForm.nickname}
+                  onChange={(e) => setSimpleForm({ ...simpleForm, nickname: e.target.value })}
+                  placeholder={lang === 'fr' ? 'ex: Sparky237' : 'e.g. Sparky237'}
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
                 />
               </div>

@@ -146,8 +146,8 @@ export const DEFAULT_PAYMENT_INFO: PaymentInfoConfig = {
   mtnMomoName: '',
   orangeMoneyNumber: '',
   orangeMoneyName: '',
-  instructionsEn: 'Wallet top-ups are unavailable until secure server-side Fapshi processing is enabled.',
-  instructionsFr: 'Les recharges du portefeuille sont indisponibles jusqu’à l’activation du traitement sécurisé par Fapshi sur le serveur.',
+  instructionsEn: 'Instant mobile money top-up is available in the Wallet Top Up tab.',
+  instructionsFr: 'La recharge mobile instantanée est disponible dans l’onglet Recharger du portefeuille.',
   updatedAt: new Date().toISOString(),
   updatedBy: 'system'
 };
@@ -236,6 +236,14 @@ class StorageManager {
   private idbPromise: Promise<IDBDatabase | null> | null = null;
   private accountStateWrites: Map<string, Promise<void>> = new Map();
   private profileWrite: Promise<void> = Promise.resolve();
+  private serverWalletByUserId: Map<string, {
+    walletId: string;
+    confirmedTopupsCfa: number;
+    receivedTransfersCfa: number;
+    sentTransfersCfa: number;
+    balanceCfa: number;
+    transferIds: Set<string>;
+  }> = new Map();
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -634,6 +642,7 @@ class StorageManager {
     for (const key of SERVER_ACCOUNT_STATE_KEYS) this.memoryStore.delete(key);
     this.memoryStore.delete(STORAGE_KEYS.CURRENT_USER);
     this.memoryStore.delete(STORAGE_KEYS.USERS);
+    this.serverWalletByUserId.clear();
   }
 
   loginUserWithId(_userId: string): UserProfile | null {
@@ -989,12 +998,54 @@ class StorageManager {
     return rawCfa;
   }
 
-  // Calculate current wallet balance in canonical CFA strictly from the ledger
+  setServerWalletSummary(
+    userId: string,
+    summary: {
+      walletId?: string;
+      confirmedTopupsCfa?: number;
+      receivedTransfersCfa?: number;
+      sentTransfersCfa?: number;
+      balanceCfa?: number;
+      transfers?: Array<{ id?: string }>;
+    } | null
+  ): void {
+    if (!userId) return;
+    if (!summary) {
+      this.serverWalletByUserId.delete(userId);
+      return;
+    }
+    const confirmedTopupsCfa = Math.max(0, Number(summary.confirmedTopupsCfa) || 0);
+    const receivedTransfersCfa = Math.max(0, Number(summary.receivedTransfersCfa) || 0);
+    const sentTransfersCfa = Math.max(0, Number(summary.sentTransfersCfa) || 0);
+    const computedServerBalance = Math.max(0, confirmedTopupsCfa + receivedTransfersCfa - sentTransfersCfa);
+    const balanceCfa =
+      typeof summary.balanceCfa === 'number' && Number.isFinite(summary.balanceCfa)
+        ? Math.max(0, summary.balanceCfa)
+        : computedServerBalance;
+    const transferIds = new Set<string>(
+      Array.isArray(summary.transfers)
+        ? summary.transfers.map((t) => (typeof t?.id === 'string' ? t.id : '')).filter(Boolean)
+        : []
+    );
+    this.serverWalletByUserId.set(userId, {
+      walletId: String(summary.walletId || ''),
+      confirmedTopupsCfa,
+      receivedTransfersCfa,
+      sentTransfersCfa,
+      balanceCfa,
+      transferIds
+    });
+  }
+
+  // Calculate current wallet balance in canonical CFA from server ledger + local wallet activity
   calculateCfaBalance(userId: string): number {
+    const serverSnapshot = this.serverWalletByUserId.get(userId);
     const txs = this.getTransactions();
-    let cfa = 0;
+    let cfa = serverSnapshot ? serverSnapshot.balanceCfa : 0;
     for (const tx of txs) {
       if (tx.status !== 'COMPLETED') continue;
+      if (tx.transactionType === 'DEPOSIT' && tx.provider === 'FAPSHI') continue;
+      if (serverSnapshot?.transferIds.has(tx.id)) continue;
       const amt = this.resolveTxCfa(tx);
       if ((tx.transactionType === 'DEPOSIT' || tx.transactionType === 'REFUND' || tx.transactionType === 'ESCROW_RELEASE' || tx.transactionType === 'SAVINGS_WITHDRAWAL') && tx.userId === userId) {
         cfa += amt;

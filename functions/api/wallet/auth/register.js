@@ -46,8 +46,8 @@ function parseAge(dateOfBirth) {
 }
 
 function profileForStorage(input, account) {
-  const fullName = cleanText(input.fullName, 120);
-  const displayName = cleanText(input.displayName, 80) || fullName.split(/\s+/)[0] || 'Member';
+  const displayName = cleanText(input.displayName, 80) || cleanText(input.fullName, 120) || 'Member';
+  const fullName = cleanText(input.fullName, 120) || displayName;
   const baseUsername = cleanText(input.username, 24).toLowerCase().replace(/^@/, '');
   const username = /^[a-z0-9_]{3,24}$/.test(baseUsername)
     ? baseUsername
@@ -142,7 +142,8 @@ export async function onRequestPost({ request, env }) {
     return json({ error: 'Enter a valid email address or phone number.' }, 400);
   }
   if (publicEmail && !EMAIL_PATTERN.test(publicEmail)) return json({ error: 'Enter a valid email address.' }, 400);
-  if (cleanText(source.fullName, 120).length < 2) return json({ error: 'Enter your name.' }, 400);
+  const submittedName = cleanText(source.displayName, 80) || cleanText(source.fullName, 120);
+  if (submittedName.length < 2) return json({ error: 'Enter your nickname or name.' }, 400);
 
   const failureId = crypto.randomUUID();
   let stage = 'rate_limit';

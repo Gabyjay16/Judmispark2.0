@@ -326,16 +326,38 @@ export default function App() {
     setTimeout(() => setToastMessage((cur) => (cur === msg ? null : cur)), 3500);
   };
 
+  const syncWalletBalanceFromServer = async (user: UserProfile) => {
+    if (!user?.id || user.id === 'guest_visitor') {
+      setBalanceCfa(0);
+      return;
+    }
+    try {
+      const response = await fetch('/api/wallet/summary', {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+      if (!response.ok) return;
+      const summary = await response.json().catch(() => null);
+      if (!summary || summary.walletId !== user.walletId) return;
+      storage.setServerWalletSummary(user.id, summary);
+      setBalanceCfa(storage.calculateAvailableBalanceCfa(user.id));
+    } catch {
+      // Keep last known balance if network check fails.
+    }
+  };
+
   const refreshData = (suppliedUser?: UserProfile) => {
     const user = suppliedUser || storage.getCurrentUser();
     storage.setCurrentUser(user);
     setCurrentUser(user);
-    if (isLoggedIn) {
+    const loggedIn = Boolean(suppliedUser?.id || isLoggedInRef.current);
+    if (loggedIn) {
       storage.checkAndNotifyDueAllowances(user.id);
+      setBalanceCfa(storage.calculateAvailableBalanceCfa(user.id));
+      void syncWalletBalanceFromServer(user);
+    } else {
+      setBalanceCfa(0);
     }
-    // Wallet value is intentionally not read from browser storage. The ledger API
-    // will be used when the complete server-authoritative wallet UI is enabled.
-    setBalanceCfa(0);
 
     const notifs = storage.getUserNotifications(user.id);
     setNotifications(notifs);
@@ -401,6 +423,7 @@ export default function App() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const path = window.location.pathname;
+      const params = new URLSearchParams(window.location.search);
       const evtMatch = path.match(/^\/event\/([A-Za-z0-9_-]+)/);
       const tktMatch = path.match(/^\/ticket\/([A-Za-z0-9_-]+)/);
       if (evtMatch) {
@@ -409,6 +432,9 @@ export default function App() {
       } else if (tktMatch) {
         setEventsInitialTicketCode(tktMatch[1]);
         setActiveTabState('events');
+      } else if (params.has('transId') || params.has('orderId')) {
+        setWalletInitialTabState('buy');
+        setActiveTabState('wallet');
       }
     }
 
@@ -416,10 +442,12 @@ export default function App() {
     const unsubscribe = storage.onNotificationAdded(() => refreshData());
     const handleHydrated = () => refreshData();
     window.addEventListener('judmispark_storage_hydrated', handleHydrated);
+    window.addEventListener('judmispark_wallet_updated', handleHydrated);
 
     return () => {
       unsubscribe();
       window.removeEventListener('judmispark_storage_hydrated', handleHydrated);
+      window.removeEventListener('judmispark_wallet_updated', handleHydrated);
     };
   }, []);
 
@@ -864,7 +892,7 @@ export default function App() {
             </div>
             <div>
               <span className="text-sm sm:text-base font-black tracking-tight text-[#2D151E] block leading-none">
-                Judmi
+                Judmispark
               </span>
               <span className="text-[10px] font-bold tracking-wider uppercase text-[#8A767E] block mt-0.5">
                 {activeTabLabelMap[activeTab]}

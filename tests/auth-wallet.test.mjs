@@ -214,3 +214,23 @@ test('profile updates cannot self-assign admin, wallet-approval, or premium acce
   assert.equal(updated.user.registrationTier, 'simple');
   assert.equal(updated.user.walletId, body.user.walletId);
 });
+
+test('simple registration accepts nickname-only displayName without requiring separate full name', async () => {
+  const env = { DB: new MemoryD1() };
+  const registration = await register({
+    request: requestJson('/api/wallet/auth/register', {
+      password: 'SafePassphrase2026',
+      profile: {
+        email: 'sparky@example.test',
+        displayName: 'Sparky 237',
+        registrationTier: 'simple',
+        preferredLanguage: 'en'
+      }
+    }),
+    env
+  });
+  assert.equal(registration.status, 201);
+  const created = await registration.json();
+  assert.equal(created.user.displayName, 'Sparky 237');
+  assert.equal(created.user.fullName, 'Sparky 237');
+});

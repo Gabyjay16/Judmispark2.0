@@ -82,7 +82,7 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
               J
             </div>
             <span className="text-lg font-black tracking-tight text-[#2D151E] whitespace-nowrap">
-              Judmi
+              Judmispark
             </span>
           </div>
 

@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
-import { UserProfile, WalletTransaction } from '../types';
+import React, { useEffect, useState } from 'react';
+import { UserProfile } from '../types';
 import { storage } from '../utils/storage';
 import { cfaToLocalAmount, formatMoney, getCurrencyMeta, localToCfaAmount } from '../utils/currency';
 import { useTranslation } from '../utils/i18n';
-import { Gift, X, CheckCircle2 } from 'lucide-react';
+import { Gift, X, CheckCircle2, Loader2 } from 'lucide-react';
 
 interface GiftSparkModalProps {
   currentUser: UserProfile;
@@ -29,15 +29,33 @@ export const GiftSparkModal: React.FC<GiftSparkModalProps> = ({
   const [note, setNote] = useState('');
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState('');
-  const balanceCfa = storage.calculateAvailableBalanceCfa(currentUser.id);
+  const [isSending, setIsSending] = useState(false);
+  const [balanceCfa, setBalanceCfa] = useState(() => storage.calculateAvailableBalanceCfa(currentUser.id));
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const currencyMeta = getCurrencyMeta(currentUser);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/wallet/summary', { credentials: 'same-origin', cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((summary) => {
+        if (!active || !summary || summary.walletId !== currentUser.walletId) return;
+        storage.setServerWalletSummary(currentUser.id, summary);
+        setBalanceCfa(storage.calculateAvailableBalanceCfa(currentUser.id));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [currentUser.id, currentUser.walletId]);
 
   const handleSelectPreset = (cfaVal: number) => {
     setAmountCfa(cfaVal);
     setAmountInput(String(cfaToLocalAmount(cfaVal, currentUser)));
+    setRequestId(crypto.randomUUID());
   };
 
-  const handleSendGift = (e: React.FormEvent) => {
+  const handleSendGift = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     if (amountCfa < 100) {
@@ -59,66 +77,61 @@ export const GiftSparkModal: React.FC<GiftSparkModalProps> = ({
       return;
     }
 
-    const now = new Date().toISOString();
-    const ref = `GIFT-${Date.now().toString().slice(-6)}`;
-    const sparksCompat = Math.round(amountCfa / 500);
+    setIsSending(true);
+    try {
+      const response = await fetch('/api/wallet/transfer', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recipientId: recipient.id,
+          recipientQuery: recipient.walletId || recipient.username || recipient.email || recipient.id,
+          amountCfa: Math.round(amountCfa),
+          kind: 'GIFT',
+          note: note.trim(),
+          requestId
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setError(data?.error || txText('Could not send gift. Please try again.', 'Impossible d’envoyer le cadeau. Réessayez.'));
+        return;
+      }
 
-    const debitTx: WalletTransaction = {
-      id: `tx_gft_deb_${Date.now()}`,
-      walletId: currentUser.walletId,
-      userId: currentUser.id,
-      transactionType: 'GIFT',
-      sparks: sparksCompat,
-      cfaAmount: amountCfa,
-      senderId: currentUser.id,
-      receiverId: recipient.id,
-      senderWalletId: currentUser.walletId,
-      receiverWalletId: recipient.walletId,
-      reference: ref,
-      provider: 'INTERNAL',
-      status: 'COMPLETED',
-      createdAt: now,
-      note: `Gifted ${amountCfa.toLocaleString()} CFA to ${recipient.displayName}${note ? ` (${note})` : ''}`
-    };
+      const summaryRes = await fetch('/api/wallet/summary', { credentials: 'same-origin', cache: 'no-store' });
+      if (summaryRes.ok) {
+        const summaryData = await summaryRes.json().catch(() => null);
+        if (summaryData && summaryData.walletId === currentUser.walletId) {
+          storage.setServerWalletSummary(currentUser.id, summaryData);
+          setBalanceCfa(storage.calculateAvailableBalanceCfa(currentUser.id));
+        }
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('judmispark_wallet_updated'));
+      }
 
-    const creditTx: WalletTransaction = {
-      id: `tx_gft_crd_${Date.now()}`,
-      walletId: recipient.walletId,
-      userId: recipient.id,
-      transactionType: 'GIFT',
-      sparks: sparksCompat,
-      cfaAmount: amountCfa,
-      senderId: currentUser.id,
-      receiverId: recipient.id,
-      senderWalletId: currentUser.walletId,
-      receiverWalletId: recipient.walletId,
-      reference: ref,
-      provider: 'INTERNAL',
-      status: 'COMPLETED',
-      createdAt: now,
-      note: `Received a gift of ${amountCfa.toLocaleString()} CFA from ${currentUser.displayName}${note ? ` (${note})` : ''}`
-    };
+      storage.addNotification({
+        id: `notif_${Date.now()}`,
+        userId: recipient.id,
+        title: txText('You received a Gift! 🎁', 'Vous avez reçu un cadeau ! 🎁'),
+        message: txText(
+          `${currentUser.displayName} gifted you ${formatMoney(amountCfa, recipient)}.`,
+          `${currentUser.displayName} vous a offert ${formatMoney(amountCfa, recipient)}.`
+        ),
+        type: 'spark_received',
+        read: false,
+        createdAt: new Date().toISOString()
+      });
 
-    storage.addTransaction(debitTx);
-    storage.addTransaction(creditTx);
-
-    storage.addNotification({
-      id: `notif_${Date.now()}`,
-      userId: recipient.id,
-      title: txText('You received a Gift! 🎁', 'Vous avez reçu un cadeau ! 🎁'),
-      message: txText(
-        `${currentUser.displayName} gifted you ${formatMoney(amountCfa, recipient)}.`,
-        `${currentUser.displayName} vous a offert ${formatMoney(amountCfa, recipient)}.`
-      ),
-      type: 'spark_received',
-      read: false,
-      createdAt: now
-    });
-
-    setSuccess(true);
-    setTimeout(() => {
-      onGiftSent();
-    }, 1400);
+      setSuccess(true);
+      setTimeout(() => {
+        onGiftSent();
+      }, 1200);
+    } catch {
+      setError(txText('Network error while sending gift.', 'Erreur réseau lors de l’envoi du cadeau.'));
+    } finally {
+      setIsSending(false);
+    }
   };
 
   return (
@@ -192,6 +205,7 @@ export const GiftSparkModal: React.FC<GiftSparkModalProps> = ({
                   setAmountInput(raw);
                   const parsed = parseFloat(raw);
                   setAmountCfa(Number.isFinite(parsed) && parsed > 0 ? localToCfaAmount(parsed, currentUser) : 0);
+                  setRequestId(crypto.randomUUID());
                 }}
                 className="w-full mt-2 bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs font-bold text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
                 placeholder={txText(`Custom amount (${currencyMeta.label})`, `Montant personnalisé (${currencyMeta.label})`)}
@@ -219,10 +233,11 @@ export const GiftSparkModal: React.FC<GiftSparkModalProps> = ({
 
             <button
               type="submit"
-              disabled={balanceCfa < amountCfa || amountCfa < 100}
-              className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 disabled:opacity-40 text-white font-extrabold text-xs shadow-md shadow-rose-500/20 transition cursor-pointer"
+              disabled={isSending || balanceCfa < amountCfa || amountCfa < 100}
+              className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 disabled:opacity-40 text-white font-extrabold text-xs shadow-md shadow-rose-500/20 transition cursor-pointer flex items-center justify-center gap-2"
             >
-              {txText(`Send ${formatMoney(amountCfa, currentUser)} Gift`, `Envoyer ${formatMoney(amountCfa, currentUser)}`)}
+              {isSending && <Loader2 size={14} className="animate-spin" />}
+              <span>{txText(`Send ${formatMoney(amountCfa, currentUser)} Gift`, `Envoyer ${formatMoney(amountCfa, currentUser)}`)}</span>
             </button>
           </form>
         )}

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequestGet } from '../functions/api/wallet/summary.js';
+import { onRequestPost as transferPost } from '../functions/api/wallet/transfer.js';
 
 const ACCOUNT_ID = 'account-a';
 const APP_USER_ID = 'user-a';
@@ -58,4 +59,149 @@ test('wallet summary rejects requests without an authenticated D1 session', asyn
     env: { DB: { prepare() { throw new Error('DB should not be queried without a session cookie'); } } }
   });
   assert.equal(response.status, 401);
+});
+
+test('wallet transfer debits confirmed top-ups atomically, rejects overdrafts, and supports idempotent retries', async () => {
+  const users = [
+    {
+      account_id: ACCOUNT_ID,
+      app_user_id: APP_USER_ID,
+      wallet_id: 'WLT-SENDER01',
+      email: 'sender@example.test',
+      phone_number: '237670000001',
+      username: 'sender',
+      profile_json: JSON.stringify({ id: APP_USER_ID, displayName: 'Sender' })
+    },
+    {
+      account_id: 'account-b',
+      app_user_id: 'user-b',
+      wallet_id: 'WLT-RECIP002',
+      email: 'recip@example.test',
+      phone_number: '237670000002',
+      username: 'recip',
+      profile_json: JSON.stringify({ id: 'user-b', displayName: 'Recipient' })
+    }
+  ];
+  const ledgerTopups = [{ account_id: ACCOUNT_ID, amount_cfa: 2500 }];
+  const transfers = [];
+
+  const balanceFor = (accountId) => {
+    const topups = ledgerTopups.filter((r) => r.account_id === accountId).reduce((s, r) => s + r.amount_cfa, 0);
+    const recv = transfers.filter((t) => t.recipient_account_id === accountId).reduce((s, t) => s + t.amount_cfa, 0);
+    const sent = transfers.filter((t) => t.sender_account_id === accountId).reduce((s, t) => s + t.amount_cfa, 0);
+    return Math.max(0, topups + recv - sent);
+  };
+
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          values: [],
+          bind(...values) { this.values = values; return this; },
+          async first() {
+            const v = this.values;
+            if (sql.includes('FROM wallet_sessions')) {
+              return { ...users[0] };
+            }
+            if (sql.includes('FROM wallet_transfers') && sql.includes('client_request_id = ?')) {
+              return transfers.find((t) => t.sender_account_id === v[0] && t.client_request_id === v[1]) || null;
+            }
+            if (sql.includes('FROM wallet_auth_users') && sql.includes('WHERE app_user_id = ?')) {
+              return users.find((u) => u.app_user_id === v[0]) || null;
+            }
+            if (sql.includes('FROM wallet_auth_users') && sql.includes('lower(wallet_id)')) {
+              const q = String(v[1] || '').toLowerCase();
+              return users.find((u) => u.wallet_id.toLowerCase() === String(v[0]).toLowerCase() || u.username.toLowerCase() === q) || null;
+            }
+            if (sql.includes('AS topups_cfa')) {
+              return { topups_cfa: ledgerTopups.filter((r) => r.account_id === v[0]).reduce((s, r) => s + r.amount_cfa, 0) };
+            }
+            if (sql.includes('AS received_cfa')) {
+              return {
+                received_cfa: transfers.filter((t) => t.recipient_account_id === v[0]).reduce((s, t) => s + t.amount_cfa, 0),
+                sent_cfa: transfers.filter((t) => t.sender_account_id === v[1]).reduce((s, t) => s + t.amount_cfa, 0)
+              };
+            }
+            return null;
+          },
+          async all() {
+            return { results: users };
+          },
+          async run() {
+            const v = this.values;
+            if (sql.includes('INSERT INTO wallet_transfers')) {
+              const senderId = v[1];
+              const amount = Number(v[8]);
+              if (balanceFor(senderId) < amount) {
+                return { success: true, meta: { changes: 0 } };
+              }
+              transfers.push({
+                id: v[0],
+                sender_account_id: v[1],
+                sender_app_user_id: v[2],
+                sender_wallet_id: v[3],
+                recipient_account_id: v[4],
+                recipient_app_user_id: v[5],
+                recipient_wallet_id: v[6],
+                kind: v[7],
+                amount_cfa: amount,
+                client_request_id: v[9],
+                note: v[10],
+                created_at: v[11]
+              });
+              return { success: true, meta: { changes: 1 } };
+            }
+            return { success: true, meta: { changes: 0 } };
+          }
+        };
+      }
+    }
+  };
+
+  const reqId = '123e4567-e89b-42d3-a456-426614174000';
+  const makeReq = (payload) => new Request('https://judmispark.example/api/wallet/transfer', {
+    method: 'POST',
+    headers: {
+      Origin: 'https://judmispark.example',
+      'Content-Type': 'application/json',
+      Cookie: `__Host-judmi_wallet_session=${TOKEN}`
+    },
+    body: JSON.stringify(payload)
+  });
+
+  // 1. Valid gift transfer of 1000 CFA from 2500 CFA balance
+  const res1 = await transferPost({
+    request: makeReq({ recipientQuery: '@recip', amountCfa: 1000, kind: 'GIFT', note: 'Cheers', requestId: reqId }),
+    env
+  });
+  assert.equal(res1.status, 201);
+  const body1 = await res1.json();
+  assert.equal(body1.balanceCfa, 1500);
+  assert.equal(body1.transfer.kind, 'GIFT');
+  assert.equal(body1.transfer.amountCfa, 1000);
+
+  // 2. Idempotent retry with same requestId does not debit twice
+  const resRetry = await transferPost({
+    request: makeReq({ recipientQuery: '@recip', amountCfa: 1000, kind: 'GIFT', note: 'Cheers', requestId: reqId }),
+    env
+  });
+  assert.equal(resRetry.status, 200);
+  const bodyRetry = await resRetry.json();
+  assert.equal(bodyRetry.alreadyProcessed, true);
+  assert.equal(bodyRetry.balanceCfa, 1500);
+
+  // 3. Overdraft > 1500 CFA fails cleanly
+  const resOverdraft = await transferPost({
+    request: makeReq({ recipientQuery: '@recip', amountCfa: 2000, kind: 'TRANSFER', requestId: '123e4567-e89b-42d3-a456-426614174001' }),
+    env
+  });
+  assert.equal(resOverdraft.status, 400);
+  assert.equal(balanceFor(ACCOUNT_ID), 1500);
+
+  // 4. Self-transfer fails
+  const resSelf = await transferPost({
+    request: makeReq({ recipientId: APP_USER_ID, amountCfa: 500, kind: 'TRANSFER', requestId: '123e4567-e89b-42d3-a456-426614174002' }),
+    env
+  });
+  assert.equal(resSelf.status, 400);
 });
