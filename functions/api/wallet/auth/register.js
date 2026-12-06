@@ -205,6 +205,6 @@ export async function onRequestPost({ request, env }) {
       .replace(/\b\+?\d[\d ()-]{5,}\d\b/g, '[number]')
       .slice(0, 240);
     console.error('[wallet-registration-failure]', { failureId, stage, name: error?.name || 'Error', message: safeMessage });
-    return json({ error: 'Registration is temporarily unavailable.', reference: failureId }, 503);
+    return json({ error: 'Registration is temporarily unavailable.', reference: failureId, failureStage: stage }, 503);
   }
 }
