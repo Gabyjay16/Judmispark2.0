@@ -53,14 +53,31 @@ export async function sha256Hex(value) {
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+function hashOperationError(error, operation) {
+  const wrapped = new Error(String(error?.message || 'Password hashing failed'));
+  wrapped.name = error?.name || 'Error';
+  wrapped.hashOperation = operation;
+  return wrapped;
+}
+
 export async function hashPassword(password, saltBase64Url, iterations = 310_000) {
   const salt = fromBase64Url(saltBase64Url);
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), { name: 'PBKDF2' }, false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt, iterations, hash: { name: 'SHA-256' } },
-    key,
-    256
-  );
+  let key;
+  try {
+    key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), { name: 'PBKDF2' }, false, ['deriveBits']);
+  } catch (error) {
+    throw hashOperationError(error, 'import_key');
+  }
+  let bits;
+  try {
+    bits = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt, iterations, hash: { name: 'SHA-256' } },
+      key,
+      256
+    );
+  } catch (error) {
+    throw hashOperationError(error, 'derive_bits');
+  }
   return base64Url(new Uint8Array(bits));
 }
 

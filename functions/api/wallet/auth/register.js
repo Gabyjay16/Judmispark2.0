@@ -206,7 +206,9 @@ export async function onRequestPost({ request, env }) {
       .slice(0, 240);
     const safeKinds = new Set(['Error', 'TypeError', 'RangeError', 'OperationError', 'NotSupportedError', 'DataError', 'InvalidAccessError', 'SecurityError']);
     const failureKind = safeKinds.has(error?.name) ? error.name : 'UnknownError';
+    const safeOperations = new Set(['import_key', 'derive_bits']);
+    const failureOperation = safeOperations.has(error?.hashOperation) ? error.hashOperation : undefined;
     console.error('[wallet-registration-failure]', { failureId, stage, name: error?.name || 'Error', message: safeMessage });
-    return json({ error: 'Registration is temporarily unavailable.', reference: failureId, failureStage: stage, failureKind }, 503);
+    return json({ error: 'Registration is temporarily unavailable.', reference: failureId, failureStage: stage, failureKind, failureOperation }, 503);
   }
 }
