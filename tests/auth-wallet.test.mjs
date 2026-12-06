@@ -168,8 +168,8 @@ test('registration backend errors return a support reference and log a scrubbed 
   assert.equal(response.status, 503);
   assert.equal(body.error, 'Registration is temporarily unavailable.');
   assert.match(body.reference, /^[0-9a-f-]{36}$/i);
-  assert.equal(body.failureStage, 'account_insert');
-  assert.equal(body.failureKind, 'Error');
+  assert.equal(body.failureStage, undefined);
+  assert.equal(body.failureKind, undefined);
   assert.equal(body.failureOperation, undefined);
   assert.equal(logged.length, 1);
   assert.equal(logged[0][1].stage, 'account_insert');
