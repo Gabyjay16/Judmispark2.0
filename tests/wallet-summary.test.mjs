@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequestGet } from '../functions/api/wallet/summary.js';
 import { onRequestPost as transferPost } from '../functions/api/wallet/transfer.js';
+import { onRequestGet as topupHistoryGet } from '../functions/api/fapshi/orders/history.js';
 
 const ACCOUNT_ID = 'account-a';
 const APP_USER_ID = 'user-a';
@@ -204,4 +205,61 @@ test('wallet transfer debits confirmed top-ups atomically, rejects overdrafts, a
     env
   });
   assert.equal(resSelf.status, 400);
+});
+
+test('top-up history endpoint returns authenticated user orders and rejects anonymous callers', async () => {
+  const anon = await topupHistoryGet({
+    request: new Request('https://judmispark.example/api/fapshi/orders/history'),
+    env: { DB: { prepare() { throw new Error('Should not query without session'); } } }
+  });
+  assert.equal(anon.status, 401);
+
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind() { return this; },
+          async first() {
+            if (sql.includes('FROM wallet_sessions')) {
+              return {
+                account_id: ACCOUNT_ID,
+                app_user_id: APP_USER_ID,
+                wallet_id: 'wallet-a',
+                email: 'a@example.test',
+                profile_json: JSON.stringify({ id: APP_USER_ID })
+              };
+            }
+            return null;
+          },
+          async all() {
+            return {
+              results: [
+                {
+                  orderId: 'ord-1',
+                  transId: 'tr-1',
+                  amountCfa: 2500,
+                  status: 'SUCCESSFUL',
+                  medium: 'MTN',
+                  link: 'https://checkout.fapshi.com/pay/tr-1',
+                  createdAt: '2026-12-06T20:00:00.000Z',
+                  confirmedAt: '2026-12-06T20:01:00.000Z'
+                }
+              ]
+            };
+          }
+        };
+      }
+    }
+  };
+  const res = await topupHistoryGet({
+    request: new Request('https://judmispark.example/api/fapshi/orders/history', {
+      headers: { Cookie: `__Host-judmi_wallet_session=${TOKEN}` }
+    }),
+    env
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.orders.length, 1);
+  assert.equal(body.orders[0].amountCfa, 2500);
+  assert.equal(body.orders[0].status, 'SUCCESSFUL');
 });

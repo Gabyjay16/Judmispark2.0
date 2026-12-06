@@ -1685,7 +1685,7 @@ class StorageManager {
       return { success: false, message: `Insufficient available balance (${availableCfa.toLocaleString()} CFA available).` };
     }
 
-    const feeCfa = data.feeCfa ?? Math.round(grossCfa * 0.08);
+    const feeCfa = data.feeCfa ?? Math.round(grossCfa * 0.05);
     const netCfa = data.netCfaAmount ?? Math.max(0, grossCfa - feeCfa);
 
     const gateway = this.getGatewayConfig();
@@ -1710,10 +1710,10 @@ class StorageManager {
       status,
       createdAt: new Date().toISOString(),
       note: isIntl
-        ? `International Manual Withdrawal: ${netCfa.toLocaleString()} CFA net (8% fee: ${feeCfa.toLocaleString()} CFA) to ${data.momoNumber} (${data.momoAccountName}) • Admin processes within 2 hours`
+        ? `International Manual Withdrawal: ${netCfa.toLocaleString()} CFA net (5% fee: ${feeCfa.toLocaleString()} CFA) to ${data.momoNumber} (${data.momoAccountName}) • Admin processes within 2 hours`
         : isLowFloat
-        ? `Queued Payout (Flutterwave): ${netCfa.toLocaleString()} CFA net (8% fee: ${feeCfa.toLocaleString()} CFA) to ${data.momoNumber}`
-        : `Flutterwave Withdrawal: ${netCfa.toLocaleString()} CFA net (8% fee: ${feeCfa.toLocaleString()} CFA) to ${data.momoNumber}`
+        ? `Queued Payout (Flutterwave): ${netCfa.toLocaleString()} CFA net (5% fee: ${feeCfa.toLocaleString()} CFA) to ${data.momoNumber}`
+        : `Flutterwave Withdrawal: ${netCfa.toLocaleString()} CFA net (5% fee: ${feeCfa.toLocaleString()} CFA) to ${data.momoNumber}`
     };
 
     this.addTransaction(tx);

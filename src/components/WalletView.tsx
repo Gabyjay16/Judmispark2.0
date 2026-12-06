@@ -54,7 +54,8 @@ import {
   UserPlus,
   Smartphone,
   ExternalLink,
-  Loader2
+  Loader2,
+  History
 } from 'lucide-react';
 
 interface MemberLookupInputProps {
@@ -388,7 +389,21 @@ export const WalletView: React.FC<WalletViewProps> = ({
     status: string;
     link?: string;
     amountCfa: number;
+    createdAt?: string;
   } | null>(null);
+  const [showTopupHistory, setShowTopupHistory] = useState(false);
+  const [topupHistory, setTopupHistory] = useState<Array<{
+    orderId: string;
+    transId?: string;
+    amountCfa: number;
+    status: string;
+    medium?: string;
+    link?: string;
+    createdAt: string;
+    confirmedAt?: string;
+  }>>([]);
+  const [topupHistoryLoading, setTopupHistoryLoading] = useState(false);
+  const [historyCheckingId, setHistoryCheckingId] = useState<string | null>(null);
   const walletAuthMatchesCurrentUser =
     walletAuthSession?.appUserId === currentUser.id && walletAuthSession?.walletId === currentUser.walletId;
 
@@ -592,6 +607,27 @@ export const WalletView: React.FC<WalletViewProps> = ({
   };
 
   const fapshiRequestIds = useRef(new Map<number, string>());
+  const pendingRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastInitialAutoCheckOrderRef = useRef<string | null>(null);
+
+  const refreshTopupHistory = async () => {
+    setTopupHistoryLoading(true);
+    try {
+      const response = await fetch('/api/fapshi/orders/history', {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok && Array.isArray(data?.orders)) {
+        setTopupHistory(data.orders);
+      }
+    } catch {
+      // Keep previous top-up history if request fails.
+    } finally {
+      setTopupHistoryLoading(false);
+    }
+  };
+
   const refreshServerWalletSummary = async () => {
     const response = await fetch('/api/wallet/summary', {
       credentials: 'same-origin',
@@ -681,12 +717,32 @@ export const WalletView: React.FC<WalletViewProps> = ({
     fapshiRequestIds.current.delete(amount);
   };
 
+  const clearPendingRetryTimer = () => {
+    if (pendingRetryTimerRef.current) {
+      clearTimeout(pendingRetryTimerRef.current);
+      pendingRetryTimerRef.current = null;
+    }
+  };
+
   const verifyFapshiStatus = async (orderId: string, silent = false) => {
     if (!orderId || fapshiChecking || !walletAuthMatchesCurrentUser) return;
-    if (!silent) setFapshiChecking(true);
+    setFapshiChecking(true);
+    clearPendingRetryTimer();
     try {
-      const res = await fetch(`/api/fapshi/status/${encodeURIComponent(orderId)}`, { credentials: 'same-origin' });
+      const res = await fetch(`/api/fapshi/status/${encodeURIComponent(orderId)}`, { credentials: 'same-origin', cache: 'no-store' });
       const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+      if (res.status === 429) {
+        const waitSec = Math.max(2, Number(data?.retryAfterSeconds) || 12);
+        pendingRetryTimerRef.current = setTimeout(() => {
+          void verifyFapshiStatus(orderId, true);
+        }, waitSec * 1000);
+        if (!silent) {
+          setFapshiError(lang === 'fr'
+            ? `Vérification en cours dans ${waitSec} secondes…`
+            : `Checking again automatically in ${waitSec} seconds…`);
+        }
+        return;
+      }
       if (!res.ok && res.status !== 202) {
         if (!silent) setFapshiError(data?.error || (lang === 'fr' ? 'Impossible de vérifier le statut du paiement.' : 'Unable to check payment status.'));
         return;
@@ -710,6 +766,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
         setFapshiError(null);
         try {
           await refreshServerWalletSummary();
+          if (showTopupHistory) void refreshTopupHistory();
           onRefreshUser();
         } catch {
           setFapshiError(lang === 'fr'
@@ -728,30 +785,32 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
       if (nextStatus === 'FAILED' || nextStatus === 'EXPIRED') {
         clearFapshiRequestKey(fapshiPendingTx?.amountCfa || instantTopupCfa);
-        setFapshiPendingTx((prev) => (prev ? { ...prev, status: nextStatus, transId: typeof data.transId === 'string' ? data.transId : prev.transId } : null));
+        setFapshiPendingTx((prev) => (prev && prev.orderId === orderId ? { ...prev, status: nextStatus, transId: typeof data.transId === 'string' ? data.transId : prev.transId } : prev));
         setFapshiError(nextStatus === 'EXPIRED'
-          ? lang === 'fr' ? 'La demande de paiement a expiré. Vous pouvez démarrer une nouvelle tentative.' : 'Payment request expired. You may start a new attempt.'
+          ? lang === 'fr' ? 'La demande de paiement a expiré. Vous pouvez démarrer une nouvelle tentative.' : 'Payment request expired. You can start a new top-up.'
           : lang === 'fr' ? 'Le paiement a échoué ou a été annulé.' : 'Payment failed or was canceled.');
+        if (showTopupHistory) void refreshTopupHistory();
         return;
       }
 
       if (nextStatus === 'REVIEW_REQUIRED') {
-        setFapshiPendingTx((prev) => (prev ? { ...prev, status: nextStatus } : null));
+        setFapshiPendingTx((prev) => (prev && prev.orderId === orderId ? { ...prev, status: nextStatus } : prev));
         setFapshiError(data?.error || (lang === 'fr' ? 'Ce paiement doit être vérifié par le support.' : 'This payment needs support review.'));
+        if (showTopupHistory) void refreshTopupHistory();
         return;
       }
 
-      setFapshiPendingTx((prev) => (prev ? {
+      setFapshiPendingTx((prev) => (prev && prev.orderId === orderId ? {
         ...prev,
         status: nextStatus,
         transId: typeof data.transId === 'string' ? data.transId : prev.transId,
         link: typeof data.link === 'string' ? data.link : prev.link
-      } : null));
+      } : prev));
       if (!silent && typeof data.error === 'string') setFapshiError(data.error);
     } catch {
       if (!silent) setFapshiError(lang === 'fr' ? 'Erreur réseau lors de la vérification du paiement.' : 'Network error while verifying payment.');
     } finally {
-      if (!silent) setFapshiChecking(false);
+      setFapshiChecking(false);
     }
   };
 
@@ -761,6 +820,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
     const checkNow = () => {
       void verifyFapshiStatus(fapshiPendingTx.orderId, true);
     };
+    if (lastInitialAutoCheckOrderRef.current !== fapshiPendingTx.orderId) {
+      lastInitialAutoCheckOrderRef.current = fapshiPendingTx.orderId;
+      checkNow();
+    }
     const timer = setInterval(checkNow, 15_000);
     const onFocus = () => {
       if (document.visibilityState === 'visible') checkNow();
@@ -769,11 +832,21 @@ export const WalletView: React.FC<WalletViewProps> = ({
     document.addEventListener('visibilitychange', onFocus);
     return () => {
       clearInterval(timer);
+      clearPendingRetryTimer();
       window.removeEventListener('focus', checkNow);
       document.removeEventListener('visibilitychange', onFocus);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fapshiPendingTx?.orderId, fapshiPendingTx?.status, walletAuthMatchesCurrentUser]);
+
+  useEffect(() => {
+    if (activeTab === 'buy' && fapshiPendingTx && walletAuthMatchesCurrentUser) {
+      if (!['FAILED', 'EXPIRED', 'REVIEW_REQUIRED'].includes(fapshiPendingTx.status)) {
+        void verifyFapshiStatus(fapshiPendingTx.orderId, true);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
 
   // Instant mobile money top-up: launches hosted payment gateway directly on submit.
   const handleStartInstantTopup = async (event: React.FormEvent) => {
@@ -1078,9 +1151,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const wouldExceedDailyNoKyc = dailyWithdrawnCfa + requestedWithdrawCfa > 15000;
   const kycBlockedForThisAmount = wouldExceedDailyNoKyc && !isKYCApproved;
 
-  const gatewayFeeCfa = Math.round(requestedWithdrawCfa * 0.03);
-  const platformFeeCfa = Math.round(requestedWithdrawCfa * 0.05);
-  const totalFeeCfa = gatewayFeeCfa + platformFeeCfa;
+  const totalFeeCfa = Math.round(requestedWithdrawCfa * 0.05);
   const netWithdrawCfa = Math.max(0, requestedWithdrawCfa - totalFeeCfa);
 
   const useFlutterwavePhone = isCameroon || withdrawForm.intlMethod === 'FLUTTERWAVE';
@@ -1775,19 +1846,49 @@ export const WalletView: React.FC<WalletViewProps> = ({
               )}
 
               {fapshiPendingTx && (
-                <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200 space-y-2.5">
+                <div className={`p-3.5 rounded-2xl border space-y-2.5 ${
+                  ['FAILED', 'EXPIRED', 'REVIEW_REQUIRED'].includes(fapshiPendingTx.status)
+                    ? 'bg-rose-50 border-rose-200'
+                    : 'bg-sky-50 border-sky-200'
+                }`}>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold text-sky-950 flex items-center gap-1.5">
+                    <span className={`text-xs font-extrabold flex items-center gap-1.5 ${
+                      ['FAILED', 'EXPIRED', 'REVIEW_REQUIRED'].includes(fapshiPendingTx.status)
+                        ? 'text-rose-950'
+                        : 'text-sky-950'
+                    }`}>
                       {['FAILED', 'EXPIRED', 'REVIEW_REQUIRED'].includes(fapshiPendingTx.status)
-                        ? <AlertCircle size={14} className="text-amber-600" />
+                        ? <AlertCircle size={14} className="text-rose-600" />
                         : <Loader2 size={14} className="animate-spin text-sky-600" />}
-                      <span>{lang === 'fr' ? 'Paiement en attente' : 'Pending Top-Up'}</span>
+                      <span>
+                        {fapshiPendingTx.status === 'FAILED'
+                          ? (lang === 'fr' ? 'Paiement échoué' : 'Top-Up Failed')
+                          : fapshiPendingTx.status === 'EXPIRED'
+                            ? (lang === 'fr' ? 'Paiement expiré' : 'Top-Up Expired')
+                            : fapshiChecking
+                              ? (lang === 'fr' ? 'Vérification du statut…' : 'Checking payment status…')
+                              : (lang === 'fr' ? 'Paiement en attente' : 'Pending Top-Up')}
+                      </span>
                     </span>
-                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-white text-sky-700 border border-sky-200">
-                      {fapshiPendingTx.status}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-white text-sky-700 border border-sky-200">
+                        {fapshiPendingTx.status}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearPendingRetryTimer();
+                          setFapshiPendingTx(null);
+                          setFapshiError(null);
+                        }}
+                        aria-label={lang === 'fr' ? 'Fermer' : 'Dismiss'}
+                        className="p-0.5 rounded-full text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
                   </div>
-                  <p className="text-[11px] text-sky-900">
+                  <p className="text-[11px] text-[#2D151E]/80">
                     {fapshiPendingTx.amountCfa.toLocaleString()} CFA · Ref: <span className="font-mono font-bold">{fapshiPendingTx.transId || fapshiPendingTx.orderId}</span>
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
@@ -1802,20 +1903,22 @@ export const WalletView: React.FC<WalletViewProps> = ({
                         <ExternalLink size={12} />
                       </a>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => void verifyFapshiStatus(fapshiPendingTx.orderId)}
-                      disabled={fapshiChecking || !walletAuthMatchesCurrentUser}
-                      className="py-1.5 px-3 rounded-full bg-white border border-sky-300 text-sky-900 text-[11px] font-bold cursor-pointer disabled:opacity-50"
-                    >
-                      {fapshiChecking
-                        ? lang === 'fr'
-                          ? 'Vérification...'
-                          : 'Checking...'
-                        : lang === 'fr'
-                          ? 'Vérifier maintenant'
-                          : 'Verify Payment'}
-                    </button>
+                    {!['FAILED', 'EXPIRED'].includes(fapshiPendingTx.status) && (
+                      <button
+                        type="button"
+                        onClick={() => void verifyFapshiStatus(fapshiPendingTx.orderId)}
+                        disabled={fapshiChecking || !walletAuthMatchesCurrentUser}
+                        className="py-1.5 px-3 rounded-full bg-white border border-sky-300 text-sky-900 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {fapshiChecking
+                          ? lang === 'fr'
+                            ? 'Vérification...'
+                            : 'Checking...'
+                          : lang === 'fr'
+                            ? 'Vérifier maintenant'
+                            : 'Verify Payment'}
+                      </button>
+                    )}
                     {['FAILED', 'EXPIRED'].includes(fapshiPendingTx.status) && (
                       <button
                         type="button"
@@ -1888,6 +1991,96 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     : 'Instant top-up is currently unavailable.'}
                 </p>
               )}
+
+              <div className="pt-2 border-t border-[#F2E7DF]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !showTopupHistory;
+                    setShowTopupHistory(next);
+                    if (next) void refreshTopupHistory();
+                  }}
+                  className="w-full py-2.5 px-4 rounded-2xl bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[#2D151E] text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
+                >
+                  <History size={14} className="text-[#FF4A70]" />
+                  <span>
+                    {showTopupHistory
+                      ? (lang === 'fr' ? 'Masquer l’historique des recharges' : 'Hide Top-Up History')
+                      : (lang === 'fr' ? 'Voir l’historique des recharges' : 'Show Top-Up History')}
+                  </span>
+                </button>
+
+                {showTopupHistory && (
+                  <div className="mt-3 space-y-2">
+                    {topupHistoryLoading ? (
+                      <div className="p-4 rounded-2xl bg-[#FAF4F0] text-center text-xs text-[#8A767E] flex items-center justify-center gap-2">
+                        <Loader2 size={14} className="animate-spin text-[#FF4A70]" />
+                        <span>{lang === 'fr' ? 'Chargement de l’historique…' : 'Loading top-up history…'}</span>
+                      </div>
+                    ) : topupHistory.length === 0 ? (
+                      <div className="p-4 rounded-2xl bg-[#FAF4F0] text-center text-xs text-[#8A767E]">
+                        {lang === 'fr' ? 'Aucune recharge trouvée.' : 'No top-up history yet.'}
+                      </div>
+                    ) : (
+                      topupHistory.map((item) => {
+                        const isSuccess = item.status === 'SUCCESSFUL';
+                        const isFailed = item.status === 'FAILED' || item.status === 'CREATE_FAILED' || item.status === 'EXPIRED';
+                        const isPending = !isSuccess && !isFailed;
+                        return (
+                          <div
+                            key={item.orderId}
+                            className="p-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-black text-[#2D151E]">
+                                  {item.amountCfa.toLocaleString()} CFA
+                                </span>
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                  isSuccess
+                                    ? 'bg-emerald-100 text-emerald-700'
+                                    : isFailed
+                                      ? 'bg-rose-100 text-rose-700'
+                                      : 'bg-sky-100 text-sky-700'
+                                }`}>
+                                  {isSuccess
+                                    ? (lang === 'fr' ? 'Réussie' : 'Successful')
+                                    : item.status === 'EXPIRED'
+                                      ? (lang === 'fr' ? 'Expirée' : 'Expired')
+                                      : isFailed
+                                        ? (lang === 'fr' ? 'Échouée' : 'Failed')
+                                        : (lang === 'fr' ? 'En attente' : 'Pending')}
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-[#8A767E] truncate mt-0.5">
+                                {new Date(item.createdAt).toLocaleString()} · {item.transId || item.orderId.slice(0, 8)}
+                                {item.medium ? ` · ${item.medium}` : ''}
+                              </p>
+                            </div>
+                            {isPending && (
+                              <button
+                                type="button"
+                                disabled={historyCheckingId === item.orderId || fapshiChecking}
+                                onClick={async () => {
+                                  setHistoryCheckingId(item.orderId);
+                                  await verifyFapshiStatus(item.orderId, false);
+                                  await refreshTopupHistory();
+                                  setHistoryCheckingId(null);
+                                }}
+                                className="py-1 px-2.5 rounded-full bg-white border border-sky-300 text-sky-900 text-[10px] font-bold cursor-pointer shrink-0 disabled:opacity-50"
+                              >
+                                {historyCheckingId === item.orderId
+                                  ? (lang === 'fr' ? 'Vérif…' : 'Checking…')
+                                  : (lang === 'fr' ? 'Vérifier' : 'Check')}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
             </form>
           ) : (
             <form onSubmit={handleIntlDepositSubmit} className="space-y-4">
@@ -2073,8 +2266,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 </h3>
                 <p className="text-xs text-[#8A767E] mt-0.5">
                   {lang === 'fr'
-                    ? `Retirez jusqu'à ${formatMoney(15000, currentUser)}/jour sans KYC. Frais transparents de 8%.`
-                    : `Withdraw up to ${formatMoney(15000, currentUser)}/day without KYC. Transparent 8% fee.`}
+                    ? `Retirez jusqu'à ${formatMoney(15000, currentUser)}/jour sans KYC. Frais transparents de 5%.`
+                    : `Withdraw up to ${formatMoney(15000, currentUser)}/day without KYC. Transparent 5% fee.`}
                 </p>
               </div>
               <span className="px-2.5 py-1 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[10px] font-black text-[#2D151E] shrink-0">
@@ -2123,7 +2316,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span>{lang === 'fr' ? 'Frais de service (8%) :' : 'Service Fee (8%):'}</span>
+                  <span>{lang === 'fr' ? 'Frais de service (5%) :' : 'Service Fee (5%):'}</span>
                   <span className="text-rose-600 font-semibold">
                     -{formatMoney(totalFeeCfa, currentUser)}
                   </span>

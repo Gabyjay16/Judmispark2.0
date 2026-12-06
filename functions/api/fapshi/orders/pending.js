@@ -8,7 +8,7 @@ export async function onRequestGet({ request, env }) {
 
     const order = await env.DB.prepare(
       `SELECT id AS orderId, trans_id AS transId, amount_cfa AS amountCfa,
-              status, payment_link AS link
+              status, payment_link AS link, created_at AS createdAt
          FROM fapshi_topups
         WHERE account_id = ?
           AND status IN ('CREATING', 'CREATED', 'PENDING', 'UNKNOWN', 'REVIEW_REQUIRED')
@@ -23,7 +23,8 @@ export async function onRequestGet({ request, env }) {
         transId: order.transId || undefined,
         amountCfa: Number(order.amountCfa),
         status: order.status,
-        link: order.link || undefined
+        link: order.link || undefined,
+        createdAt: order.createdAt || undefined
       }
     });
   } catch {

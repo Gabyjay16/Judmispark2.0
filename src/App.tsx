@@ -388,9 +388,6 @@ export default function App() {
         setIsLoggedIn(true);
         if (user.preferredLanguage) setLanguage(user.preferredLanguage);
         refreshData(user);
-        if (!hasVipAccess(user)) {
-          setTimeout(() => setIsReferralPromoOpen(true), 700);
-        }
       })
       .catch(() => {
         // Stay in guest mode if session verification is unavailable.
@@ -435,6 +432,11 @@ export default function App() {
       } else if (params.has('transId') || params.has('orderId')) {
         setWalletInitialTabState('buy');
         setActiveTabState('wallet');
+        try {
+          window.history.replaceState({ judmiApp: true, tab: 'wallet' }, '', `${window.location.pathname}#tab=wallet`);
+        } catch {
+          // Ignore history error
+        }
       }
     }
 
@@ -792,9 +794,6 @@ export default function App() {
               setActiveTab('discover');
             }
             setGuestBrowseView('home');
-            if (!hasVipAccess(user)) {
-              setIsReferralPromoOpen(true);
-            }
           }}
         />
       </div>
