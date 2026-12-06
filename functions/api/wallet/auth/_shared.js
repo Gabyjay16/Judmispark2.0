@@ -71,7 +71,7 @@ export async function hashPassword(password, saltBase64Url, iterations = 310_000
   let bits;
   try {
     bits = await crypto.subtle.deriveBits(
-      { name: 'PBKDF2', salt, iterations, hash: { name: 'SHA-256' } },
+      { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
       key,
       256
     );
