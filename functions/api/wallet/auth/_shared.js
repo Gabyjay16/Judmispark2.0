@@ -55,9 +55,9 @@ export async function sha256Hex(value) {
 
 export async function hashPassword(password, saltBase64Url, iterations = 310_000) {
   const salt = fromBase64Url(saltBase64Url);
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), { name: 'PBKDF2' }, false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt, iterations, hash: { name: 'SHA-256' } },
     key,
     256
   );
