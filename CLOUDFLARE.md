@@ -26,6 +26,15 @@ This integration stays disabled until valid server secrets are installed. Before
 
 For local changes, use Node 22 and npm. Pages builds `dist` from the repository root; Functions are discovered from `functions/`.
 
+## Payment and payout webhooks
+
+Fapshi can push final statuses to the app instead of relying only on polling. Set a webhook URL on **each** service in the Fapshi dashboard:
+
+- Collections service: `https://judmispark.pages.dev/api/fapshi/webhook/collection`
+- Payout service: `https://judmispark.pages.dev/api/fapshi/webhook/payout`
+
+Set the **same** webhook secret on both services and install it as the Pages secret `FAPSHI_WEBHOOK_SECRET`. Requests without a matching `x-wh-secret` header are rejected. The payload is the same shape as Fapshi's payment-status response; the app verifies `externalId`, `userId`, `amount` and `transId` against D1 before applying a status. A successful collection webhook credits `wallet_ledger` once; a successful payout webhook marks the withdrawal complete and releases its balance hold only when the status is final and failed. Webhooks are not retried by Fapshi, so the status-polling endpoints remain the fallback for missed events.
+
 ## Cloudflare references
 
 - [Pages Git integration](https://developers.cloudflare.com/pages/get-started/git-integration/) — connected repository pushes trigger builds and deployments.

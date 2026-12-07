@@ -313,10 +313,8 @@ const normalizePayoutPhoneInput = (value: string): string => {
   return '';
 };
 
-const payoutMediumToProvider = (medium: 'AUTO' | 'MTN' | 'ORANGE'): string | undefined => {
-  if (medium === 'MTN') return 'mobile money';
-  if (medium === 'ORANGE') return 'orange money';
-  return undefined;
+const payoutMediumToProvider = (medium: 'MTN' | 'ORANGE'): string => {
+  return medium === 'MTN' ? 'mobile money' : 'orange money';
 };
 
 export type WalletTabType = 'overview' | 'buy' | 'send' | 'withdraw' | 'escrow' | 'savings' | 'allowances';
@@ -477,7 +475,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     localAmountStr: String(cfaToLocalAmount(2000, currentUser)),
     phone: currentUser.phoneNumber || '',
     phoneConfirm: currentUser.phoneNumber || '',
-    medium: 'AUTO' as 'AUTO' | 'MTN' | 'ORANGE',
+    medium: 'MTN' as 'MTN' | 'ORANGE',
     recipientName: ''
   });
   const withdrawLocalNum = parseFloat(withdrawForm.localAmountStr) || 0;
@@ -2583,9 +2581,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
                     {lang === 'fr' ? 'Réseau Mobile Money' : 'Mobile Money Network'}
                   </label>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-2 gap-1.5">
                     {[
-                      { id: 'AUTO', label: lang === 'fr' ? 'Auto' : 'Auto' },
                       { id: 'MTN', label: 'MTN MoMo' },
                       { id: 'ORANGE', label: 'Orange' }
                     ].map((m) => (
@@ -2595,7 +2592,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                         onClick={() =>
                           setWithdrawForm({
                             ...withdrawForm,
-                            medium: m.id as 'AUTO' | 'MTN' | 'ORANGE'
+                            medium: m.id as 'MTN' | 'ORANGE'
                           })
                         }
                         className={`py-2 rounded-xl border text-xs font-bold cursor-pointer ${
