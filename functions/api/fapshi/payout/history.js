@@ -1,5 +1,5 @@
-import { getWalletSession } from '../../../wallet/auth/_shared.js';
-import { fapshiJson } from '../../_shared.js';
+import { getWalletSession } from '../../wallet/auth/_shared.js';
+import { fapshiJson } from '../_shared.js';
 
 export async function onRequestGet({ request, env }) {
   try {
