@@ -72,10 +72,22 @@ async function computeBalanceCfa(env, accountId) {
     ).bind(accountId, accountId, accountId, accountId).first()
   ]);
 
+  let payoutHeld = 0;
+  try {
+    const payoutTotals = await env.DB.prepare(
+      `SELECT COALESCE(SUM(amount_cfa), 0) AS payout_held_cfa
+         FROM fapshi_payouts
+        WHERE account_id = ? AND status NOT IN ('FAILED', 'CREATE_FAILED')`
+    ).bind(accountId).first();
+    payoutHeld = Number(payoutTotals?.payout_held_cfa || 0);
+  } catch {
+    // Keep transfers working when the payouts table has not been migrated yet.
+  }
+
   const topups = Number(ledgerTotals?.topups_cfa || 0);
   const received = Number(transferTotals?.received_cfa || 0);
   const sent = Number(transferTotals?.sent_cfa || 0);
-  return Math.max(0, topups + received - sent);
+  return Math.max(0, topups + received - sent - payoutHeld);
 }
 
 export async function onRequestPost({ request, env }) {
@@ -149,6 +161,7 @@ export async function onRequestPost({ request, env }) {
          COALESCE((SELECT SUM(amount_cfa) FROM wallet_ledger WHERE account_id = ? AND entry_type = 'TOPUP'), 0)
          + COALESCE((SELECT SUM(amount_cfa) FROM wallet_transfers WHERE recipient_account_id = ?), 0)
          - COALESCE((SELECT SUM(amount_cfa) FROM wallet_transfers WHERE sender_account_id = ?), 0)
+         - COALESCE((SELECT SUM(amount_cfa) FROM fapshi_payouts WHERE account_id = ? AND status NOT IN ('FAILED', 'CREATE_FAILED')), 0)
        ) >= ?`
     ).bind(
       transferId,
@@ -163,6 +176,7 @@ export async function onRequestPost({ request, env }) {
       requestId,
       note,
       now,
+      session.account_id,
       session.account_id,
       session.account_id,
       session.account_id,

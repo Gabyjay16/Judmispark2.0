@@ -305,6 +305,20 @@ const MemberLookupInput: React.FC<MemberLookupInputProps> = ({
   );
 };
 
+const normalizePayoutPhoneInput = (value: string): string => {
+  const digits = String(value || '').replace(/\D/g, '');
+  if (/^6\d{8}$/.test(digits)) return digits;
+  if (/^2376\d{8}$/.test(digits)) return digits.slice(3);
+  if (/^002376\d{8}$/.test(digits)) return digits.slice(5);
+  return '';
+};
+
+const payoutMediumToProvider = (medium: 'AUTO' | 'MTN' | 'ORANGE'): string | undefined => {
+  if (medium === 'MTN') return 'mobile money';
+  if (medium === 'ORANGE') return 'orange money';
+  return undefined;
+};
+
 export type WalletTabType = 'overview' | 'buy' | 'send' | 'withdraw' | 'escrow' | 'savings' | 'allowances';
 
 interface WalletViewProps {
@@ -344,6 +358,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const instantTopupCfa = Math.max(0, Number(instantTopupCfaStr) || 0);
   const [fapshiConfigured, setFapshiConfigured] = useState<boolean | null>(null);
   const [fapshiCollectionActive, setFapshiCollectionActive] = useState(false);
+  const [fapshiPayoutActive, setFapshiPayoutActive] = useState(false);
   const [fapshiLoading, setFapshiLoading] = useState(false);
   const [fapshiChecking, setFapshiChecking] = useState(false);
   const [fapshiError, setFapshiError] = useState<string | null>(null);
@@ -358,7 +373,23 @@ export const WalletView: React.FC<WalletViewProps> = ({
     confirmedTopupCount: number;
     receivedTransfersCfa?: number;
     sentTransfersCfa?: number;
+    withdrawnCfa?: number;
+    withdrawnTodayCfa?: number;
     balanceCfa?: number;
+    payouts?: Array<{
+      payoutId: string;
+      transId?: string;
+      grossCfa: number;
+      feeCfa: number;
+      netCfa: number;
+      phone: string;
+      medium?: string;
+      recipientName?: string;
+      status: string;
+      createdAt: string;
+      confirmedAt?: string;
+      failedAt?: string;
+    }>;
     ledger: Array<{
       id: string;
       type: 'TOPUP';
@@ -404,6 +435,23 @@ export const WalletView: React.FC<WalletViewProps> = ({
   }>>([]);
   const [topupHistoryLoading, setTopupHistoryLoading] = useState(false);
   const [historyCheckingId, setHistoryCheckingId] = useState<string | null>(null);
+  const [payoutHistory, setPayoutHistory] = useState<Array<{
+    payoutId: string;
+    transId?: string;
+    grossCfa: number;
+    feeCfa: number;
+    netCfa: number;
+    phone: string;
+    medium?: string;
+    recipientName?: string;
+    status: string;
+    providerMessage?: string;
+    createdAt: string;
+    confirmedAt?: string;
+    failedAt?: string;
+  }>>([]);
+  const [payoutHistoryLoading, setPayoutHistoryLoading] = useState(false);
+  const [payoutCheckingId, setPayoutCheckingId] = useState<string | null>(null);
   const walletAuthMatchesCurrentUser =
     walletAuthSession?.appUserId === currentUser.id && walletAuthSession?.walletId === currentUser.walletId;
 
@@ -424,14 +472,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
   });
   const sendLocalNum = parseFloat(sendForm.localAmountStr) || 0;
 
-  // Withdraw Form State (Flutterwave + Intl)
+  // Withdraw Form State (Fapshi mobile money payout)
   const [withdrawForm, setWithdrawForm] = useState({
     localAmountStr: String(cfaToLocalAmount(2000, currentUser)),
     phone: currentUser.phoneNumber || '',
     phoneConfirm: currentUser.phoneNumber || '',
-    intlMethod: 'FLUTTERWAVE' as 'FLUTTERWAVE' | 'BITCOIN' | 'INTL_MANUAL',
-    intlAddress: '',
-    intlAddressConfirm: ''
+    medium: 'AUTO' as 'AUTO' | 'MTN' | 'ORANGE',
+    recipientName: ''
   });
   const withdrawLocalNum = parseFloat(withdrawForm.localAmountStr) || 0;
 
@@ -607,6 +654,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   };
 
   const fapshiRequestIds = useRef(new Map<number, string>());
+  const payoutRequestIds = useRef(new Map<number, string>());
   const pendingRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastInitialAutoCheckOrderRef = useRef<string | null>(null);
 
@@ -625,6 +673,54 @@ export const WalletView: React.FC<WalletViewProps> = ({
       // Keep previous top-up history if request fails.
     } finally {
       setTopupHistoryLoading(false);
+    }
+  };
+
+  const refreshPayoutHistory = async () => {
+    setPayoutHistoryLoading(true);
+    try {
+      const response = await fetch('/api/fapshi/payout/history', {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok && Array.isArray(data?.payouts)) {
+        setPayoutHistory(data.payouts);
+      }
+    } catch {
+      // Keep previous withdrawal history if request fails.
+    } finally {
+      setPayoutHistoryLoading(false);
+    }
+  };
+
+  const handleCheckPayoutStatus = async (payoutId: string) => {
+    setPayoutCheckingId(payoutId);
+    try {
+      const response = await fetch(`/api/fapshi/payout/status/${encodeURIComponent(payoutId)}`, {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok && response.status !== 202) {
+        setFeedback({
+          type: 'error',
+          message: data?.error || (lang === 'fr'
+            ? 'Impossible de vérifier ce retrait pour le moment.'
+            : 'Unable to check this withdrawal yet.')
+        });
+        return;
+      }
+      await Promise.allSettled([refreshPayoutHistory(), refreshServerWalletSummary()]);
+    } catch {
+      setFeedback({
+        type: 'error',
+        message: lang === 'fr'
+          ? 'Erreur réseau lors de la vérification du retrait.'
+          : 'Network error while checking the withdrawal.'
+      });
+    } finally {
+      setPayoutCheckingId(null);
     }
   };
 
@@ -654,11 +750,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
         if (!active) return;
         setFapshiConfigured(data?.configured === true);
         setFapshiCollectionActive(data?.collectionEnabled === true);
+        setFapshiPayoutActive(data?.payoutEnabled === true);
       })
       .catch(() => {
         if (active) {
           setFapshiConfigured(false);
           setFapshiCollectionActive(false);
+          setFapshiPayoutActive(false);
         }
       });
 
@@ -674,6 +772,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
           return;
         }
         setWalletAuthSession(session);
+        void refreshPayoutHistory();
         const [pendingResponse, summaryResponse] = await Promise.all([
           fetch('/api/fapshi/orders/pending', {
             credentials: 'same-origin',
@@ -1146,33 +1245,142 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
   };
 
-  // Withdraw Submit (Flutterwave + Intl)
+  // Withdraw Submit (Fapshi mobile money payout)
   const requestedWithdrawCfa = localToCfaAmount(withdrawLocalNum, currentUser);
-  const wouldExceedDailyNoKyc = dailyWithdrawnCfa + requestedWithdrawCfa > 15000;
+  const serverWithdrawableCfa = Math.max(0, Number(serverWalletSummary?.balanceCfa || 0));
+  const serverWithdrawnTodayCfa = Math.max(
+    0,
+    Number(serverWalletSummary?.withdrawnTodayCfa ?? dailyWithdrawnCfa)
+  );
+  const wouldExceedDailyNoKyc = serverWithdrawnTodayCfa + requestedWithdrawCfa > 15000;
   const kycBlockedForThisAmount = wouldExceedDailyNoKyc && !isKYCApproved;
 
   const totalFeeCfa = Math.round(requestedWithdrawCfa * 0.05);
   const netWithdrawCfa = Math.max(0, requestedWithdrawCfa - totalFeeCfa);
+  const normalizedWithdrawPhone = normalizePayoutPhoneInput(withdrawForm.phone);
+  const normalizedWithdrawPhoneConfirm = normalizePayoutPhoneInput(withdrawForm.phoneConfirm);
+  const withdrawPhonesMatch = Boolean(
+    normalizedWithdrawPhone &&
+    normalizedWithdrawPhone === normalizedWithdrawPhoneConfirm
+  );
 
-  const useFlutterwavePhone = isCameroon || withdrawForm.intlMethod === 'FLUTTERWAVE';
-
-  const handleWithdrawSubmit = (e: React.FormEvent) => {
+  const handleWithdrawSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!walletAuthMatchesCurrentUser) {
+      setFeedback({
+        type: 'error',
+        message: lang === 'fr'
+          ? 'Veuillez vous reconnecter à votre portefeuille avant de retirer.'
+          : 'Please sign in to your wallet again before withdrawing.'
+      });
+      return;
+    }
+    if (!fapshiPayoutActive) {
+      setFeedback({
+        type: 'error',
+        message: lang === 'fr'
+          ? 'Les retraits Mobile Money ne sont pas encore configurés sur le serveur.'
+          : 'Mobile money withdrawals are not configured on the server yet.'
+      });
+      return;
+    }
     if (requestedWithdrawCfa < 550) {
       setFeedback({
         type: 'error',
         message: lang === 'fr'
-          ? `Le retrait minimum sera de ${formatMoney(550, currentUser)}.`
-          : `Minimum withdrawal will be ${formatMoney(550, currentUser)}.`
+          ? `Le retrait minimum est de ${formatMoney(550, currentUser)}.`
+          : `Minimum withdrawal is ${formatMoney(550, currentUser)}.`
       });
       return;
     }
-    setFeedback({
-      type: 'error',
-      message: lang === 'fr'
-        ? 'Les retraits ne sont pas encore activés. Aucune demande de paiement n’a été envoyée.'
-        : 'Withdrawals are not enabled yet. No payout request was sent.'
-    });
+    if (netWithdrawCfa < 100) {
+      setFeedback({
+        type: 'error',
+        message: lang === 'fr'
+          ? 'Le montant après frais doit être d’au moins 100 CFA.'
+          : 'The amount after the fee must be at least 100 CFA.'
+      });
+      return;
+    }
+    if (requestedWithdrawCfa > 500000) {
+      setFeedback({
+        type: 'error',
+        message: lang === 'fr'
+          ? 'Chaque retrait est limité à 500 000 CFA.'
+          : 'Each withdrawal is limited to 500,000 CFA.'
+      });
+      return;
+    }
+    if (requestedWithdrawCfa > serverWithdrawableCfa) {
+      setFeedback({
+        type: 'error',
+        message: lang === 'fr'
+          ? `Solde retirable insuffisant (${formatMoney(serverWithdrawableCfa, currentUser)} disponible).`
+          : `Insufficient withdrawable balance (${formatMoney(serverWithdrawableCfa, currentUser)} available).`
+      });
+      return;
+    }
+    if (!withdrawPhonesMatch) {
+      setFeedback({
+        type: 'error',
+        message: lang === 'fr'
+          ? 'Saisissez un numéro Mobile Money camerounais valide et confirmez-le.'
+          : 'Enter a valid Cameroon mobile money number and confirm it.'
+      });
+      return;
+    }
+
+    let requestId = payoutRequestIds.current.get(requestedWithdrawCfa) || '';
+    if (!requestId) {
+      requestId = crypto.randomUUID();
+      payoutRequestIds.current.set(requestedWithdrawCfa, requestId);
+    }
+
+    setFapshiLoading(true);
+    setFeedback(null);
+    try {
+      const response = await fetch('/api/fapshi/payout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          amountCfa: requestedWithdrawCfa,
+          requestId,
+          phone: normalizedWithdrawPhone,
+          medium: payoutMediumToProvider(withdrawForm.medium),
+          recipientName: withdrawForm.recipientName.trim() || undefined
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (data?.safeToRetry) payoutRequestIds.current.delete(requestedWithdrawCfa);
+        setFeedback({
+          type: 'error',
+          message: data?.error || (lang === 'fr'
+            ? 'Impossible de créer la demande de retrait.'
+            : 'Unable to create the withdrawal request.')
+        });
+        return;
+      }
+
+      payoutRequestIds.current.delete(requestedWithdrawCfa);
+      setFeedback({
+        type: 'success',
+        message: lang === 'fr'
+          ? `Retrait de ${formatMoney(Number(data.netCfa) || netWithdrawCfa, currentUser)} envoyé à ${normalizedWithdrawPhone}. Statut : ${data.status || 'PENDING'}.`
+          : `Withdrawal of ${formatMoney(Number(data.netCfa) || netWithdrawCfa, currentUser)} submitted to ${normalizedWithdrawPhone}. Status: ${data.status || 'PENDING'}.`
+      });
+      await Promise.allSettled([refreshServerWalletSummary(), refreshPayoutHistory()]);
+    } catch {
+      setFeedback({
+        type: 'error',
+        message: lang === 'fr'
+          ? 'Erreur réseau lors de la demande de retrait.'
+          : 'Network error while requesting the withdrawal.'
+      });
+    } finally {
+      setFapshiLoading(false);
+    }
   };
 
   // Escrow Handlers (with Item 7 Confirmation Prompt)
@@ -2252,7 +2460,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
         </form>
       )}
 
-      {/* TAB 4: WITHDRAW (FLUTTERWAVE) */}
+      {/* TAB 4: WITHDRAW (FAPSHI MOBILE MONEY PAYOUT) */}
       {activeTab === 'withdraw' && (
         <div className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-4 shadow-sm">
           <form onSubmit={handleWithdrawSubmit} className="space-y-4">
@@ -2261,29 +2469,46 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 <h3 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
                   <Smartphone size={15} className="text-[#FF4A70]" />
                   <span>
-                    {lang === 'fr' ? 'Retrait via Flutterwave' : 'Withdraw via Flutterwave'}
+                    {lang === 'fr' ? 'Retrait vers Mobile Money' : 'Withdraw to Mobile Money'}
                   </span>
                 </h3>
                 <p className="text-xs text-[#8A767E] mt-0.5">
                   {lang === 'fr'
-                    ? `Retirez jusqu'à ${formatMoney(15000, currentUser)}/jour sans KYC. Frais transparents de 5%.`
-                    : `Withdraw up to ${formatMoney(15000, currentUser)}/day without KYC. Transparent 5% fee.`}
+                    ? `Paiement MTN MoMo / Orange Money via Fapshi. ${formatMoney(15000, currentUser)}/jour sans KYC, frais de 5%.`
+                    : `MTN MoMo / Orange Money payout via Fapshi. ${formatMoney(15000, currentUser)}/day without KYC, 5% fee.`}
                 </p>
               </div>
               <span className="px-2.5 py-1 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[10px] font-black text-[#2D151E] shrink-0">
-                Flutterwave
+                Fapshi
               </span>
             </div>
 
-            <div className="px-3 py-2 rounded-xl bg-[#FAF4F0] border border-[#E5D7CE] text-[11px] flex items-center justify-between">
-              <span className="text-[#8A767E]">
-                {lang === 'fr' ? "Retiré aujourd'hui :" : 'Withdrawn today:'}
-              </span>
-              <span className="font-bold text-[#2D151E]">
-                {formatMoney(dailyWithdrawnCfa, currentUser)} / {formatMoney(15000, currentUser)}{' '}
-                {lang === 'fr' ? '(sans KYC)' : '(no KYC)'}
-              </span>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="px-3 py-2 rounded-xl bg-[#FAF4F0] border border-[#E5D7CE] text-[11px]">
+                <span className="text-[#8A767E] block">
+                  {lang === 'fr' ? 'Retirable (confirmé) :' : 'Withdrawable (confirmed):'}
+                </span>
+                <span className="font-black text-[#2D151E]">
+                  {walletSummaryLoading ? '…' : formatMoney(serverWithdrawableCfa, currentUser)}
+                </span>
+              </div>
+              <div className="px-3 py-2 rounded-xl bg-[#FAF4F0] border border-[#E5D7CE] text-[11px]">
+                <span className="text-[#8A767E] block">
+                  {lang === 'fr' ? "Retiré aujourd'hui :" : 'Withdrawn today:'}
+                </span>
+                <span className="font-black text-[#2D151E]">
+                  {formatMoney(serverWithdrawnTodayCfa, currentUser)} / {formatMoney(15000, currentUser)}
+                </span>
+              </div>
             </div>
+
+            {!fapshiPayoutActive && (
+              <p className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-[11px] leading-relaxed text-amber-900">
+                {lang === 'fr'
+                  ? 'Les retraits Mobile Money ne sont pas encore activés sur le serveur. Aucun paiement ne sera envoyé.'
+                  : 'Mobile money withdrawals are not enabled on the server yet. No payout will be sent.'}
+              </p>
+            )}
 
             <div>
               <div className="flex items-center justify-between mb-1">
@@ -2299,6 +2524,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
               <input
                 type="number"
                 min={cfaToLocalAmount(550, currentUser)}
+                max={cfaToLocalAmount(500000, currentUser)}
                 step="any"
                 required
                 value={withdrawForm.localAmountStr}
@@ -2353,12 +2579,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
               </div>
             ) : (
               <>
-                {!isCameroon && (
+                <div>
+                  <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
+                    {lang === 'fr' ? 'Réseau Mobile Money' : 'Mobile Money Network'}
+                  </label>
                   <div className="grid grid-cols-3 gap-1.5">
                     {[
-                      { id: 'FLUTTERWAVE', label: 'Flutterwave' },
-                      { id: 'BITCOIN', label: 'Bitcoin' },
-                      { id: 'INTL_MANUAL', label: lang === 'fr' ? 'Banque' : 'Bank' }
+                      { id: 'AUTO', label: lang === 'fr' ? 'Auto' : 'Auto' },
+                      { id: 'MTN', label: 'MTN MoMo' },
+                      { id: 'ORANGE', label: 'Orange' }
                     ].map((m) => (
                       <button
                         key={m.id}
@@ -2366,11 +2595,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
                         onClick={() =>
                           setWithdrawForm({
                             ...withdrawForm,
-                            intlMethod: m.id as 'FLUTTERWAVE' | 'BITCOIN' | 'INTL_MANUAL'
+                            medium: m.id as 'AUTO' | 'MTN' | 'ORANGE'
                           })
                         }
                         className={`py-2 rounded-xl border text-xs font-bold cursor-pointer ${
-                          withdrawForm.intlMethod === m.id
+                          withdrawForm.medium === m.id
                             ? 'bg-[#2D151E] text-white border-[#2D151E]'
                             : 'bg-[#FAF4F0] border-[#E5D7CE] text-[#8A767E]'
                         }`}
@@ -2379,112 +2608,173 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       </button>
                     ))}
                   </div>
-                )}
+                </div>
 
-                {useFlutterwavePhone ? (
-                  <div className="space-y-2.5">
-                    <div>
-                      <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
-                        {lang === 'fr' ? 'Numéro de téléphone *' : 'Phone Number *'}
-                      </label>
-                      <input
-                        type="tel"
-                        required
-                        value={withdrawForm.phone}
-                        onChange={(e) => setWithdrawForm({ ...withdrawForm, phone: e.target.value })}
-                        placeholder={lang === 'fr' ? 'Ex : 671234567' : 'Enter phone number (e.g. 671234567)'}
-                        className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
-                        {lang === 'fr'
-                          ? 'Retapez le numéro de téléphone pour confirmer *'
-                          : 'Re-type Phone Number to Confirm *'}
-                      </label>
-                      <input
-                        type="tel"
-                        required
-                        value={withdrawForm.phoneConfirm}
-                        onChange={(e) =>
-                          setWithdrawForm({ ...withdrawForm, phoneConfirm: e.target.value })
-                        }
-                        placeholder={
-                          lang === 'fr'
-                            ? 'Confirmez votre numéro de téléphone *'
-                            : 'Re-type phone number to verify accuracy *'
-                        }
-                        className={`w-full bg-[#FAF4F0] border rounded-xl p-2.5 text-xs text-[#2D151E] ${
-                          withdrawForm.phoneConfirm &&
-                          withdrawForm.phone.replace(/\s+/g, '') !==
-                            withdrawForm.phoneConfirm.replace(/\s+/g, '')
-                            ? 'border-rose-400'
-                            : 'border-[#E5D7CE]'
-                        }`}
-                      />
-                      {withdrawForm.phoneConfirm &&
-                        withdrawForm.phone.replace(/\s+/g, '') !==
-                          withdrawForm.phoneConfirm.replace(/\s+/g, '') && (
-                          <p className="text-[10px] text-rose-600 font-semibold mt-1">
-                            {lang === 'fr'
-                              ? 'Les deux numéros ne correspondent pas encore.'
-                              : 'Phone numbers do not match yet.'}
-                          </p>
-                        )}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
+                <div className="space-y-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
+                      {lang === 'fr' ? 'Numéro de téléphone *' : 'Phone Number *'}
+                    </label>
                     <input
-                      type="text"
+                      type="tel"
                       required
-                      value={withdrawForm.intlAddress}
-                      onChange={(e) => setWithdrawForm({ ...withdrawForm, intlAddress: e.target.value })}
-                      placeholder={
-                        withdrawForm.intlMethod === 'BITCOIN'
-                          ? lang === 'fr'
-                            ? 'Votre adresse Bitcoin'
-                            : 'Your Bitcoin wallet address'
-                          : lang === 'fr'
-                          ? 'IBAN / Compte bancaire ou transfert'
-                          : 'Bank IBAN / Remittance account'
-                      }
+                      value={withdrawForm.phone}
+                      onChange={(e) => setWithdrawForm({ ...withdrawForm, phone: e.target.value })}
+                      placeholder={lang === 'fr' ? 'Ex : 671234567' : 'Enter phone number (e.g. 671234567)'}
                       className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
                     />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
+                      {lang === 'fr'
+                        ? 'Retapez le numéro de téléphone pour confirmer *'
+                        : 'Re-type Phone Number to Confirm *'}
+                    </label>
                     <input
-                      type="text"
+                      type="tel"
                       required
-                      value={withdrawForm.intlAddressConfirm}
+                      value={withdrawForm.phoneConfirm}
                       onChange={(e) =>
-                        setWithdrawForm({ ...withdrawForm, intlAddressConfirm: e.target.value })
+                        setWithdrawForm({ ...withdrawForm, phoneConfirm: e.target.value })
                       }
                       placeholder={
                         lang === 'fr'
-                          ? 'Confirmez votre adresse / compte *'
-                          : 'Confirm payout address / account *'
+                          ? 'Confirmez votre numéro de téléphone *'
+                          : 'Re-type phone number to verify accuracy *'
                       }
+                      className={`w-full bg-[#FAF4F0] border rounded-xl p-2.5 text-xs text-[#2D151E] ${
+                        withdrawForm.phoneConfirm && !withdrawPhonesMatch
+                          ? 'border-rose-400'
+                          : 'border-[#E5D7CE]'
+                      }`}
+                    />
+                    {withdrawForm.phoneConfirm && !withdrawPhonesMatch && (
+                      <p className="text-[10px] text-rose-600 font-semibold mt-1">
+                        {lang === 'fr'
+                          ? 'Saisissez un numéro camerounais valide et identique dans les deux champs.'
+                          : 'Enter the same valid Cameroon number in both fields.'}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
+                      {lang === 'fr' ? 'Nom du bénéficiaire (optionnel)' : 'Recipient Name (optional)'}
+                    </label>
+                    <input
+                      type="text"
+                      value={withdrawForm.recipientName}
+                      onChange={(e) =>
+                        setWithdrawForm({ ...withdrawForm, recipientName: e.target.value })
+                      }
+                      placeholder={lang === 'fr' ? 'Nom sur le compte MoMo' : 'Name on the MoMo account'}
                       className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
                     />
                   </div>
-                )}
+                </div>
               </>
             )}
 
             <p className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-[11px] leading-relaxed text-amber-900">
               {lang === 'fr'
-                ? 'Les retraits MoMo ne sont pas disponibles pendant la phase de collecte. Le minimum sera de 550 CFA lorsqu’ils seront activés.'
-                : 'MoMo withdrawals are not available during the collection-first phase. The minimum will be 550 CFA when payouts are enabled.'}
+                ? 'Seuls les fonds confirmés par Fapshi (recharges et transferts reçus) peuvent être retirés automatiquement. Les retraits sont définitifs : vérifiez bien le numéro. Le solde de l’opérateur peut prendre quelques minutes.'
+                : 'Only funds confirmed through Fapshi (top-ups and received transfers) can be withdrawn automatically. Withdrawals are final, so double-check the number. The operator may take a few minutes to confirm.'}
             </p>
             <button
               type="submit"
-              disabled
-              className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs shadow-md cursor-pointer disabled:opacity-50"
+              disabled={
+                fapshiLoading ||
+                !fapshiPayoutActive ||
+                !walletAuthMatchesCurrentUser ||
+                requestedWithdrawCfa < 550 ||
+                requestedWithdrawCfa > serverWithdrawableCfa ||
+                !withdrawPhonesMatch
+              }
+              className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs shadow-md cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
             >
+              {fapshiLoading && <Loader2 size={14} className="animate-spin" />}
               {lang === 'fr'
                 ? `Retirer ${formatMoney(netWithdrawCfa, currentUser)}`
                 : `Withdraw ${formatMoney(netWithdrawCfa, currentUser)}`}
             </button>
           </form>
+
+          <div className="pt-3 border-t border-[#EFE3DB] space-y-2">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-extrabold text-[#2D151E] flex items-center gap-1.5">
+                <History size={13} className="text-[#FF4A70]" />
+                <span>{lang === 'fr' ? 'Retraits récents' : 'Recent Withdrawals'}</span>
+              </h4>
+              <button
+                type="button"
+                onClick={() => void refreshPayoutHistory()}
+                disabled={payoutHistoryLoading}
+                className="text-[10px] font-bold text-[#8A767E] hover:text-[#2D151E] cursor-pointer disabled:opacity-50 flex items-center gap-1"
+              >
+                {payoutHistoryLoading && <Loader2 size={11} className="animate-spin" />}
+                {lang === 'fr' ? 'Actualiser' : 'Refresh'}
+              </button>
+            </div>
+
+            {payoutHistoryLoading && payoutHistory.length === 0 ? (
+              <p className="text-[11px] text-[#8A767E]">
+                {lang === 'fr' ? 'Chargement des retraits…' : 'Loading withdrawals…'}
+              </p>
+            ) : payoutHistory.length === 0 ? (
+              <p className="text-[11px] text-[#8A767E]">
+                {lang === 'fr' ? 'Aucun retrait pour le moment.' : 'No withdrawals yet.'}
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {payoutHistory.map((item) => {
+                  const pending = ['CREATING', 'CREATED', 'PENDING', 'UNKNOWN'].includes(item.status);
+                  const failed = ['FAILED', 'CREATE_FAILED', 'EXPIRED'].includes(item.status);
+                  return (
+                    <div
+                      key={item.payoutId}
+                      className="p-2.5 rounded-xl bg-[#FAF4F0] border border-[#E5D7CE] text-[11px] flex items-start justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-[#2D151E]">
+                          {formatMoney(item.netCfa, currentUser)}
+                          <span className="text-[#8A767E] font-normal"> → {item.phone}</span>
+                        </p>
+                        <p className="text-[10px] text-[#8A767E]">
+                          {new Date(item.createdAt).toLocaleString()}
+                          {item.feeCfa > 0 ? ` · ${lang === 'fr' ? 'frais' : 'fee'} ${formatMoney(item.feeCfa, currentUser)}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[9px] font-black ${
+                            item.status === 'SUCCESSFUL'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : failed
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {item.status}
+                        </span>
+                        {pending && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCheckPayoutStatus(item.payoutId)}
+                            disabled={payoutCheckingId === item.payoutId}
+                            className="text-[9px] font-bold text-[#FF4A70] cursor-pointer disabled:opacity-50 flex items-center gap-1"
+                          >
+                            {payoutCheckingId === item.payoutId && (
+                              <Loader2 size={9} className="animate-spin" />
+                            )}
+                            {lang === 'fr' ? 'Vérifier' : 'Check'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

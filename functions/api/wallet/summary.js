@@ -80,7 +80,55 @@ export async function onRequestGet({ request, env }) {
       // Keep summary available if wallet_transfers is not present in minimal test stubs.
     }
 
-    const balanceCfa = Math.max(0, confirmedTopupsCfa + receivedTransfersCfa - sentTransfersCfa);
+    let withdrawnCfa = 0;
+    let withdrawnTodayCfa = 0;
+    let payouts = [];
+    try {
+      const dayStart = new Date();
+      dayStart.setUTCHours(0, 0, 0, 0);
+      const [payoutTotals, payoutRows] = await Promise.all([
+        env.DB.prepare(
+          `SELECT COALESCE(SUM(amount_cfa), 0) AS withdrawn_cfa,
+                  COALESCE(SUM(CASE WHEN created_at >= ? THEN amount_cfa ELSE 0 END), 0) AS withdrawn_today_cfa
+             FROM fapshi_payouts
+            WHERE account_id = ? AND status NOT IN ('FAILED', 'CREATE_FAILED')`
+        ).bind(dayStart.toISOString(), session.account_id).first(),
+        env.DB.prepare(
+          `SELECT id, trans_id, amount_cfa, fee_cfa, net_cfa, phone, medium,
+                  recipient_name, status, created_at, confirmed_at, failed_at
+             FROM fapshi_payouts
+            WHERE account_id = ?
+            ORDER BY created_at DESC
+            LIMIT 25`
+        ).bind(session.account_id).all()
+      ]);
+
+      withdrawnCfa = Number(payoutTotals?.withdrawn_cfa || 0);
+      withdrawnTodayCfa = Number(payoutTotals?.withdrawn_today_cfa || 0);
+      payouts = (payoutRows?.results || [])
+        .filter((row) => row && typeof row.id === 'string')
+        .map((row) => ({
+          payoutId: row.id,
+          transId: row.trans_id || undefined,
+          grossCfa: Number(row.amount_cfa),
+          feeCfa: Number(row.fee_cfa),
+          netCfa: Number(row.net_cfa),
+          phone: row.phone,
+          medium: row.medium || undefined,
+          recipientName: row.recipient_name || undefined,
+          status: row.status,
+          createdAt: row.created_at,
+          confirmedAt: row.confirmed_at || undefined,
+          failedAt: row.failed_at || undefined
+        }));
+    } catch {
+      // Keep the summary available when the payouts table has not been migrated yet.
+    }
+
+    const balanceCfa = Math.max(
+      0,
+      confirmedTopupsCfa + receivedTransfersCfa - sentTransfersCfa - withdrawnCfa
+    );
 
     return json({
       walletId: session.wallet_id,
@@ -88,7 +136,10 @@ export async function onRequestGet({ request, env }) {
       confirmedTopupCount: Number(totals?.confirmed_topup_count || 0),
       receivedTransfersCfa,
       sentTransfersCfa,
+      withdrawnCfa,
+      withdrawnTodayCfa,
       balanceCfa,
+      payouts,
       ledger: (rows?.results || []).map((row) => ({
         id: row.id,
         type: 'TOPUP',
