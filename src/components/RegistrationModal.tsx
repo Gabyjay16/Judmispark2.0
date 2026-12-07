@@ -5,6 +5,7 @@ import {
   UserProfile
 } from '../types';
 import { AudioRecorder } from './AudioRecorder';
+import { GoogleSignInButton } from './GoogleSignInButton';
 import { RecordedAudioData } from '../utils/audio';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
 import { COUNTRIES, getCountryByName, CountryData } from '../utils/countries';
@@ -132,6 +133,24 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     password: '',
     confirmPassword: ''
   });
+
+  const [googleClientId, setGoogleClientId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    fetch('/api/auth/config', { credentials: 'same-origin', cache: 'no-store' })
+      .then((response) => response.json().catch(() => ({})))
+      .then((data) => {
+        if (active) setGoogleClientId(typeof data?.googleClientId === 'string' && data.googleClientId ? data.googleClientId : null);
+      })
+      .catch(() => {
+        if (active) setGoogleClientId(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
 
   // Full / Upgrade registration state
   const [formData, setFormData] = useState({
@@ -316,6 +335,31 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       onRegistered(data.user as UserProfile);
     } catch {
       setError(lang === 'fr' ? 'Erreur réseau pendant l’inscription.' : 'Network error during registration.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleGoogleCredential = async (credential: string) => {
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      const response = await fetch('/api/auth/google', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential, language: simpleForm.language })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data?.authenticated || !data?.user?.id) {
+        setError(data?.error || (lang === 'fr' ? 'Connexion Google impossible.' : 'Google sign-in failed.'));
+        return;
+      }
+      setStoredLanguage(simpleForm.language);
+      setLang(simpleForm.language);
+      onRegistered(data.user as UserProfile);
+    } catch {
+      setError(lang === 'fr' ? 'Erreur réseau lors de la connexion Google.' : 'Network error during Google sign-in.');
     } finally {
       setIsSubmitting(false);
     }
@@ -517,7 +561,31 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
         {/* ================= SIMPLE REGISTRATION FORM ================= */}
         {mode === 'simple' && (
-          <form onSubmit={handleSimpleSubmit} className="space-y-3.5">
+          <>
+            {googleClientId && (
+              <div className="space-y-2 pb-3 border-b border-[#EFE3DB]">
+                <GoogleSignInButton
+                  clientId={googleClientId}
+                  onCredential={handleGoogleCredential}
+                  disabled={isSubmitting}
+                />
+                <p className="text-center text-[10px] text-[#8A767E]">
+                  {lang === 'fr'
+                    ? 'Un compte simple est créé avec votre email Google vérifié.'
+                    : 'A simple account is created with your verified Google email.'}
+                </p>
+              </div>
+            )}
+            {googleClientId && (
+              <div className="flex items-center gap-2 py-1">
+                <div className="h-px flex-1 bg-[#EFE3DB]" />
+                <span className="text-[10px] font-bold uppercase text-[#8A767E]">
+                  {lang === 'fr' ? 'ou' : 'or'}
+                </span>
+                <div className="h-px flex-1 bg-[#EFE3DB]" />
+              </div>
+            )}
+            <form onSubmit={handleSimpleSubmit} className="space-y-3.5">
             <div>
               <label className="block text-xs font-semibold text-[#2D151E] mb-1">
                 {lang === 'fr' ? 'Surnom / Pseudo' : 'Nickname'}
@@ -669,7 +737,8 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
               <span>{lang === 'fr' ? 'Créer mon compte rapide' : 'Create Simple Account'}</span>
               <ArrowRight size={14} />
             </button>
-          </form>
+            </form>
+          </>
         )}
 
         {/* ================= FULL / UPGRADE REGISTRATION ================= */}

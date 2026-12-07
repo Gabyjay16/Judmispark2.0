@@ -45,7 +45,7 @@ function parseAge(dateOfBirth) {
   return age >= 13 && age <= 120 ? age : 0;
 }
 
-function profileForStorage(input, account) {
+export function profileForStorage(input, account) {
   const displayName = cleanText(input.displayName, 80) || cleanText(input.fullName, 120) || 'Member';
   const fullName = cleanText(input.fullName, 120) || displayName;
   const baseUsername = cleanText(input.username, 24).toLowerCase().replace(/^@/, '');

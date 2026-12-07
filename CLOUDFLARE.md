@@ -35,6 +35,12 @@ Fapshi can push final statuses to the app instead of relying only on polling. Se
 
 Set the **same** webhook secret on both services and install it as the Pages secret `FAPSHI_WEBHOOK_SECRET`. Requests without a matching `x-wh-secret` header are rejected. The payload is the same shape as Fapshi's payment-status response; the app verifies `externalId`, `userId`, `amount` and `transId` against D1 before applying a status. A successful collection webhook credits `wallet_ledger` once; a successful payout webhook marks the withdrawal complete and releases its balance hold only when the status is final and failed. Webhooks are not retried by Fapshi, so the status-polling endpoints remain the fallback for missed events.
 
+## Google sign-in (simple registration)
+
+`/api/auth/config` exposes the public `GOOGLE_CLIENT_ID` so the Simple registration form can render a Google Identity Services button. In Google Cloud Console, create an OAuth client of type **Web application** with authorized JavaScript origins `https://judmispark.pages.dev` (and `http://localhost:3000` for local development). Set `GOOGLE_CLIENT_ID` as a Pages environment variable and redeploy; until it is set, the button stays hidden.
+
+The button returns a Google ID token to `POST /api/auth/google`. The server verifies it with Google's `tokeninfo` endpoint and checks audience, issuer, `email_verified`, expiry and email format before creating a session. A verified email matching an existing wallet account signs that account in; otherwise a new `simple` profile is created from the Google name and email. Google-created accounts have an unreachable random password, so they can only be accessed through Google sign-in.
+
 ## Cloudflare references
 
 - [Pages Git integration](https://developers.cloudflare.com/pages/get-started/git-integration/) — connected repository pushes trigger builds and deployments.
