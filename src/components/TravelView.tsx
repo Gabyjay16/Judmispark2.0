@@ -1365,12 +1365,22 @@ export const TravelView: React.FC<TravelViewProps> = ({
               </select>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <input
-                type="date"
-                value={filterDate}
-                onChange={(e) => setFilterDate(e.target.value)}
-                className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-[11px] text-[#2D151E]"
-              />
+              <div className="relative">
+                {!filterDate && (
+                  <span className="pointer-events-none absolute inset-y-0 left-2 flex items-center text-[11px] text-[#8A767E]">
+                    {lang === 'fr' ? 'Date : Toute date' : 'Date: Any date'}
+                  </span>
+                )}
+                <input
+                  type="date"
+                  value={filterDate}
+                  onChange={(e) => setFilterDate(e.target.value)}
+                  aria-label={lang === 'fr' ? 'Date : Toute date' : 'Date: Any date'}
+                  className={`bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-[11px] ${
+                    filterDate ? 'text-[#2D151E]' : 'text-transparent'
+                  }`}
+                />
+              </div>
               <select
                 value={filterSeats}
                 onChange={(e) => setFilterSeats(parseInt(e.target.value, 10))}

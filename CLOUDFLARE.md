@@ -41,6 +41,10 @@ Set the **same** webhook secret on both services and install it as the Pages sec
 
 The button returns a Google ID token to `POST /api/auth/google`. The server verifies it with Google's `tokeninfo` endpoint and checks audience, issuer, `email_verified`, expiry and email format before creating a session. A verified email matching an existing wallet account signs that account in; otherwise a new `simple` profile is created from the Google name and email. Google-created accounts have an unreachable random password, so they can only be accessed through Google sign-in.
 
+## Jobs, events and notifications
+
+Jobs and events are stored in the browser (localStorage/IndexedDB), not in D1. Jobs older than 7 days are automatically marked inactive when the list loads, and their owner can set them active again. General job alerts cost 500 CFA, match keywords against new job titles/categories/descriptions, and create in-app notifications. Because job data is local to each browser, these notifications cannot be delivered to other devices or to a user whose app is closed; real background push would require moving jobs/alerts to a server with Web Push subscriptions and a VAPID key.
+
 ## Cloudflare references
 
 - [Pages Git integration](https://developers.cloudflare.com/pages/get-started/git-integration/) — connected repository pushes trigger builds and deployments.

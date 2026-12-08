@@ -104,6 +104,9 @@ const INTEREST_OPTIONS = [
   'Photography', 'Gaming', 'Books', 'Coffee', 'Basketball'
 ];
 
+const nicknameToUsername = (value: string): string =>
+  value.trim().toLowerCase().replace(/^@/, '').replace(/[^a-z0-9_]/g, '').slice(0, 24);
+
 const DEFAULT_AVATARS: Record<string, string> = {
   female: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500&auto=format&fit=crop&q=80',
   male: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=500&auto=format&fit=crop&q=80',
@@ -135,6 +138,11 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   });
 
   const [googleClientId, setGoogleClientId] = useState<string | null>(null);
+  const [nicknameCheck, setNicknameCheck] = useState<{
+    checking: boolean;
+    available: boolean | null;
+    suggestions: string[];
+  }>({ checking: false, available: null, suggestions: [] });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -151,6 +159,40 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       active = false;
     };
   }, [isOpen]);
+
+  useEffect(() => {
+    if (mode !== 'simple') return;
+    const candidate = nicknameToUsername(simpleForm.nickname);
+    if (candidate.length < 3) {
+      setNicknameCheck({ checking: false, available: null, suggestions: [] });
+      return;
+    }
+    let active = true;
+    setNicknameCheck({ checking: true, available: null, suggestions: [] });
+    const timer = window.setTimeout(() => {
+      fetch(`/api/auth/username-available?username=${encodeURIComponent(candidate)}`, {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      })
+        .then((response) => response.json().catch(() => ({})))
+        .then((data) => {
+          if (active) {
+            setNicknameCheck({
+              checking: false,
+              available: data?.available === true,
+              suggestions: Array.isArray(data?.suggestions) ? data.suggestions : []
+            });
+          }
+        })
+        .catch(() => {
+          if (active) setNicknameCheck({ checking: false, available: null, suggestions: [] });
+        });
+    }, 350);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [simpleForm.nickname, mode]);
 
   // Full / Upgrade registration state
   const [formData, setFormData] = useState({
@@ -268,6 +310,15 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       setError(lang === 'fr' ? 'Veuillez entrer un surnom (au moins 2 caractères).' : 'Please enter your nickname (at least 2 characters).');
       return;
     }
+    const usernameCandidate = nicknameToUsername(cleanNickname);
+    if (usernameCandidate.length >= 3 && nicknameCheck.available === false) {
+      setError(
+        lang === 'fr'
+          ? `Ce pseudo est déjà utilisé. Choisissez-en un autre${nicknameCheck.suggestions.length ? ` : ${nicknameCheck.suggestions.join(' ou ')}` : ''}.`
+          : `That nickname is already taken. Please choose another${nicknameCheck.suggestions.length ? `: ${nicknameCheck.suggestions.join(' or ')}` : ''}.`
+      );
+      return;
+    }
     if (!cleanContact) {
       setError(lang === 'fr' ? 'Veuillez entrer votre email ou numéro de téléphone.' : 'Please enter your email or phone number.');
       return;
@@ -308,6 +359,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
           profile: {
             fullName: cleanNickname,
             displayName: cleanNickname,
+            username: usernameCandidate.length >= 3 ? usernameCandidate : undefined,
             email: isEmail ? cleanContact.toLowerCase() : '',
             phoneNumber: isEmail ? '' : cleanContact,
             nationality: country.name,
@@ -368,13 +420,12 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   // ================= FULL / UPGRADE STEP 1 =================
   const handleStep1Next = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.fullName.trim() || !formData.displayName.trim()) {
-      setError(lang === 'fr' ? 'Veuillez renseigner votre nom complet et pseudo' : 'Please fill in your full name and display name');
+    if (!formData.fullName.trim()) {
+      setError(lang === 'fr' ? 'Veuillez renseigner votre nom complet' : 'Please enter your full name');
       return;
     }
-    const cleanUsername = formData.username.trim().toLowerCase().replace(/^@/, '');
-    if (!cleanUsername || cleanUsername.length < 3 || !/^[a-z0-9_]+$/.test(cleanUsername)) {
-      setError(lang === 'fr' ? "Le nom d'utilisateur doit contenir au moins 3 lettres/chiffres" : 'Username must be at least 3 letters, numbers, or underscores');
+    if (!formData.profilePhotoUrl) {
+      setError(lang === 'fr' ? 'Une photo de profil est obligatoire.' : 'A profile photo is required.');
       return;
     }
     const cleanEmail = formData.email.trim().toLowerCase();
@@ -384,14 +435,6 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     }
     if (!formData.phoneNumber.trim()) {
       setError(lang === 'fr' ? 'Veuillez entrer votre numéro de téléphone mobile' : 'Please enter your mobile phone number');
-      return;
-    }
-    if (!existingUser && formData.pin.length < 10) {
-      setError(lang === 'fr' ? 'Le mot de passe doit comporter au moins 10 caractères' : 'Password must be at least 10 characters');
-      return;
-    }
-    if (!existingUser && formData.pin !== formData.confirmPin) {
-      setError(lang === 'fr' ? 'Les deux mots de passe ne correspondent pas.' : 'Passwords do not match.');
       return;
     }
     if (formData.town === 'custom' && !formData.customTown.trim()) {
@@ -411,20 +454,26 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       setError(lang === 'fr' ? "Un enregistrement vocal de présentation est obligatoire." : 'A permanent registration voice recording is required before completing registration.');
       return;
     }
-    if (!existingUser && formData.pin.length < 10) {
-      setError(lang === 'fr' ? 'Le mot de passe doit contenir au moins 10 caractères.' : 'Password must be at least 10 characters.');
-      return;
-    }
     const finalTown = formData.town === 'custom' ? formData.customTown.trim() : formData.town;
     const defaultPic = formData.profilePhotoUrl || existingUser?.profilePicture || DEFAULT_AVATARS[formData.gender] || DEFAULT_AVATARS.female;
     const finalIntentions = formData.relationshipIntentions.length > 0
       ? formData.relationshipIntentions
       : (['Relationship'] as RelationshipIntention[]);
     const finalIntentionString = finalIntentions.join(' & ');
+    const finalDisplayName =
+      existingUser?.displayName ||
+      formData.displayName ||
+      formData.fullName.trim().split(/\s+/)[0] ||
+      'Member';
+    const finalUsername =
+      existingUser?.username ||
+      nicknameToUsername(formData.username || finalDisplayName) ||
+      `member_${crypto.randomUUID().slice(0, 8).replace(/-/g, '')}`;
+    const generatedPassword = `${crypto.randomUUID()}${crypto.randomUUID()}`;
     const profile = {
-      fullName: formData.fullName,
-      displayName: formData.displayName,
-      username: formData.username.trim().toLowerCase().replace(/^@/, ''),
+      fullName: formData.fullName.trim(),
+      displayName: finalDisplayName,
+      username: finalUsername,
       email: formData.email.trim().toLowerCase(),
       phoneNumber: formData.phoneNumber,
       dateOfBirth: formData.dateOfBirth,
@@ -454,7 +503,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         method: existingUser ? 'PUT' : 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(existingUser ? { profile } : { profile, password: formData.pin })
+        body: JSON.stringify(existingUser ? { profile } : { profile, password: generatedPassword })
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data?.user?.id || (existingUser ? !data.authenticated : !data.authenticated)) {
@@ -602,6 +651,37 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
                 />
               </div>
+              {nicknameToUsername(simpleForm.nickname).length >= 3 && (
+                <div className="mt-1.5 text-[10px] flex flex-wrap items-center gap-1.5">
+                  {nicknameCheck.checking && (
+                    <span className="text-[#8A767E]">
+                      {lang === 'fr' ? 'Vérification du pseudo…' : 'Checking nickname…'}
+                    </span>
+                  )}
+                  {!nicknameCheck.checking && nicknameCheck.available === true && (
+                    <span className="text-emerald-600 font-bold">
+                      ✓ {lang === 'fr' ? 'Pseudo disponible' : 'Nickname available'}
+                    </span>
+                  )}
+                  {!nicknameCheck.checking && nicknameCheck.available === false && (
+                    <>
+                      <span className="text-rose-600 font-bold">
+                        {lang === 'fr' ? 'Déjà utilisé. Essayez :' : 'Already taken. Try:'}
+                      </span>
+                      {nicknameCheck.suggestions.map((suggestion) => (
+                        <button
+                          key={suggestion}
+                          type="button"
+                          onClick={() => setSimpleForm((prev) => ({ ...prev, nickname: suggestion }))}
+                          className="px-2 py-0.5 rounded-full border border-[#FF4A70] text-[#FF4A70] font-bold cursor-pointer"
+                        >
+                          {suggestion}
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
             </div>
 
             <div>
@@ -772,60 +852,32 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
             {step === 1 && (
               <form onSubmit={handleStep1Next} className="space-y-3.5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                      {lang === 'fr' ? 'Nom Complet' : 'Full Name'}
-                    </label>
-                    <div className="relative">
-                      <User size={14} className="absolute left-3 top-3 text-[#8A767E]" />
-                      <input
-                        type="text"
-                        required
-                        value={formData.fullName}
-                        onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                        placeholder="e.g. Sarah Nfor"
-                        className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                      {lang === 'fr' ? 'Pseudo public' : 'Display Name'}
-                    </label>
+                <div>
+                  <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                    {lang === 'fr' ? 'Nom Complet (comme sur votre carte d’identité)' : 'Full Name (exactly as on your ID card)'}
+                  </label>
+                  <div className="relative">
+                    <User size={14} className="absolute left-3 top-3 text-[#8A767E]" />
                     <input
                       type="text"
                       required
-                      value={formData.displayName}
-                      onChange={(e) => setFormData({ ...formData, displayName: e.target.value })}
-                      placeholder="e.g. Sarah"
-                      className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 px-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
+                      value={formData.fullName}
+                      onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                      placeholder="e.g. Sarah Nfor"
+                      className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
                     />
                   </div>
+                  <p className="text-[10px] text-amber-700 mt-1 leading-relaxed">
+                    {lang === 'fr'
+                      ? 'Utilisez exactement les noms figurant sur votre carte d’identité. Si les noms ne correspondent pas lors du KYC, vous pourriez perdre votre compte.'
+                      : 'Use exactly the names shown on your ID card. If the names do not match during KYC, you could lose your account.'}
+                  </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                <div className="grid grid-cols-1 gap-3 items-center">
                   <div>
                     <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                      {lang === 'fr' ? '@Pseudo unique' : 'Unique @username'}
-                    </label>
-                    <div className="relative">
-                      <AtSign size={14} className="absolute left-3 top-3 text-[#8A767E]" />
-                      <input
-                        type="text"
-                        required
-                        value={formData.username}
-                        onChange={(e) => setFormData({ ...formData, username: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })}
-                        placeholder={lang === 'fr' ? 'ex. sarah_nfor' : 'e.g. sarah_nfor'}
-                        className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                      {lang === 'fr' ? 'Photo de Profil (Optionnel)' : 'Profile Photo (Optional)'}
+                      {lang === 'fr' ? 'Photo de Profil (Obligatoire)' : 'Profile Photo (Required)'}
                     </label>
                     <label className="flex items-center gap-2 bg-[#FAF4F0] border border-dashed border-[#E5D7CE] hover:border-[#FF4A70] rounded-xl py-2 px-3 text-xs text-[#5C454F] cursor-pointer transition">
                       <Camera size={14} className="text-[#FF4A70] shrink-0" />
@@ -849,6 +901,11 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                         }}
                       />
                     </label>
+                    <p className="text-[10px] text-[#8A767E] mt-1">
+                      {lang === 'fr'
+                        ? 'Vous pourrez ajouter d’autres photos à votre profil après l’inscription.'
+                        : 'You can add more photos to your profile after registration.'}
+                    </p>
                   </div>
                 </div>
 
@@ -907,58 +964,6 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                         placeholder={`e.g. ${currentCountry.dialCode} 671...`}
                         className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E]"
                       />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                      {lang === 'fr' ? 'Mot de passe (10+ car.)' : 'Password (10+ chars)'}
-                    </label>
-                    <div className="relative">
-                      <Lock size={14} className="absolute left-3 top-3 text-[#8A767E]" />
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        minLength={10}
-                        required={!existingUser}
-                        value={formData.pin}
-                        onChange={(e) => setFormData({ ...formData, pin: e.target.value })}
-                        placeholder="••••••"
-                        className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-9 text-xs text-[#2D151E]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3 top-2.5 text-[#8A767E] cursor-pointer"
-                      >
-                        {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                      {lang === 'fr' ? 'Confirmer le mot de passe' : 'Confirm Password'}
-                    </label>
-                    <div className="relative">
-                      <Lock size={14} className="absolute left-3 top-3 text-[#8A767E]" />
-                      <input
-                        type={showConfirmPassword ? 'text' : 'password'}
-                        minLength={10}
-                        required={!existingUser}
-                        value={formData.confirmPin}
-                        onChange={(e) => setFormData({ ...formData, confirmPin: e.target.value })}
-                        placeholder="••••••"
-                        className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-9 text-xs text-[#2D151E]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                        className="absolute right-3 top-2.5 text-[#8A767E] cursor-pointer"
-                      >
-                        {showConfirmPassword ? <EyeOff size={14} /> : <Eye size={14} />}
-                      </button>
                     </div>
                   </div>
                 </div>
@@ -1137,12 +1142,6 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                     />
                   </div>
                 )}
-
-                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
-                  {lang === 'fr'
-                    ? 'La vérification d’identité (KYC) peut être requise pour certaines fonctionnalités. Les retraits ne sont pas disponibles actuellement.'
-                    : 'Identity verification (KYC) may be required for some features. Withdrawals are not currently available.'}
-                </div>
 
                 <button
                   type="submit"

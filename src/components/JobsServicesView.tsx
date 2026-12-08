@@ -152,6 +152,8 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   // Job Alert Subscription Modal
   const [alertJobTarget, setAlertJobTarget] = useState<JobListing | null>(null);
   const [alertExpertise, setAlertExpertise] = useState('');
+  const [isGeneralAlertOpen, setIsGeneralAlertOpen] = useState(false);
+  const [generalAlertKeywords, setGeneralAlertKeywords] = useState('');
 
   // Share Modal
   const [shareItem, setShareItem] = useState<{ title: string; subtitle: string; url: string } | null>(null);
@@ -387,6 +389,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     };
 
     storage.setJobs([listing, ...jobs]);
+    storage.triggerGeneralJobAlerts(listing);
     if (postingAsPage) {
       storage.triggerPageJobAlerts(listing);
     }
@@ -620,6 +623,18 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     setFeedback(txText('Thank you! Your service review has been saved.', 'Merci ! Votre avis sur ce service a été enregistré.'));
   };
 
+  const handleSubscribeGeneralJobAlerts = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!requireSimpleAccess()) return;
+    const res = storage.subscribeToGeneralJobAlerts(currentUser, generalAlertKeywords);
+    setFeedback(res.message);
+    if (res.success) {
+      setIsGeneralAlertOpen(false);
+      setGeneralAlertKeywords('');
+      onRefreshUser?.();
+    }
+  };
+
   const handleSubscribePageJobAlerts = (e: React.FormEvent) => {
     e.preventDefault();
     if (!alertJobTarget || !alertJobTarget.pageId) return;
@@ -788,14 +803,27 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                 )}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleOpenCreateModal}
-          className="py-2 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white text-xs font-extrabold flex items-center gap-1 shadow-md shadow-rose-500/20 cursor-pointer shrink-0"
-        >
-          <Plus size={14} />
-          <span>{activeTab === 'services' ? txText('Add Service', 'Ajouter Service') : txText('Post Job', 'Publier Offre')}</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (!requireSimpleAccess()) return;
+              setIsGeneralAlertOpen(true);
+            }}
+            className="py-2 px-3 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+          >
+            <BellRing size={14} className="text-[#FF4A70]" />
+            <span>{txText('Job Alerts 500 CFA', 'Alertes 500 CFA')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenCreateModal}
+            className="py-2 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white text-xs font-extrabold flex items-center gap-1 shadow-md shadow-rose-500/20 cursor-pointer"
+          >
+            <Plus size={14} />
+            <span>{activeTab === 'services' ? txText('Add Service', 'Ajouter Service') : txText('Post Job', 'Publier Offre')}</span>
+          </button>
+        </div>
       </div>
 
       {feedback && (
@@ -2027,6 +2055,73 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
         onConfirm={handleConfirmServiceEscrow}
         onCancel={() => setPendingServiceEscrowConfirm(false)}
       />
+
+      {/* MODAL: GENERAL JOB ALERTS SUBSCRIPTION */}
+      {isGeneralAlertOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubscribeGeneralJobAlerts}
+            className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
+              <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
+                <BellRing size={16} className="text-[#FF4A70]" />
+                <span>{txText('Job Alerts', 'Alertes Emploi')}</span>
+              </h3>
+              <button type="button" onClick={() => setIsGeneralAlertOpen(false)} className="cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+            <p className="text-xs text-[#8A767E]">
+              {txText(
+                'Choose job titles or type the work you want. We notify you when a matching job is posted.',
+                'Choisissez des métiers ou écrivez le travail souhaité. Vous serez alerté lorsqu’une offre correspondante sera publiée.'
+              )}
+            </p>
+            {jobs.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {Array.from(
+                  new Set([...jobs.map((j) => j.title), ...jobs.map((j) => j.category)])
+                )
+                  .slice(0, 8)
+                  .map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      onClick={() =>
+                        setGeneralAlertKeywords((prev) =>
+                          prev.includes(suggestion)
+                            ? prev
+                            : [prev, suggestion].filter(Boolean).join(', ').slice(0, 240)
+                        )
+                      }
+                      className="px-2.5 py-1 rounded-full border border-[#E5D7CE] bg-[#FAF4F0] text-[10px] font-bold text-[#5C454F] cursor-pointer"
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+              </div>
+            )}
+            <input
+              type="text"
+              value={generalAlertKeywords}
+              onChange={(e) => setGeneralAlertKeywords(e.target.value)}
+              placeholder={txText('e.g. Delivery Rider, Plumber, React Developer', 'ex. Livreur, Plombier, Développeur React')}
+              className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+            />
+            <div className="p-2.5 rounded-xl bg-[#FAF4F0] border border-[#E5D7CE] text-xs flex justify-between">
+              <span className="text-[#8A767E]">{txText('One-time fee:', 'Frais unique :')}</span>
+              <strong className="text-[#2D151E]">{formatMoney(500, currentUser)}</strong>
+            </div>
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer"
+            >
+              {txText('Activate Job Alerts', 'Activer les Alertes')}
+            </button>
+          </form>
+        </div>
+      )}
 
       {/* MODAL: PAGE JOB ALERTS SUBSCRIPTION */}
       {alertJobTarget && (

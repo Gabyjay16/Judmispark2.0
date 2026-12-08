@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequestGet as configGet } from '../functions/api/auth/config.js';
 import { onRequestPost as googlePost } from '../functions/api/auth/google.js';
+import { onRequestGet as usernameAvailable } from '../functions/api/auth/username-available.js';
 
 const CLIENT_ID = 'test-client-id.apps.googleusercontent.com';
 const TOKEN = 'fake-google-id-token';
@@ -62,6 +63,32 @@ function mockGoogleToken(data) {
   };
   return () => { globalThis.fetch = originalFetch; };
 }
+
+test('username availability endpoint offers alternatives when a nickname is taken', async () => {
+  let calls = 0;
+  const env = {
+    DB: {
+      prepare() {
+        return {
+          bind() { return this; },
+          async first() {
+            calls += 1;
+            return calls === 1 ? { account_id: 'taken' } : null;
+          }
+        };
+      }
+    }
+  };
+  const response = await usernameAvailable({
+    request: new Request('https://judmispark.example/api/auth/username-available?username=Sparky237'),
+    env
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.available, false);
+  assert.equal(body.suggestions.length, 2);
+  assert.ok(body.suggestions.every((value) => value.startsWith('sparky237')));
+});
 
 test('auth config exposes the public Google client id', async () => {
   const response = await configGet({ env: { GOOGLE_CLIENT_ID: CLIENT_ID } });

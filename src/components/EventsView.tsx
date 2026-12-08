@@ -41,7 +41,8 @@ import {
   QrCode,
   Copy,
   Trash2,
-  Building2
+  Building2,
+  Loader2
 } from 'lucide-react';
 
 interface EventsViewProps {
@@ -61,6 +62,14 @@ const CAMEROON_TOWNS: TownLocation[] = [
   'Limbe',
   'Bafoussam'
 ];
+
+const localDateIso = (offsetDays = 0): string => {
+  const date = new Date();
+  date.setDate(date.getDate() + offsetDays);
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+};
 
 export const EventsView: React.FC<EventsViewProps> = ({
   currentUser,
@@ -91,6 +100,8 @@ export const EventsView: React.FC<EventsViewProps> = ({
   const [reminderToast, setReminderToast] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   const [ticketPriceInput, setTicketPriceInput] = useState<string>('0');
+  const [ticketConfirmEvent, setTicketConfirmEvent] = useState<EventItem | null>(null);
+  const [eventGalleryUploading, setEventGalleryUploading] = useState(false);
 
   const myOwnedPages = storage.getSocialPages().filter((p) => p.ownerId === currentUser.id);
   const currencyMeta = getCurrencyMeta(currentUser);
@@ -107,6 +118,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
   const [lightboxImg, setLightboxImg] = useState<string | null>(null);
   const [isEventVoiceOpen, setIsEventVoiceOpen] = useState(false);
   const eventFileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const eventGalleryInputRef = React.useRef<HTMLInputElement | null>(null);
   const eventTypingTimerRef = React.useRef<number | null>(null);
 
   useEffect(() => {
@@ -153,9 +165,9 @@ export const EventsView: React.FC<EventsViewProps> = ({
   const [newEvent, setNewEvent] = useState({
     title: '',
     description: '',
-    startDate: '2026-09-25',
+    startDate: localDateIso(),
     isMultiDay: false,
-    endDate: '2026-09-26',
+    endDate: localDateIso(1),
     time: '20:00',
     town: currentUser.town,
     neighborhood: '',
@@ -164,11 +176,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
     authorType: 'user' as 'user' | 'page',
     selectedPageId: myOwnedPages[0]?.id || '',
     useSpotlight: hasVip,
-    photos: [
-      'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=600&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1528605248644-14dd04022da1?w=600&auto=format&fit=crop&q=80'
-    ] as string[],
+    photos: [] as string[],
     chatMode: 'Open Chat' as 'Open Chat' | 'Creator Only' | 'Disabled'
   });
 
@@ -310,6 +318,19 @@ export const EventsView: React.FC<EventsViewProps> = ({
   };
 
   const openEventChat = (event: EventItem) => {
+    const price = event.ticketPriceCfa ?? (event.ticketPriceSparks || 0) * 500;
+    const held = tickets.some(
+      (ticket) =>
+        ticket.eventId === event.id &&
+        (ticket.status === 'valid' || ticket.status === 'checked_in')
+    );
+    if (price > 0 && event.creatorId !== currentUser.id && !held) {
+      setReminderToast(
+        txText('Buy a ticket to access this event chat.', 'Achetez un billet pour accéder à la discussion.')
+      );
+      setTimeout(() => setReminderToast(null), 3200);
+      return;
+    }
     setActiveChatEvent(event);
     setEventMessages(storage.getEventMessages(event.id));
     setReplyingTo(null);
@@ -329,8 +350,31 @@ export const EventsView: React.FC<EventsViewProps> = ({
     }
   };
 
+  const handleEventGalleryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    const slots = 3 - newEvent.photos.length;
+    if (slots <= 0) {
+      setCreateError(txText('You can add up to 3 event photos.', 'Vous pouvez ajouter jusqu’à 3 photos.'));
+      e.target.value = '';
+      return;
+    }
+    setEventGalleryUploading(true);
+    try {
+      const uploaded = await Promise.all(files.slice(0, slots).map((file) => processAndUploadMediaFile(file)));
+      const urls = uploaded.filter((url): url is string => Boolean(url));
+      setNewEvent((prev) => ({ ...prev, photos: [...prev.photos, ...urls].slice(0, 3) }));
+    } catch {
+      setCreateError(txText('Could not upload those photos. Please try again.', 'Impossible de téléverser ces photos. Réessayez.'));
+    } finally {
+      setEventGalleryUploading(false);
+      e.target.value = '';
+    }
+  };
+
   const handleSendEventMessage = (voiceData?: RecordedAudioData) => {
     if (!activeChatEvent) return;
+    if (!hasPaidEventAccess(activeChatEvent)) return;
     if (!voiceData && !chatInputText.trim() && !eventChatPhoto) return;
 
     const msg: EventChatMessage = {
@@ -367,6 +411,16 @@ export const EventsView: React.FC<EventsViewProps> = ({
   };
 
   const myTickets = tickets.filter((t) => t.holderId === currentUser.id);
+
+  const hasPaidEventAccess = (event: EventItem): boolean => {
+    const price = event.ticketPriceCfa ?? (event.ticketPriceSparks || 0) * 500;
+    if (price <= 0 || event.creatorId === currentUser.id) return true;
+    return myTickets.some(
+      (ticket) =>
+        ticket.eventId === event.id &&
+        (ticket.status === 'valid' || ticket.status === 'checked_in')
+    );
+  };
 
   const handleVerifySubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -460,7 +514,11 @@ export const EventsView: React.FC<EventsViewProps> = ({
             onClick={() => {
               setNewEvent((prev) => ({
                 ...prev,
-                selectedPageId: prev.selectedPageId || myOwnedPages[0]?.id || ''
+                selectedPageId: prev.selectedPageId || myOwnedPages[0]?.id || '',
+                startDate: localDateIso(),
+                endDate: localDateIso(1),
+                isMultiDay: false,
+                photos: []
               }));
               setTicketPriceInput('0');
               setIsCreateModalOpen(true);
@@ -639,7 +697,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => handleGetTicket(event)}
+                      onClick={() => setTicketConfirmEvent(event)}
                       className="flex-1 py-2.5 px-4 rounded-full font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white shadow-md shadow-rose-500/20"
                     >
                       <Ticket size={14} />
@@ -653,16 +711,26 @@ export const EventsView: React.FC<EventsViewProps> = ({
                     </button>
                   )}
 
-                  {event.chatMode !== 'Disabled' && (
-                    <button
-                      type="button"
-                      onClick={() => openEventChat(event)}
-                      className="py-2.5 px-4 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] font-bold text-xs flex items-center gap-1.5 border border-[#E5D7CE] transition cursor-pointer"
-                    >
-                      <MessageSquare size={14} />
-                      <span>{txText('Event Chat', 'Discussion')}</span>
-                    </button>
-                  )}
+                  {event.chatMode !== 'Disabled' &&
+                    (hasPaidEventAccess(event) ? (
+                      <button
+                        type="button"
+                        onClick={() => openEventChat(event)}
+                        className="py-2.5 px-4 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] font-bold text-xs flex items-center gap-1.5 border border-[#E5D7CE] transition cursor-pointer"
+                      >
+                        <MessageSquare size={14} />
+                        <span>{txText('Event Chat', 'Discussion')}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setTicketConfirmEvent(event)}
+                        className="py-2.5 px-3 rounded-full bg-[#FAF4F0] text-[#8A767E] font-bold text-xs flex items-center gap-1.5 border border-[#E5D7CE] cursor-pointer"
+                      >
+                        <Lock size={13} />
+                        <span>{txText('Ticket required', 'Billet requis')}</span>
+                      </button>
+                    ))}
                 </div>
               </div>
             </div>
@@ -1245,6 +1313,59 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                  {txText('Event Photos (up to 3)', 'Photos de l’événement (jusqu’à 3)')}
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {newEvent.photos.map((photo, index) => (
+                    <div key={index} className="relative w-20 h-20 rounded-xl overflow-hidden border border-[#E5D7CE]">
+                      <img src={photo} alt={`Event photo ${index + 1}`} className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewEvent((prev) => ({
+                            ...prev,
+                            photos: prev.photos.filter((_, i) => i !== index)
+                          }))
+                        }
+                        className="absolute top-0.5 right-0.5 p-1 rounded-full bg-black/60 text-white cursor-pointer"
+                      >
+                        <X size={10} />
+                      </button>
+                    </div>
+                  ))}
+                  {newEvent.photos.length < 3 && (
+                    <button
+                      type="button"
+                      disabled={eventGalleryUploading}
+                      onClick={() => eventGalleryInputRef.current?.click()}
+                      className="w-20 h-20 rounded-xl border border-dashed border-[#FF4A70] text-[#FF4A70] flex flex-col items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      {eventGalleryUploading ? (
+                        <Loader2 size={16} className="animate-spin" />
+                      ) : (
+                        <>
+                          <ImageIcon size={16} />
+                          <span className="text-[9px] font-bold">{txText('Add', 'Ajouter')}</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+                <input
+                  ref={eventGalleryInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={handleEventGalleryUpload}
+                  className="hidden"
+                />
+                <p className="text-[10px] text-[#8A767E] mt-1">
+                  {txText('Only the photos you upload will appear on your event.', 'Seules les photos que vous téléversez apparaîtront sur votre événement.')}
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#2D151E] mb-1">
                   {txText('Event Chat Mode', 'Mode de Discussion')}
                 </label>
                 <select
@@ -1302,6 +1423,65 @@ export const EventsView: React.FC<EventsViewProps> = ({
                 {txText('Publish Event', 'Publier l’événement')}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* TICKET PURCHASE CONFIRMATION */}
+      {ticketConfirmEvent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm">
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center gap-2">
+              <Ticket size={18} className="text-[#FF4A70]" />
+              <h3 className="text-sm font-black text-[#2D151E]">
+                {txText('Confirm Ticket', 'Confirmer le billet')}
+              </h3>
+            </div>
+            <div className="space-y-1.5 text-xs text-[#8A767E]">
+              <p>
+                <span className="font-bold text-[#2D151E]">{txText('Event:', 'Événement :')} </span>
+                {ticketConfirmEvent.title}
+              </p>
+              <p>
+                <span className="font-bold text-[#2D151E]">{txText('Amount:', 'Montant :')} </span>
+                {(ticketConfirmEvent.ticketPriceCfa ?? (ticketConfirmEvent.ticketPriceSparks || 0) * 500) > 0
+                  ? formatMoney(
+                      ticketConfirmEvent.ticketPriceCfa ?? (ticketConfirmEvent.ticketPriceSparks || 0) * 500,
+                      currentUser
+                    )
+                  : txText('Free', 'Gratuit')}
+              </p>
+              <p>
+                <span className="font-bold text-[#2D151E]">{txText('Available balance:', 'Solde disponible :')} </span>
+                {formatMoney(storage.calculateAvailableBalanceCfa(currentUser.id), currentUser)}
+              </p>
+            </div>
+            <p className="text-[11px] text-[#8A767E]">
+              {txText(
+                'Ticket purchases are final. Confirm that the event and amount are correct.',
+                'Les achats de billets sont définitifs. Vérifiez l’événement et le montant.'
+              )}
+            </p>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setTicketConfirmEvent(null)}
+                className="flex-1 py-2.5 rounded-full border border-[#E5D7CE] bg-[#FAF4F0] text-[#5C454F] font-bold text-xs cursor-pointer"
+              >
+                {txText('Cancel', 'Annuler')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = ticketConfirmEvent;
+                  setTicketConfirmEvent(null);
+                  handleGetTicket(target);
+                }}
+                className="flex-1 py-2.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-bold text-xs cursor-pointer"
+              >
+                {txText('Confirm & Pay', 'Confirmer et payer')}
+              </button>
+            </div>
           </div>
         </div>
       )}

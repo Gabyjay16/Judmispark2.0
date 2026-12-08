@@ -27,6 +27,8 @@ function cleanText(value, max = 500) {
 function safeHttpsUrl(value, max = 2048) {
   const raw = cleanText(value, max);
   if (!raw) return '';
+  // Media uploaded through this app is served from a private /api/media route.
+  if (/^\/api\/media\/[A-Za-z0-9_-]{1,200}(?:\?.*)?$/.test(raw)) return raw;
   try {
     const url = new URL(raw);
     return url.protocol === 'https:' ? url.toString() : '';

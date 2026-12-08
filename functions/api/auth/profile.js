@@ -14,6 +14,7 @@ function cleanText(value, max = 500) {
 function safeHttpsUrl(value) {
   const raw = cleanText(value, 2048);
   if (!raw) return '';
+  if (/^\/api\/media\/[A-Za-z0-9_-]{1,200}(?:\?.*)?$/.test(raw)) return raw;
   try {
     const url = new URL(raw);
     return url.protocol === 'https:' ? url.toString() : '';

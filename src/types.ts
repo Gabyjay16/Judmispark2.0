@@ -451,11 +451,12 @@ export interface JobListing {
 
 export interface JobNotificationSubscription {
   id: string;
-  pageId: string;
-  pageName: string;
+  pageId?: string;
+  pageName?: string;
   userId: string;
   expertise: string;
   feePaidCfa: number;
+  scope?: 'page' | 'general';
   active?: boolean;
   createdAt: string;
 }

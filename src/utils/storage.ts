@@ -3351,7 +3351,18 @@ class StorageManager {
 
   // ======================== 8. JOBS & WORKER SERVICES ========================
   getJobs(): JobListing[] {
-    return this.getItem<JobListing[]>(STORAGE_KEYS.JOBS, []);
+    const jobs = this.getItem<JobListing[]>(STORAGE_KEYS.JOBS, []);
+    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    let changed = false;
+    const updated = jobs.map((job) => {
+      if (job.status === 'active' && new Date(job.createdAt).getTime() < weekAgo) {
+        changed = true;
+        return { ...job, status: 'inactive' as const };
+      }
+      return job;
+    });
+    if (changed) this.setJobs(updated);
+    return updated;
   }
 
   setJobs(jobs: JobListing[]): void {
@@ -3569,6 +3580,79 @@ class StorageManager {
           createdAt: new Date().toISOString()
         });
       }
+    });
+  }
+
+  subscribeToGeneralJobAlerts(
+    user: UserProfile,
+    keywords: string
+  ): { success: boolean; message: string; subscription?: JobNotificationSubscription } {
+    const feeCfa = 500;
+    const cleanKeywords = keywords.trim().replace(/\s+/g, ' ').slice(0, 240);
+    if (!cleanKeywords) {
+      return { success: false, message: 'Enter the job titles or skills you want alerts for.' };
+    }
+    const existing = this.getJobNotificationSubscriptions(user.id).find(
+      (sub) => sub.scope === 'general' && sub.expertise.toLowerCase() === cleanKeywords.toLowerCase() && sub.active
+    );
+    if (existing) return { success: false, message: 'You already have this job alert.' };
+    if (this.calculateAvailableBalanceCfa(user.id) < feeCfa) {
+      return { success: false, message: 'You need 500 CFA available to activate job alerts.' };
+    }
+
+    const now = new Date().toISOString();
+    const sub: JobNotificationSubscription = {
+      id: `job_sub_general_${Date.now()}`,
+      userId: user.id,
+      expertise: cleanKeywords,
+      feePaidCfa: feeCfa,
+      scope: 'general',
+      active: true,
+      createdAt: now
+    };
+    const all = this.getJobNotificationSubscriptions();
+    all.unshift(sub);
+    this.setItem(STORAGE_KEYS.JOB_ALERT_SUBS, all);
+    this.addTransaction({
+      id: `tx_gjob_alert_${Date.now()}`,
+      walletId: user.walletId,
+      userId: user.id,
+      transactionType: 'PAYMENT',
+      sparks: 1,
+      cfaAmount: feeCfa,
+      reference: `JALERT-${Date.now().toString().slice(-5)}`,
+      provider: 'INTERNAL',
+      status: 'COMPLETED',
+      note: `Job alerts: ${cleanKeywords}`,
+      createdAt: now
+    });
+    return { success: true, message: `Job alerts activated for "${cleanKeywords}" (500 CFA).` };
+  }
+
+  triggerGeneralJobAlerts(job: JobListing): void {
+    const subs = this.getJobNotificationSubscriptions().filter((sub) => sub.active && sub.scope === 'general');
+    if (!subs.length) return;
+    const jobText = `${job.title} ${job.category} ${job.description}`.toLowerCase();
+    subs.forEach((sub) => {
+      if (sub.userId === job.ownerId) return;
+      const terms = sub.expertise
+        .split(/[,;]+/)
+        .map((term) => term.trim().toLowerCase())
+        .filter(Boolean);
+      const matches = terms.some(
+        (term) => term === 'all' || term === 'all jobs' || jobText.includes(term)
+      );
+      if (!matches) return;
+      this.addNotification({
+        id: `notif_gjob_${Date.now()}_${sub.userId}`,
+        userId: sub.userId,
+        title: '💼 Job Alert Match',
+        message: `A new job "${job.title}" (${job.town}) matches your alert "${sub.expertise}".`,
+        type: 'job_alert',
+        relatedId: job.id,
+        read: false,
+        createdAt: new Date().toISOString()
+      });
     });
   }
 
