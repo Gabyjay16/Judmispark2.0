@@ -1,0 +1,209 @@
+// Minimal RFC 8291 (aes128gcm) Web Push implementation using Web Crypto only,
+// so it runs inside Cloudflare Pages Functions without Node dependencies.
+
+const encoder = new TextEncoder();
+
+function base64UrlToBytes(value) {
+  if (typeof value !== 'string') return new Uint8Array();
+  const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+function bytesToBase64Url(bytes) {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function concatBytes(...arrays) {
+  const total = arrays.reduce((sum, array) => sum + array.length, 0);
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const array of arrays) {
+    result.set(array, offset);
+    offset += array.length;
+  }
+  return result;
+}
+
+async function hkdf(salt, ikm, info, length) {
+  const key = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'HKDF', hash: 'SHA-256', salt, info },
+    key,
+    length * 8
+  );
+  return new Uint8Array(bits);
+}
+
+async function vapidAuthorization(env, audience) {
+  if (!env.VAPID_PRIVATE_KEY || !env.VAPID_PUBLIC_KEY) return null;
+  const header = bytesToBase64Url(encoder.encode(JSON.stringify({ alg: 'ES256', typ: 'JWT' })));
+  const payload = bytesToBase64Url(encoder.encode(JSON.stringify({
+    aud: audience,
+    exp: Math.floor(Date.now() / 1000) + 43200,
+    sub: 'mailto:admin@judmispark.pages.dev'
+  })));
+  const signingInput = `${header}.${payload}`;
+  let privateJwk;
+  try {
+    privateJwk = JSON.parse(env.VAPID_PRIVATE_KEY);
+  } catch {
+    return null;
+  }
+  const privateKey = await crypto.subtle.importKey(
+    'jwk',
+    privateJwk,
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['sign']
+  );
+  const signature = await crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    privateKey,
+    encoder.encode(signingInput)
+  );
+  return `vapid t=${signingInput}.${bytesToBase64Url(new Uint8Array(signature))}, k=${env.VAPID_PUBLIC_KEY}`;
+}
+
+async function encryptPayload(payload, subscription) {
+  const recipientPublic = base64UrlToBytes(subscription.keys.p256dh);
+  const authSecret = base64UrlToBytes(subscription.keys.auth);
+  if (recipientPublic.length !== 65 || authSecret.length !== 16) throw new Error('Invalid subscription keys');
+
+  const recipientKey = await crypto.subtle.importKey(
+    'raw', recipientPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, []
+  );
+  const ephemeral = await crypto.subtle.generateKey(
+    { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']
+  );
+  const senderPublic = new Uint8Array(
+    await crypto.subtle.exportKey('raw', ephemeral.publicKey)
+  );
+  const sharedSecret = new Uint8Array(
+    await crypto.subtle.deriveBits({ name: 'ECDH', public: recipientKey }, ephemeral.privateKey, 256)
+  );
+
+  const info = concatBytes(
+    encoder.encode('WebPush: info\0'),
+    recipientPublic,
+    senderPublic
+  );
+  const inputKey = await hkdf(authSecret, sharedSecret, info, 32);
+
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cekNonce = await hkdf(
+    salt,
+    inputKey,
+    encoder.encode('Content-Encoding: aes128gcm\0'),
+    32
+  );
+  const cek = cekNonce.slice(0, 16);
+  const nonce = cekNonce.slice(16, 28);
+
+  const aesKey = await crypto.subtle.importKey('raw', cek, { name: 'AES-GCM' }, false, ['encrypt']);
+  const plaintext = concatBytes(encoder.encode(JSON.stringify(payload)), new Uint8Array([2]));
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, aesKey, plaintext)
+  );
+
+  const recordSize = new Uint8Array(4);
+  new DataView(recordSize.buffer).setUint32(0, 4096, false);
+
+  return concatBytes(
+    salt,
+    recordSize,
+    new Uint8Array([senderPublic.length]),
+    senderPublic,
+    ciphertext
+  );
+}
+
+export async function sendWebPush(subscription, payload, env) {
+  if (!subscription?.endpoint || !subscription?.keys?.p256dh || !subscription?.keys?.auth) {
+    return { ok: false, status: 400 };
+  }
+  let audience;
+  try {
+    audience = new URL(subscription.endpoint).origin;
+  } catch {
+    return { ok: false, status: 400 };
+  }
+  const authorization = await vapidAuthorization(env, audience);
+  if (!authorization) return { ok: false, status: 503, reason: 'VAPID keys missing' };
+
+  const body = await encryptPayload(payload, subscription);
+  try {
+    const response = await fetch(subscription.endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: authorization,
+        'Content-Type': 'application/webpush+json',
+        'Content-Encoding': 'aes128gcm',
+        TTL: '86400',
+        Urgency: 'normal'
+      },
+      body
+    });
+    if (response.status === 404 || response.status === 410) return { ok: false, status: response.status, expired: true };
+    return { ok: response.ok, status: response.status };
+  } catch {
+    return { ok: false, status: 502 };
+  }
+}
+
+export async function notifyUser(env, appUserId, payload) {
+  const subs = await env.DB.prepare(
+    'SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE app_user_id = ?'
+  ).bind(appUserId).all();
+
+  const type = String(payload.type || 'general').slice(0, 60);
+  const displayTitle = String(payload.senderName || payload.title || 'JudmiSpark').slice(0, 200);
+  const displayBody = String(payload.preview || payload.body || '').slice(0, 500);
+  const pushPayload = {
+    title: displayTitle,
+    body: displayBody,
+    senderName: displayTitle,
+    fullBody: String(payload.fullBody || payload.body || '').slice(0, 2000),
+    conversationId: String(payload.conversationId || '').slice(0, 200),
+    tag: String(payload.tag || `judmi-${type}`).slice(0, 200),
+    url: String(payload.url || '/').slice(0, 500),
+    type
+  };
+
+  let delivered = 0;
+  for (const sub of subs.results || []) {
+    const result = await sendWebPush(
+      { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+      pushPayload,
+      env
+    );
+    if (result.ok) delivered += 1;
+    if (result.expired) {
+      await env.DB.prepare('DELETE FROM push_subscriptions WHERE id = ?').bind(sub.id).run();
+    }
+  }
+
+  await env.DB.prepare(
+    `INSERT INTO push_notifications
+     (id, app_user_id, title, body, url, type, created_at, delivered, sender_name, full_body, conversation_id, tag)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).bind(
+    crypto.randomUUID(),
+    appUserId,
+    displayTitle,
+    displayBody,
+    pushPayload.url,
+    type,
+    new Date().toISOString(),
+    delivered > 0 ? 1 : 0,
+    pushPayload.senderName,
+    pushPayload.fullBody,
+    pushPayload.conversationId || null,
+    pushPayload.tag
+  ).run();
+
+  return { delivered, subscriptions: (subs.results || []).length };
+}

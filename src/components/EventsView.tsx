@@ -8,6 +8,7 @@ import {
   ChatReplyQuote
 } from '../types';
 import { storage } from '../utils/storage';
+import { pushNotifications } from '../utils/pushNotifications';
 import { realtime } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
 import { PresenceBadge } from './PresenceBadge';
@@ -392,6 +393,16 @@ export const EventsView: React.FC<EventsViewProps> = ({
     };
 
     storage.addEventMessage(msg);
+    activeChatEvent.joinedUserIds
+      .filter((id) => id !== currentUser.id)
+      .forEach((userId) => {
+        void pushNotifications.notifyMessage({
+          userId,
+          senderName: currentUser.displayName,
+          text: chatInputText.trim() || (voiceData ? '🎙️ Voice note' : '📷 Photo'),
+          conversationId: `event_${activeChatEvent.id}`
+        });
+      });
     if (eventTypingTimerRef.current) window.clearTimeout(eventTypingTimerRef.current);
     realtime.sendTyping(
       `event_${activeChatEvent.id}`,

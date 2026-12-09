@@ -11,6 +11,7 @@ import {
   SocialPage
 } from '../types';
 import { storage } from '../utils/storage';
+import { pushNotifications } from '../utils/pushNotifications';
 import { realtime } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
 import { PresenceBadge } from './PresenceBadge';
@@ -389,6 +390,18 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     };
 
     storage.setJobs([listing, ...jobs]);
+    void fetch('/api/job-alerts/publish', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jobId: listing.id,
+        title: listing.title,
+        description: listing.description,
+        category: listing.category,
+        town: listing.town
+      })
+    }).catch(() => undefined);
     storage.triggerGeneralJobAlerts(listing);
     if (postingAsPage) {
       storage.triggerPageJobAlerts(listing);
@@ -629,6 +642,12 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     const res = storage.subscribeToGeneralJobAlerts(currentUser, generalAlertKeywords);
     setFeedback(res.message);
     if (res.success) {
+      void fetch('/api/job-alerts/subscribe', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keywords: generalAlertKeywords })
+      }).catch(() => undefined);
       setIsGeneralAlertOpen(false);
       setGeneralAlertKeywords('');
       onRefreshUser?.();
@@ -738,6 +757,12 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
     const recipientId =
       activeThread.ownerId === currentUser.id ? activeThread.applicantId : activeThread.ownerId;
+    void pushNotifications.notifyMessage({
+      userId: recipientId,
+      senderName: currentUser.displayName,
+      text: summaryText,
+      conversationId: activeThread.id
+    });
     storage.addNotification({
       id: `notif_inq_${Date.now()}`,
       userId: recipientId,

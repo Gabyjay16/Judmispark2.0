@@ -8,6 +8,7 @@ import {
 import { storage } from '../utils/storage';
 import { realtime, useUserPresence } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
+import { pushNotifications } from '../utils/pushNotifications';
 import { useTranslation } from '../utils/i18n';
 import { PresenceBadge } from './PresenceBadge';
 import { AudioPlayer } from './AudioPlayer';
@@ -192,6 +193,12 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     setReplyingTo(null);
     loadMessages();
     onRefresh();
+    void pushNotifications.notifyMessage({
+      userId: otherUser.id,
+      senderName: currentUser.displayName,
+      text: newMsg.text || (newMsg.imageUrl ? '📷 Photo' : 'New message'),
+      conversationId: currentConv.id
+    });
   };
 
   const handleSendVoiceNote = (voiceData: RecordedAudioData) => {
@@ -248,6 +255,12 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       relatedId: currentConv.id,
       read: false,
       createdAt: new Date().toISOString()
+    });
+    void pushNotifications.notifyMessage({
+      userId: otherUser.id,
+      senderName: currentUser.displayName,
+      text: '🎙️ Voice note',
+      conversationId: currentConv.id
     });
   };
 

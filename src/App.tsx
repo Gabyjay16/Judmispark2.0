@@ -388,6 +388,26 @@ export default function App() {
         setIsLoggedIn(true);
         if (user.preferredLanguage) setLanguage(user.preferredLanguage);
         refreshData(user);
+        void fetch('/api/push/notifications', { credentials: 'same-origin', cache: 'no-store' })
+          .then((response) => response.json().catch(() => ({})))
+          .then((data) => {
+            if (cancelled || !Array.isArray(data?.notifications)) return;
+            const existing = new Set(storage.getNotifications().map((item) => item.id));
+            data.notifications.forEach((item: any) => {
+              if (existing.has(item.id)) return;
+              storage.addNotification({
+                id: item.id,
+                userId: user.id,
+                title: item.senderName || item.title,
+                message: item.fullBody || item.body,
+                type: item.type,
+                relatedId: item.conversationId || item.url || undefined,
+                read: false,
+                createdAt: item.createdAt
+              });
+            });
+          })
+          .catch(() => undefined);
       })
       .catch(() => {
         // Stay in guest mode if session verification is unavailable.

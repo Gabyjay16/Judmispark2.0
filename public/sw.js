@@ -33,12 +33,20 @@ self.addEventListener('push', (event) => {
 
   const options = {
     body: data.body,
-    icon: data.icon || '/icon.svg',
-    badge: data.badge || '/icon.svg',
-    tag: data.tag || 'judmispark-alert',
-    vibrate: [200, 100, 200],
+    icon: data.icon || '/pwa-192x192.png',
+    badge: data.badge || '/pwa-192x192.png',
+    tag: data.tag || `judmi-${data.type || 'general'}`,
+    renotify: true,
+    vibrate: data.type === 'message' ? [120, 80, 120] : [200, 100, 200],
+    actions: data.type === 'message'
+      ? [{ action: 'open', title: 'Open chat' }]
+      : [{ action: 'open', title: 'View' }],
     data: {
-      url: data.url || '/'
+      url: data.url || '/',
+      fullBody: data.fullBody || data.body,
+      senderName: data.senderName || data.title,
+      conversationId: data.conversationId || '',
+      type: data.type || 'general'
     }
   };
 
@@ -50,6 +58,8 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
   const targetUrl = (event.notification.data && event.notification.data.url) ? event.notification.data.url : '/';
+  const conversationId = event.notification.data?.conversationId || '';
+  const finalUrl = conversationId ? `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}conversation=${encodeURIComponent(conversationId)}` : targetUrl;
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
@@ -59,7 +69,7 @@ self.addEventListener('notificationclick', (event) => {
         }
       }
       if (clients.openWindow) {
-        return clients.openWindow(targetUrl);
+        return clients.openWindow(finalUrl);
       }
     })
   );

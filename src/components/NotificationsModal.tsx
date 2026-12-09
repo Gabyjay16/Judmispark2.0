@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { InAppNotification } from '../types';
 import { notificationService, NotificationSettings } from '../utils/notificationService';
+import { pushNotifications } from '../utils/pushNotifications';
 import { useTranslation } from '../utils/i18n';
 import { 
   Bell, 
@@ -43,11 +44,27 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   const [testCountdown, setTestCountdown] = useState<number | null>(null);
   const [isIframe, setIsIframe] = useState<boolean>(false);
   const [showSettings, setShowSettings] = useState<boolean>(false);
+  const [backgroundEnabled, setBackgroundEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMessage, setPushMessage] = useState<string | null>(null);
+  const [expandedIds, setExpandedIds] = useState<string[]>([]);
 
   useEffect(() => {
     setPermission(notificationService.getPermission());
     setIsIframe(notificationService.isInsideIframe());
+    void pushNotifications.isEnabled().then(setBackgroundEnabled);
   }, []);
+
+  const handleToggleBackground = async () => {
+    setPushBusy(true);
+    setPushMessage(null);
+    const result = backgroundEnabled
+      ? await pushNotifications.disable()
+      : await pushNotifications.enable();
+    setPushMessage(result.message);
+    setBackgroundEnabled(result.success ? !backgroundEnabled : backgroundEnabled);
+    setPushBusy(false);
+  };
 
   const handleRequestPermission = async () => {
     const res = await notificationService.requestPermission();
@@ -295,13 +312,34 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
             </div>
 
             <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-3 text-[11px] text-[#8A767E]">
-              <p className="font-semibold text-[#2D151E]">{txText('Notification availability', 'Disponibilité des notifications')}</p>
-              <p className="mt-1 text-[10px] leading-relaxed">
-                {txText(
-                  'Browser notifications are available while Judmi is open. Server-backed push delivery and background notifications are not enabled yet.',
-                  'Les notifications du navigateur sont disponibles lorsque Judmi est ouvert. Les notifications push côté serveur et en arrière-plan ne sont pas encore activées.'
-                )}
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="font-semibold text-[#2D151E]">{txText('Background notifications', 'Notifications en arrière-plan')}</p>
+                  <p className="mt-0.5 text-[10px] leading-relaxed">
+                    {txText(
+                      'Receive job alerts and other updates even when Judmi is closed.',
+                      'Recevez les alertes emploi et autres mises à jour même lorsque Judmi est fermé.'
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleToggleBackground}
+                  disabled={pushBusy || !pushNotifications.isSupported()}
+                  className={`shrink-0 px-3 py-1.5 rounded-full text-[10px] font-black cursor-pointer disabled:opacity-50 ${
+                    backgroundEnabled
+                      ? 'bg-emerald-100 text-emerald-700 border border-emerald-300'
+                      : 'bg-[#2D151E] text-white'
+                  }`}
+                >
+                  {pushBusy
+                    ? txText('Please wait…', 'Veuillez patienter…')
+                    : backgroundEnabled
+                    ? txText('On', 'Activé')
+                    : txText('Turn on', 'Activer')}
+                </button>
+              </div>
+              {pushMessage && <p className="mt-2 text-[10px] text-[#FF4A70]">{pushMessage}</p>}
             </div>
           </div>
         ) : (
@@ -329,14 +367,16 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
             ) : (
               notifications.map(notif => {
                 const dest = getDestinationLabel(notif.type, notif.relatedId);
+                const expanded = expandedIds.includes(notif.id);
                 return (
-                  <button
+                  <div
                     key={notif.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => handleCardClick(notif)}
                     className={`w-full text-left bg-white border p-3 rounded-2xl flex items-start gap-3 transition cursor-pointer active:scale-[0.98] ${
-                      !notif.read 
-                        ? 'border-[#FF4A70]/30 shadow-xs' 
+                      !notif.read
+                        ? 'border-[#FF4A70]/30 shadow-xs'
                         : 'border-[#EFE3DB] hover:border-[#E5D7CE]'
                     }`}
                   >
@@ -354,17 +394,29 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                           <ArrowUpRight size={9} />
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#5C454F] leading-normal line-clamp-2">{notif.message}</p>
+                      <p className={`text-[11px] text-[#5C454F] leading-normal ${expanded ? 'whitespace-pre-wrap' : 'line-clamp-2'}`}>
+                        {notif.message}
+                      </p>
                       <div className="flex items-center justify-between mt-1 pt-0.5 text-[9px] text-[#8A767E]">
                         <span>
                           {new Date(notif.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </span>
-                        <span className="text-[#FF4A70] font-semibold flex items-center gap-0.5">
-                          {txText('Tap to view', 'Appuyer pour voir')} <ChevronRight size={10} />
-                        </span>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setExpandedIds((prev) =>
+                              expanded ? prev.filter((id) => id !== notif.id) : [...prev, notif.id]
+                            );
+                          }}
+                          className="text-[#FF4A70] font-semibold flex items-center gap-0.5 cursor-pointer"
+                        >
+                          {expanded ? txText('Show less', 'Réduire') : txText('Expand', 'Déplier')}
+                          <ChevronRight size={10} className={expanded ? 'rotate-90' : ''} />
+                        </button>
                       </div>
                     </div>
-                  </button>
+                  </div>
                 );
               })
             )}
