@@ -9,7 +9,6 @@ import {
   PassengerRating
 } from '../types';
 import { storage } from '../utils/storage';
-import { pushNotifications } from '../utils/pushNotifications';
 import { realtime } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
 import { useTranslation } from '../utils/i18n';
@@ -637,11 +636,15 @@ export const TravelView: React.FC<TravelViewProps> = ({
     };
     storage.addTripChatMessage(msg);
     if (recipientId) {
-      void pushNotifications.notifyMessage({
+      storage.addNotification({
+        id: `notif_trip_${Date.now()}`,
         userId: recipientId,
-        senderName: currentUser.displayName,
-        text: msg.text || (voiceData ? '🎙️ Voice note' : '📷 Photo'),
-        conversationId: `ride_${ride.id}_${channel}`
+        title: currentUser.displayName,
+        message: msg.text || (voiceData ? '🎙️ Voice note' : '📷 Photo'),
+        type: 'message',
+        relatedId: `ride_${ride.id}_${channel}`,
+        read: false,
+        createdAt: new Date().toISOString()
       });
     }
     if (rideTypingTimerRef.current) window.clearTimeout(rideTypingTimerRef.current);

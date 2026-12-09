@@ -937,6 +937,42 @@ class StorageManager {
     const list = this.getNotifications();
     list.unshift(notif);
     this.setNotifications(list);
+
+    // Mirror every locally-generated notification to the server so it can be
+    // delivered as a Web Push even when the recipient's app is closed.
+    // Server-synced notifications (UUID ids) are skipped to avoid an echo.
+    if (
+      typeof window !== 'undefined' &&
+      notif.userId &&
+      String(notif.id || '').includes('notif_')
+    ) {
+      const current = this.getCurrentUser();
+      if (!current || notif.userId !== current.id) {
+        const rawMessage = String(notif.message || '');
+        const firstLine = rawMessage.split('\n')[0] || '';
+        const senderMatch = firstLine.match(/^([^:]{2,60}):\s*/);
+        const senderName = senderMatch ? senderMatch[1] : String(notif.title || 'JudmiSpark');
+        const preview = (senderMatch ? firstLine.slice(senderMatch[0].length) : firstLine).slice(0, 140) || 'New activity';
+        void fetch('/api/push/notify', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: notif.userId,
+            title: senderName,
+            senderName,
+            preview,
+            body: preview,
+            fullBody: rawMessage.slice(0, 2000),
+            conversationId: notif.relatedId || '',
+            tag: `judmi-${notif.type}-${notif.relatedId || ''}`,
+            type: notif.type,
+            url: '/'
+          })
+        }).catch(() => undefined);
+      }
+    }
+
     this.notifListeners.forEach(cb => {
       try {
         cb(notif);

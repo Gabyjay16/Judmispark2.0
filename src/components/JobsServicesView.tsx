@@ -11,7 +11,6 @@ import {
   SocialPage
 } from '../types';
 import { storage } from '../utils/storage';
-import { pushNotifications } from '../utils/pushNotifications';
 import { realtime } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
 import { PresenceBadge } from './PresenceBadge';
@@ -757,12 +756,6 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
     const recipientId =
       activeThread.ownerId === currentUser.id ? activeThread.applicantId : activeThread.ownerId;
-    void pushNotifications.notifyMessage({
-      userId: recipientId,
-      senderName: currentUser.displayName,
-      text: summaryText,
-      conversationId: activeThread.id
-    });
     storage.addNotification({
       id: `notif_inq_${Date.now()}`,
       userId: recipientId,

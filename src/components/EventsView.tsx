@@ -8,7 +8,6 @@ import {
   ChatReplyQuote
 } from '../types';
 import { storage } from '../utils/storage';
-import { pushNotifications } from '../utils/pushNotifications';
 import { realtime } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
 import { PresenceBadge } from './PresenceBadge';
@@ -396,11 +395,15 @@ export const EventsView: React.FC<EventsViewProps> = ({
     activeChatEvent.joinedUserIds
       .filter((id) => id !== currentUser.id)
       .forEach((userId) => {
-        void pushNotifications.notifyMessage({
+        storage.addNotification({
+          id: `notif_event_msg_${Date.now()}_${userId}`,
           userId,
-          senderName: currentUser.displayName,
-          text: chatInputText.trim() || (voiceData ? '🎙️ Voice note' : '📷 Photo'),
-          conversationId: `event_${activeChatEvent.id}`
+          title: currentUser.displayName,
+          message: chatInputText.trim() || (voiceData ? '🎙️ Voice note' : '📷 Photo'),
+          type: 'message',
+          relatedId: `event_${activeChatEvent.id}`,
+          read: false,
+          createdAt: new Date().toISOString()
         });
       });
     if (eventTypingTimerRef.current) window.clearTimeout(eventTypingTimerRef.current);

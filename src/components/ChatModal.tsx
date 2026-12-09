@@ -8,7 +8,6 @@ import {
 import { storage } from '../utils/storage';
 import { realtime, useUserPresence } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
-import { pushNotifications } from '../utils/pushNotifications';
 import { useTranslation } from '../utils/i18n';
 import { PresenceBadge } from './PresenceBadge';
 import { AudioPlayer } from './AudioPlayer';
@@ -193,11 +192,15 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     setReplyingTo(null);
     loadMessages();
     onRefresh();
-    void pushNotifications.notifyMessage({
+    storage.addNotification({
+      id: `notif_msg_${Date.now()}`,
       userId: otherUser.id,
-      senderName: currentUser.displayName,
-      text: newMsg.text || (newMsg.imageUrl ? '📷 Photo' : 'New message'),
-      conversationId: currentConv.id
+      title: currentUser.displayName,
+      message: newMsg.text || (newMsg.imageUrl ? '📷 Photo' : 'New message'),
+      type: 'message',
+      relatedId: currentConv.id,
+      read: false,
+      createdAt: new Date().toISOString()
     });
   };
 
@@ -255,12 +258,6 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       relatedId: currentConv.id,
       read: false,
       createdAt: new Date().toISOString()
-    });
-    void pushNotifications.notifyMessage({
-      userId: otherUser.id,
-      senderName: currentUser.displayName,
-      text: '🎙️ Voice note',
-      conversationId: currentConv.id
     });
   };
 
