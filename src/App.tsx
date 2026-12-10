@@ -1060,6 +1060,7 @@ export default function App() {
             onOpenChat={(conv, other) => setActiveChat({ conversation: conv, otherUser: other })}
             onOpenProfile={(user) => setActiveProfileDetail(user)}
             onOpenPremium={() => setIsReferralPromoOpen(true)}
+            onUpgradeFullRegistration={() => setRegistrationModal({ open: true, mode: 'upgrade' })}
           />
         )}
 

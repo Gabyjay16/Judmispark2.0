@@ -220,16 +220,10 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     return true;
   };
 
-  const requireFullAccess = (): boolean => {
-    if (isGuest || currentUser.registrationTier === 'simple') {
-      onRequireRegistration?.('full');
-      return false;
-    }
-    return true;
-  };
-
   const handleOpenCreateModal = () => {
-    if (!requireFullAccess()) return;
+    // Posting jobs/services only needs a signed-in (simple) account.
+    // Full registration is reserved for Match interactions.
+    if (!requireSimpleAccess()) return;
     if (activeTab === 'services') {
       setIsCreatingService(true);
     } else {
@@ -803,43 +797,47 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   return (
     <div className="max-w-md md:max-w-2xl mx-auto w-full px-4 py-3 space-y-4 pb-24">
       {/* Header */}
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <h2 className="text-lg font-black text-[#2D151E] flex items-center gap-2">
-            <Briefcase size={18} className="text-[#FF4A70]" />
-            <span>{txText('Jobs & Services', 'Emplois & Services')}</span>
-          </h2>
-          <p className="text-[11px] text-[#8A767E]">
-            {isGuest
-              ? txText(
-                  'Public job & artisan marketplace • Register to apply, save, or hire',
-                  'Marché public d’emplois & artisans • Inscrivez-vous pour postuler, sauvegarder ou engager'
-                )
-              : txText(
-                  'Escrow-protected work & isolated job inquiries',
-                  'Missions protégées par séquestre & discussions pro séparées'
-                )}
-          </p>
+      <div className="space-y-3">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-2xl bg-[#FFF0F2] border border-[#FFE0E4] flex items-center justify-center shrink-0">
+            <Briefcase size={20} className="text-[#FF4A70]" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-lg font-black text-[#2D151E] leading-tight">
+              {txText('Jobs & Services', 'Emplois & Services')}
+            </h2>
+            <p className="text-[11px] text-[#8A767E] leading-snug">
+              {isGuest
+                ? txText(
+                    'Public job & artisan marketplace • Register to apply, save, or hire',
+                    'Marché public d’emplois & artisans • Inscrivez-vous pour postuler, sauvegarder ou engager'
+                  )
+                : txText(
+                    'Escrow-protected work & isolated job inquiries',
+                    'Missions protégées par séquestre & discussions pro séparées'
+                  )}
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => {
               if (!requireSimpleAccess()) return;
               setIsGeneralAlertOpen(true);
             }}
-            className="py-2 px-3 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+            className="py-2.5 px-3 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer truncate"
           >
-            <BellRing size={14} className="text-[#FF4A70]" />
-            <span>{txText('Job Alerts 500 CFA', 'Alertes 500 CFA')}</span>
+            <BellRing size={14} className="text-[#FF4A70] shrink-0" />
+            <span className="truncate">{txText('Job Alerts 500 CFA', 'Alertes 500 CFA')}</span>
           </button>
           <button
             type="button"
             onClick={handleOpenCreateModal}
-            className="py-2 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white text-xs font-extrabold flex items-center gap-1 shadow-md shadow-rose-500/20 cursor-pointer"
+            className="py-2.5 px-3 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-md shadow-rose-500/20 cursor-pointer truncate"
           >
-            <Plus size={14} />
-            <span>{activeTab === 'services' ? txText('Add Service', 'Ajouter Service') : txText('Post Job', 'Publier Offre')}</span>
+            <Plus size={14} className="shrink-0" />
+            <span className="truncate">{activeTab === 'services' ? txText('Add Service', 'Ajouter Service') : txText('Post Job', 'Publier Offre')}</span>
           </button>
         </div>
       </div>

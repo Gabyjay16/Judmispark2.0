@@ -343,6 +343,18 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   };
 
   const handleSuperLike = (target: UserProfile) => {
+    if (currentUser.registrationTier !== 'full') {
+      setFeedbackToast({
+        id: Date.now(),
+        type: 'removed',
+        title: txText('Full registration required', 'Inscription complète requise'),
+        subtitle: txText(
+          'Complete full registration to like and match with people',
+          'Terminez l’inscription complète pour aimer et matcher avec les gens'
+        )
+      });
+      return;
+    }
     storage.addSwipedId(target.id);
     setLikedProfileIds(prev => new Set(prev).add(target.id));
     storage.addLike(currentUser.id, target.id, 'super_like');
@@ -415,6 +427,19 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
   const handleInteraction = (type: 'like' | 'pass') => {
     if (!currentProfile) return;
+
+    if (type === 'like' && currentUser.registrationTier !== 'full') {
+      setFeedbackToast({
+        id: Date.now(),
+        type: 'removed',
+        title: txText('Full registration required', 'Inscription complète requise'),
+        subtitle: txText(
+          'Complete full registration to like and match with people',
+          'Terminez l’inscription complète pour aimer et matcher avec les gens'
+        )
+      });
+      return;
+    }
 
     if (type === 'pass') {
       const removedName = currentProfile.displayName;
@@ -635,6 +660,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
           {/* Compact Card Body with Voice Note & Interests so full card fits on screen */}
           <div className="p-2.5 space-y-1.5 bg-white shrink-0 flex flex-col justify-between">
+            {currentProfile.registrationTier === 'full' ? (
+              <>
             {/* Permanent Voice Introduction Player */}
             <div>
               <AudioPlayer
@@ -671,6 +698,24 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 </span>
               )}
             </div>
+
+              </>
+            ) : (
+              <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 space-y-1">
+                <p className="text-[11px] font-bold text-amber-900">
+                  {txText('Not fully registered yet', 'Pas encore inscrit complètement')}
+                </p>
+                <p className="text-[10px] text-amber-800 leading-relaxed">
+                  {txText(
+                    'This person has not completed full registration yet, so their voice introduction and other details are not available. You can still like their profile.',
+                    'Cette personne n’a pas encore terminé son inscription complète, donc sa présentation vocale et les autres détails ne sont pas disponibles. Vous pouvez toujours aimer son profil.'
+                  )}
+                </p>
+                <p className="text-[10px] font-semibold text-[#8A767E]">
+                  📍 {currentProfile.town}
+                </p>
+              </div>
+            )}
 
             {/* Action Buttons: Rewind, Pass (X), Super Like, Next, Gift, Like (Heart) */}
             <div className="flex items-center justify-center gap-2 pt-1 border-t border-[#F2E7DF]">

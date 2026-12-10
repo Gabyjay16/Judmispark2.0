@@ -89,6 +89,9 @@ export async function onRequestPut({ request, env }) {
     ? input.videos.slice(0, 2).map(cleanProfileVideo).filter(Boolean)
     : (Array.isArray(oldProfile.videos) ? oldProfile.videos : []);
 
+  const registrationVoiceUrl =
+    safeHttpsUrl(input.registrationVoiceUrl) || oldProfile.registrationVoiceUrl || '';
+
   const profile = {
     ...oldProfile,
     fullName,
@@ -112,9 +115,18 @@ export async function onRequestPut({ request, env }) {
     interests,
     relationshipIntention: cleanText(input.relationshipIntention, 100),
     relationshipIntentions: intentions,
-    registrationTier: oldProfile.registrationTier === 'full' ? 'full' : 'simple',
-    registrationVoiceUrl: safeHttpsUrl(input.registrationVoiceUrl),
-    registrationVoiceDuration: Math.min(60, Math.max(0, Number(input.registrationVoiceDuration) || 0)),
+    // Full registration is only granted with a saved voice recording, so the
+    // tier cannot be self-assigned through a bare profile update.
+    registrationTier:
+      oldProfile.registrationTier === 'full' ||
+      (input.registrationTier === 'full' && Boolean(registrationVoiceUrl))
+        ? 'full'
+        : 'simple',
+    registrationVoiceUrl,
+    registrationVoiceDuration: Math.min(
+      60,
+      Math.max(0, Number(input.registrationVoiceDuration) || Number(oldProfile.registrationVoiceDuration) || 0)
+    ),
     registrationVoiceDate: new Date().toISOString()
   };
 

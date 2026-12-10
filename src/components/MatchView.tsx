@@ -35,6 +35,7 @@ interface MatchViewProps {
   onOpenChat: (conversation: MatchConversation, otherUser: UserProfile) => void;
   onOpenProfile: (user: UserProfile) => void;
   onOpenPremium?: () => void;
+  onUpgradeFullRegistration?: () => void;
 }
 
 type MatchesFilterTab = 'all' | 'likes' | 'awaiting' | 'active';
@@ -43,8 +44,10 @@ export const MatchView: React.FC<MatchViewProps> = ({
   currentUser,
   onOpenChat,
   onOpenProfile,
-  onOpenPremium
+  onOpenPremium,
+  onUpgradeFullRegistration
 }) => {
+  const needsFullRegistration = currentUser.registrationTier !== 'full';
   const { lang } = useTranslation();
   const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
   const [matchesList, setMatchesList] = useState<MatchConversation[]>([]);
@@ -641,6 +644,34 @@ export const MatchView: React.FC<MatchViewProps> = ({
       </div>
     );
   };
+
+  if (needsFullRegistration) {
+    return (
+      <div id="match-page-view" className="max-w-md mx-auto w-full px-4 py-3 pb-28">
+        <div className="bg-white border border-[#EFE3DB] rounded-3xl p-6 text-center space-y-3 shadow-sm">
+          <div className="w-14 h-14 rounded-full bg-[#FFF0F2] border border-[#FFE0E4] flex items-center justify-center mx-auto">
+            <Lock size={22} className="text-[#FF4A70]" />
+          </div>
+          <h2 className="text-base font-black text-[#2D151E]">
+            {txText('Full registration required for Match', 'Inscription complète requise pour les matchs')}
+          </h2>
+          <p className="text-xs text-[#8A767E] leading-relaxed">
+            {txText(
+              'Complete full registration to see who liked you and chat with your matches. Other people can still like you and send you messages — you will be notified.',
+              'Terminez l’inscription complète pour voir qui vous a aimé et discuter avec vos matchs. Les autres peuvent toujours vous aimer et vous écrire — vous serez notifié.'
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={onUpgradeFullRegistration}
+            className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-extrabold text-xs cursor-pointer"
+          >
+            {txText('Complete Full Registration', 'Terminer l’inscription complète')}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div id="match-page-view" className="max-w-md mx-auto w-full px-4 py-3 space-y-4 pb-28">

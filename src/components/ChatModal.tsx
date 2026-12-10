@@ -141,6 +141,14 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 
   const handleSendTextMessage = (e: React.FormEvent) => {
     e.preventDefault();
+    if (currentUser.registrationTier !== 'full') {
+      setInlineError(
+        lang === 'fr'
+          ? 'Terminez l’inscription complète pour discuter dans les matchs.'
+          : 'Complete full registration to chat in Match.'
+      );
+      return;
+    }
     if (isBlocked) {
       setInlineError('Messaging is disabled because this user is blocked.');
       return;
@@ -205,6 +213,14 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   };
 
   const handleSendVoiceNote = (voiceData: RecordedAudioData) => {
+    if (currentUser.registrationTier !== 'full') {
+      setInlineError(
+        lang === 'fr'
+          ? 'Terminez l’inscription complète pour discuter dans les matchs.'
+          : 'Complete full registration to chat in Match.'
+      );
+      return;
+    }
     const newMsg: ChatMessage = {
       id: `msg_voice_${Date.now()}`,
       conversationId: currentConv.id,

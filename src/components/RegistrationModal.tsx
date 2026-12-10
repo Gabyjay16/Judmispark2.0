@@ -470,6 +470,30 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       nicknameToUsername(formData.username || finalDisplayName) ||
       `member_${crypto.randomUUID().slice(0, 8).replace(/-/g, '')}`;
     const generatedPassword = `${crypto.randomUUID()}${crypto.randomUUID()}`;
+
+    // The recorded voice is a local blob: URL that the server cannot store.
+    // Upload it to media storage first so the saved URL actually persists.
+    let voiceUrl = recordedVoice.blobUrl;
+    try {
+      const voiceBlob =
+        recordedVoice.blob ||
+        (await (await fetch(recordedVoice.blobUrl)).blob());
+      const voiceFile = new File([voiceBlob], 'registration-voice.webm', {
+        type: voiceBlob.type || 'audio/webm'
+      });
+      voiceUrl = await processAndUploadMediaFile(voiceFile, { publicUpload: true });
+    } catch {
+      voiceUrl = recordedVoice.blobUrl;
+    }
+    if (voiceUrl.startsWith('data:')) {
+      setError(
+        lang === 'fr'
+          ? 'Impossible d’enregistrer votre voix. Vérifiez votre connexion et réessayez.'
+          : 'Could not save your voice recording. Check your connection and try again.'
+      );
+      return;
+    }
+
     const profile = {
       fullName: formData.fullName.trim(),
       displayName: finalDisplayName,
@@ -492,7 +516,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       relationshipIntention: finalIntentionString,
       relationshipIntentions: finalIntentions,
       registrationTier: 'full',
-      registrationVoiceUrl: recordedVoice.blobUrl,
+      registrationVoiceUrl: voiceUrl,
       registrationVoiceDuration: recordedVoice.duration
     };
 
