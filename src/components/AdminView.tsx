@@ -101,6 +101,21 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
   // KYC Inspection / Reject
   const [inspectingKYC, setInspectingKYC] = useState<KYCSubmission | null>(null);
   const [kycRejectReason, setKycRejectReason] = useState('');
+  const [kycReviewingId, setKycReviewingId] = useState<string | null>(null);
+
+  const refreshKycFromServer = async () => {
+    try {
+      const response = await fetch('/api/admin/kyc', { credentials: 'same-origin', cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok && Array.isArray(data?.submissions)) {
+        setKycSubmissions(data.submissions as KYCSubmission[]);
+        return true;
+      }
+    } catch {
+      // Fall back to locally stored submissions.
+    }
+    return false;
+  };
 
   // User search & history modal
   const [userSearch, setUserSearch] = useState('');
@@ -156,6 +171,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
 
   useEffect(() => {
     refreshAll();
+    void refreshKycFromServer();
     const unsub = storage.onNotificationAdded(() => refreshAll());
     const timer = setInterval(() => setAnalytics(storage.getLiveAnalytics()), 15000);
     return () => {
@@ -163,6 +179,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
       clearInterval(timer);
     };
   }, []);
+
+  useEffect(() => {
+    if (activeTab === 'kyc') void refreshKycFromServer();
+  }, [activeTab]);
 
   const handleRequestNotificationPermission = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -245,18 +265,38 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
     refreshAll();
   };
 
-  const handleReviewKYC = (subId: string, approved: boolean) => {
-    void subId;
-    void approved;
-    setInspectingKYC(null);
-    setKycRejectReason('');
-    setBanner({
-      type: 'error',
-      message: txText(
-        'KYC review is unavailable until server-side reviewer permissions are configured.',
-        'La vérification KYC est indisponible jusqu’à la configuration des autorisations serveur.'
-      )
-    });
+  const handleReviewKYC = async (subId: string, approved: boolean) => {
+    if (kycReviewingId) return;
+    setKycReviewingId(subId);
+    try {
+      const response = await fetch(`/api/admin/kyc/${encodeURIComponent(subId)}`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          approved,
+          rejectionReason: approved ? undefined : kycRejectReason.trim() || undefined
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data?.error || 'Could not save this KYC review.');
+      setInspectingKYC(null);
+      setKycRejectReason('');
+      setBanner({
+        type: 'success',
+        message: approved
+          ? txText('KYC approved and the user is now verified.', 'KYC approuvé : l’utilisateur est maintenant vérifié.')
+          : txText('KYC rejected and the user has been notified.', 'KYC rejeté : l’utilisateur a été notifié.')
+      });
+      await refreshKycFromServer();
+    } catch (error) {
+      setBanner({
+        type: 'error',
+        message: error instanceof Error ? error.message : txText('Could not save this KYC review.', 'Impossible d’enregistrer cette vérification KYC.')
+      });
+    } finally {
+      setKycReviewingId(null);
+    }
   };
 
   const handleResolveEscrowDispute = (esc: EscrowContract) => {
@@ -1176,8 +1216,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
           {kycSubmissions.length === 0 ? (
             <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
               {txText(
-                'KYC review is not connected to an authorized server-side reviewer yet. Local approvals are disabled.',
-                'La vérification KYC n’est pas encore reliée à un évaluateur autorisé sur le serveur. Les approbations locales sont désactivées.'
+                'No KYC submissions yet. New submissions will appear here for review.',
+                'Aucune soumission KYC pour le moment. Les nouvelles soumissions apparaîtront ici pour vérification.'
               )}
             </div>
           ) : (

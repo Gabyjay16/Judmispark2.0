@@ -24,7 +24,10 @@ export async function onRequestGet({ request, params, env }) {
   const visibility = metadata.visibility || 'legacy_public';
   if (visibility === 'private') {
     const session = await getWalletSession(request, env).catch(() => null);
-    if (!session || !metadata.owner_account_id || session.account_id !== metadata.owner_account_id) return notFound();
+    const isOwner = session && metadata.owner_account_id && session.account_id === metadata.owner_account_id;
+    const isAdminReviewingKyc =
+      metadata.purpose === 'kyc' && session?.user?.role === 'admin';
+    if (!session || (!isOwner && !isAdminReviewingKyc)) return notFound();
   } else if (visibility !== 'public' && visibility !== 'legacy_public') {
     return notFound();
   }

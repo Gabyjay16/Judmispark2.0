@@ -3386,31 +3386,52 @@ class StorageManager {
   }
 
   // ======================== 8. JOBS & WORKER SERVICES ========================
+  // Demo listings seeded by very old app versions (job_1 / svc_1). They are not
+  // real posts, so purge them from stored data wherever they still linger.
+  private isDemoJob(job: JobListing): boolean {
+    return job.id === 'job_1' || job.ownerId === 'usr_junior_douala';
+  }
+
+  private isDemoService(service: WorkerServiceProfile): boolean {
+    return service.id === 'svc_1' || service.workerId === 'usr_chloe_yaounde';
+  }
+
   getJobs(): JobListing[] {
     const jobs = this.getItem<JobListing[]>(STORAGE_KEYS.JOBS, []);
     const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
     let changed = false;
-    const updated = jobs.map((job) => {
-      if (job.status === 'active' && new Date(job.createdAt).getTime() < weekAgo) {
-        changed = true;
-        return { ...job, status: 'inactive' as const };
-      }
-      return job;
-    });
+    const updated = jobs
+      .filter((job) => {
+        if (this.isDemoJob(job)) {
+          changed = true;
+          return false;
+        }
+        return true;
+      })
+      .map((job) => {
+        if (job.status === 'active' && new Date(job.createdAt).getTime() < weekAgo) {
+          changed = true;
+          return { ...job, status: 'inactive' as const };
+        }
+        return job;
+      });
     if (changed) this.setJobs(updated);
     return updated;
   }
 
   setJobs(jobs: JobListing[]): void {
-    this.setItem(STORAGE_KEYS.JOBS, jobs);
+    this.setItem(STORAGE_KEYS.JOBS, jobs.filter((job) => !this.isDemoJob(job)));
   }
 
   getWorkerServices(): WorkerServiceProfile[] {
-    return this.getItem<WorkerServiceProfile[]>(STORAGE_KEYS.WORKER_SERVICES, []);
+    const services = this.getItem<WorkerServiceProfile[]>(STORAGE_KEYS.WORKER_SERVICES, []);
+    const cleaned = services.filter((service) => !this.isDemoService(service));
+    if (cleaned.length !== services.length) this.setWorkerServices(cleaned);
+    return cleaned;
   }
 
   setWorkerServices(services: WorkerServiceProfile[]): void {
-    this.setItem(STORAGE_KEYS.WORKER_SERVICES, services);
+    this.setItem(STORAGE_KEYS.WORKER_SERVICES, services.filter((service) => !this.isDemoService(service)));
   }
 
   updateListingStatusWithAlerts(type: 'job' | 'service', listingId: string, status: 'active' | 'inactive' | 'taken'): void {
