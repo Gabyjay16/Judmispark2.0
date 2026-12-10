@@ -545,7 +545,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       workerPhoto: currentUser.profilePicture,
       jobTitle: newService.jobTitle.trim(),
       description: newService.description.trim() || 'Experienced artisan & service specialist.',
-      skills: [newService.jobTitle.trim()],
+      skills: [],
       pricingMode: newService.pricingMode,
       priceCfa,
       preferredEscrowPlan: newService.preferredEscrowPlan || undefined,
@@ -1320,16 +1320,22 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
                 <p className="text-xs text-[#2D151E]/90">{svc.description}</p>
 
-                <div className="flex flex-wrap gap-1.5">
-                  {svc.skills.map((sk) => (
-                    <span
-                      key={sk}
-                      className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E]"
-                    >
-                      {sk}
-                    </span>
-                  ))}
-                </div>
+                {svc.skills.filter(
+                  (sk) => sk.trim().toLowerCase() !== svc.jobTitle.trim().toLowerCase()
+                ).length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {svc.skills
+                      .filter((sk) => sk.trim().toLowerCase() !== svc.jobTitle.trim().toLowerCase())
+                      .map((sk) => (
+                        <span
+                          key={sk}
+                          className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E]"
+                        >
+                          {sk}
+                        </span>
+                      ))}
+                  </div>
+                )}
 
                 {/* Portfolio Photos & Videos (hidden by default) */}
                 {(svc.portfolioPhotos.length > 0 || svc.portfolioVideos.length > 0) && (
