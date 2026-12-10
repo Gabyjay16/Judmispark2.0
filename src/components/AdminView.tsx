@@ -41,7 +41,10 @@ import {
   MessageSquare,
   Globe,
   PlusCircle,
-  MinusCircle
+  MinusCircle,
+  ChevronLeft,
+  ChevronRight,
+  ZoomIn
 } from 'lucide-react';
 
 interface AdminViewProps {
@@ -102,6 +105,41 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
   const [inspectingKYC, setInspectingKYC] = useState<KYCSubmission | null>(null);
   const [kycRejectReason, setKycRejectReason] = useState('');
   const [kycReviewingId, setKycReviewingId] = useState<string | null>(null);
+  const [kycLightbox, setKycLightbox] = useState<{
+    images: Array<{ url: string; label: string }>;
+    index: number;
+  } | null>(null);
+
+  const openKycLightbox = (sub: KYCSubmission, url: string) => {
+    const items = [
+      { url: sub.frontPhotoUrl, label: txText('Front ID', 'Recto ID') },
+      { url: sub.backPhotoUrl, label: txText('Back ID', 'Verso ID') },
+      { url: sub.selfieWithDocUrl, label: txText('Selfie + ID', 'Selfie + ID') }
+    ].filter((item) => Boolean(item.url));
+    const index = Math.max(0, items.findIndex((item) => item.url === url));
+    if (items.length) setKycLightbox({ images: items, index });
+  };
+
+  useEffect(() => {
+    if (!kycLightbox) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setKycLightbox(null);
+      if (event.key === 'ArrowRight') {
+        setKycLightbox((prev) =>
+          prev ? { ...prev, index: (prev.index + 1) % prev.images.length } : prev
+        );
+      }
+      if (event.key === 'ArrowLeft') {
+        setKycLightbox((prev) =>
+          prev
+            ? { ...prev, index: (prev.index - 1 + prev.images.length) % prev.images.length }
+            : prev
+        );
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [kycLightbox]);
 
   const refreshKycFromServer = async () => {
     try {
@@ -1247,15 +1285,24 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <span className="text-[10px] font-bold text-[#8A767E] block mb-1">{txText('1. Front ID', '1. Recto ID')}</span>
-                    <img src={sub.frontPhotoUrl} alt="Front" className="w-full h-24 object-cover rounded-xl border border-[#E5D7CE]" />
+                    <button type="button" onClick={() => openKycLightbox(sub, sub.frontPhotoUrl)} className="relative block w-full cursor-zoom-in" title={txText('Tap to enlarge', 'Appuyer pour agrandir')}>
+                      <img src={sub.frontPhotoUrl} alt="Front" className="w-full h-24 object-cover rounded-xl border border-[#E5D7CE]" />
+                      <span className="absolute bottom-1 right-1 p-1 rounded-full bg-black/50 text-white"><ZoomIn size={11} /></span>
+                    </button>
                   </div>
                   <div>
                     <span className="text-[10px] font-bold text-[#8A767E] block mb-1">{txText('2. Back ID', '2. Verso ID')}</span>
-                    <img src={sub.backPhotoUrl} alt="Back" className="w-full h-24 object-cover rounded-xl border border-[#E5D7CE]" />
+                    <button type="button" onClick={() => openKycLightbox(sub, sub.backPhotoUrl)} className="relative block w-full cursor-zoom-in" title={txText('Tap to enlarge', 'Appuyer pour agrandir')}>
+                      <img src={sub.backPhotoUrl} alt="Back" className="w-full h-24 object-cover rounded-xl border border-[#E5D7CE]" />
+                      <span className="absolute bottom-1 right-1 p-1 rounded-full bg-black/50 text-white"><ZoomIn size={11} /></span>
+                    </button>
                   </div>
                   <div>
                     <span className="text-[10px] font-bold text-[#8A767E] block mb-1">{txText('3. Selfie + ID', '3. Selfie + ID')}</span>
-                    <img src={sub.selfieWithDocUrl} alt="Selfie" className="w-full h-24 object-cover rounded-xl border border-[#E5D7CE]" />
+                    <button type="button" onClick={() => openKycLightbox(sub, sub.selfieWithDocUrl)} className="relative block w-full cursor-zoom-in" title={txText('Tap to enlarge', 'Appuyer pour agrandir')}>
+                      <img src={sub.selfieWithDocUrl} alt="Selfie" className="w-full h-24 object-cover rounded-xl border border-[#E5D7CE]" />
+                      <span className="absolute bottom-1 right-1 p-1 rounded-full bg-black/50 text-white"><ZoomIn size={11} /></span>
+                    </button>
                   </div>
                 </div>
 
@@ -2131,9 +2178,18 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
               </button>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <img src={inspectingKYC.frontPhotoUrl} alt="Front" className="w-full h-24 object-cover rounded-xl" />
-              <img src={inspectingKYC.backPhotoUrl} alt="Back" className="w-full h-24 object-cover rounded-xl" />
-              <img src={inspectingKYC.selfieWithDocUrl} alt="Selfie" className="w-full h-24 object-cover rounded-xl" />
+              <button type="button" onClick={() => openKycLightbox(inspectingKYC, inspectingKYC.frontPhotoUrl)} className="relative block w-full cursor-zoom-in" title={txText('Tap to enlarge', 'Appuyer pour agrandir')}>
+                <img src={inspectingKYC.frontPhotoUrl} alt="Front" className="w-full h-24 object-cover rounded-xl" />
+                <span className="absolute bottom-1 right-1 p-1 rounded-full bg-black/50 text-white"><ZoomIn size={11} /></span>
+              </button>
+              <button type="button" onClick={() => openKycLightbox(inspectingKYC, inspectingKYC.backPhotoUrl)} className="relative block w-full cursor-zoom-in" title={txText('Tap to enlarge', 'Appuyer pour agrandir')}>
+                <img src={inspectingKYC.backPhotoUrl} alt="Back" className="w-full h-24 object-cover rounded-xl" />
+                <span className="absolute bottom-1 right-1 p-1 rounded-full bg-black/50 text-white"><ZoomIn size={11} /></span>
+              </button>
+              <button type="button" onClick={() => openKycLightbox(inspectingKYC, inspectingKYC.selfieWithDocUrl)} className="relative block w-full cursor-zoom-in" title={txText('Tap to enlarge', 'Appuyer pour agrandir')}>
+                <img src={inspectingKYC.selfieWithDocUrl} alt="Selfie" className="w-full h-24 object-cover rounded-xl" />
+                <span className="absolute bottom-1 right-1 p-1 rounded-full bg-black/50 text-white"><ZoomIn size={11} /></span>
+              </button>
             </div>
             {inspectingKYC.status === 'pending' && (
               <>
@@ -2241,6 +2297,87 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* KYC LIGHTBOX (WhatsApp-style full-screen image viewer) */}
+      {kycLightbox && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/95 flex flex-col"
+          onClick={() => setKycLightbox(null)}
+        >
+          <div className="flex items-center justify-between px-4 py-3 text-white shrink-0">
+            <div className="min-w-0">
+              <p className="text-xs font-bold truncate">
+                {kycLightbox.images[kycLightbox.index]?.label}
+              </p>
+              <p className="text-[10px] text-white/60">
+                {kycLightbox.index + 1} / {kycLightbox.images.length}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setKycLightbox(null)}
+              aria-label={txText('Close', 'Fermer')}
+              className="p-2 rounded-full bg-white/10 cursor-pointer shrink-0"
+            >
+              <X size={18} />
+            </button>
+          </div>
+
+          <div className="relative flex-1 flex items-center justify-center px-2 pb-4 min-h-0" onClick={(e) => e.stopPropagation()}>
+            {kycLightbox.images.length > 1 && (
+              <button
+                type="button"
+                aria-label={txText('Previous image', 'Image précédente')}
+                onClick={() =>
+                  setKycLightbox((prev) =>
+                    prev
+                      ? { ...prev, index: (prev.index - 1 + prev.images.length) % prev.images.length }
+                      : prev
+                  )
+                }
+                className="absolute left-2 z-10 p-2.5 rounded-full bg-white/15 text-white cursor-pointer"
+              >
+                <ChevronLeft size={22} />
+              </button>
+            )}
+            <img
+              src={kycLightbox.images[kycLightbox.index]?.url}
+              alt={kycLightbox.images[kycLightbox.index]?.label}
+              className="max-w-full max-h-[78vh] object-contain rounded-xl"
+            />
+            {kycLightbox.images.length > 1 && (
+              <button
+                type="button"
+                aria-label={txText('Next image', 'Image suivante')}
+                onClick={() =>
+                  setKycLightbox((prev) =>
+                    prev ? { ...prev, index: (prev.index + 1) % prev.images.length } : prev
+                  )
+                }
+                className="absolute right-2 z-10 p-2.5 rounded-full bg-white/15 text-white cursor-pointer"
+              >
+                <ChevronRight size={22} />
+              </button>
+            )}
+          </div>
+
+          {kycLightbox.images.length > 1 && (
+            <div className="flex items-center justify-center gap-1.5 pb-4 shrink-0" onClick={(e) => e.stopPropagation()}>
+              {kycLightbox.images.map((image, index) => (
+                <button
+                  key={image.url}
+                  type="button"
+                  aria-label={image.label}
+                  onClick={() => setKycLightbox({ ...kycLightbox, index })}
+                  className={`w-2 h-2 rounded-full cursor-pointer ${
+                    index === kycLightbox.index ? 'bg-white' : 'bg-white/35'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
         </div>
       )}
 
