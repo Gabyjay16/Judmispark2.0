@@ -3533,10 +3533,17 @@ class StorageManager {
   // ======================== 8B. SERVICE REVIEWS & PAGE JOB ALERTS ========================
   getServiceReviews(serviceId?: string): ServiceReview[] {
     const all = this.getItem<ServiceReview[]>(STORAGE_KEYS.SERVICE_REVIEWS, []);
-    return serviceId ? all.filter(r => r.serviceId === serviceId) : all;
+    const ownerByService = new Map(this.getWorkerServices().map(s => [s.id, s.workerId]));
+    const cleaned = all.filter(r => ownerByService.get(r.serviceId) !== r.reviewerId);
+    if (cleaned.length !== all.length) {
+      this.setItem(STORAGE_KEYS.SERVICE_REVIEWS, cleaned);
+    }
+    return serviceId ? cleaned.filter(r => r.serviceId === serviceId) : cleaned;
   }
 
   addServiceReview(review: ServiceReview): void {
+    const service = this.getWorkerServices().find(s => s.id === review.serviceId);
+    if (service && service.workerId === review.reviewerId) return; // No self-rating
     const all = this.getServiceReviews();
     const filtered = all.filter(r => !(r.serviceId === review.serviceId && r.reviewerId === review.reviewerId));
     filtered.unshift(review);
@@ -3722,7 +3729,11 @@ class StorageManager {
   // ======================== 9. TRAVEL RIDE-SHARING ========================
   getTravelReviews(driverId?: string, rideId?: string): TravelReview[] {
     const all = this.getItem<TravelReview[]>(STORAGE_KEYS.TRAVEL_REVIEWS, []);
-    return all.filter(r => {
+    const cleaned = all.filter(r => r.reviewerId !== r.driverId);
+    if (cleaned.length !== all.length) {
+      this.setItem(STORAGE_KEYS.TRAVEL_REVIEWS, cleaned);
+    }
+    return cleaned.filter(r => {
       if (driverId && r.driverId !== driverId) return false;
       if (rideId && r.rideId !== rideId) return false;
       return true;
@@ -3730,6 +3741,7 @@ class StorageManager {
   }
 
   addTravelReview(review: TravelReview): void {
+    if (review.reviewerId === review.driverId) return; // No self-rating
     const all = this.getTravelReviews();
     const filtered = all.filter(r => !(r.rideId === review.rideId && r.reviewerId === review.reviewerId));
     filtered.unshift(review);
@@ -3745,7 +3757,11 @@ class StorageManager {
 
   getPassengerRatings(passengerId?: string, rideId?: string): PassengerRating[] {
     const all = this.getItem<PassengerRating[]>(STORAGE_KEYS.PASSENGER_RATINGS, []);
-    return all.filter((r) => {
+    const cleaned = all.filter((r) => r.driverId !== r.passengerId);
+    if (cleaned.length !== all.length) {
+      this.setItem(STORAGE_KEYS.PASSENGER_RATINGS, cleaned);
+    }
+    return cleaned.filter((r) => {
       if (passengerId && r.passengerId !== passengerId) return false;
       if (rideId && r.rideId !== rideId) return false;
       return true;
@@ -3753,6 +3769,7 @@ class StorageManager {
   }
 
   addPassengerRating(rating: PassengerRating): void {
+    if (rating.driverId === rating.passengerId) return; // No self-rating
     const all = this.getPassengerRatings();
     const filtered = all.filter(
       (r) => !(r.rideId === rating.rideId && r.driverId === rating.driverId && r.passengerId === rating.passengerId)

@@ -608,6 +608,10 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   const handleSubmitServiceReview = (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewService) return;
+    if (reviewService.workerId === currentUser.id) {
+      setFeedback(txText('You cannot rate your own service.', 'Vous ne pouvez pas noter votre propre service.'));
+      return;
+    }
     if (!requireSimpleAccess()) return;
     if (!reviewComment.trim()) return;
     storage.addServiceReview({
@@ -1897,6 +1901,14 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             </div>
 
             {/* Submit Review Form */}
+            {reviewService.workerId === currentUser.id ? (
+              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
+                {txText(
+                  'This is your service, so you cannot rate yourself. Reviews from your customers will appear below.',
+                  'Ceci est votre service, vous ne pouvez donc pas vous noter vous-même. Les avis de vos clients apparaîtront ci-dessous.'
+                )}
+              </div>
+            ) : (
             <form onSubmit={handleSubmitServiceReview} className="p-3.5 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-[#2D151E]">{txText('Rate this service', 'Noter ce service')}</span>
@@ -1935,6 +1947,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                 {isGuest ? txText('Register to Submit Review', 'Inscrivez-vous pour noter') : txText('Post Review', 'Publier l’Avis')}
               </button>
             </form>
+            )}
 
             {/* Reviews List */}
             <div className="space-y-2.5">

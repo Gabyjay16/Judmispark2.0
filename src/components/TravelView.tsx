@@ -687,6 +687,16 @@ export const TravelView: React.FC<TravelViewProps> = ({
     e.preventDefault();
     if (!ratingPassengerTarget) return;
     const { booking, ride } = ratingPassengerTarget;
+    if (booking.passengerId === currentUser.id) {
+      setFeedback({
+        type: 'error',
+        message:
+          lang === 'fr'
+            ? 'Vous ne pouvez pas vous noter vous-même.'
+            : 'You cannot rate yourself.'
+      });
+      return;
+    }
     const rating: PassengerRating = {
       id: `prat_${Date.now()}`,
       rideId: ride.id,
@@ -1190,6 +1200,16 @@ export const TravelView: React.FC<TravelViewProps> = ({
   const handleSubmitDriverReview = (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewTargetRide) return;
+    if (reviewTargetRide.driverId === currentUser.id) {
+      setFeedback({
+        type: 'error',
+        message:
+          lang === 'fr'
+            ? 'Vous ne pouvez pas noter votre propre conduite.'
+            : 'You cannot rate your own driving.'
+      });
+      return;
+    }
     if (!requireSimpleAccess()) return;
     if (!hasBookedDriver(reviewTargetRide.driverId)) {
       setFeedback({
