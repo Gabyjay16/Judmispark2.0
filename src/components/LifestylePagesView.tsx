@@ -50,8 +50,7 @@ import {
   Globe,
   Flag,
   ShieldCheck,
-  Building2,
-  ZoomIn
+  Building2
 } from 'lucide-react';
 
 interface LifestylePagesViewProps {
@@ -95,7 +94,15 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
   });
   const [viewingMoment, setViewingMoment] = useState<MomentStory | null>(null);
   const [momentCommentText, setMomentCommentText] = useState('');
-  const [momentZoomed, setMomentZoomed] = useState(false);
+  const [momentZoom, setMomentZoom] = useState(1);
+  const [momentPan, setMomentPan] = useState({ x: 0, y: 0 });
+  const momentPointerRef = React.useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
 
   const [isCreatingPost, setIsCreatingPost] = useState(false);
   const [newPost, setNewPost] = useState({
@@ -271,7 +278,8 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
   };
 
   const handleOpenMoment = (m: MomentStory) => {
-    setMomentZoomed(false);
+    setMomentZoom(1);
+    setMomentPan({ x: 0, y: 0 });
     setMomentCommentText('');
     if (!m.viewedBy.includes(currentUser.id)) {
       const updated = moments.map((item) =>
@@ -348,6 +356,51 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
         read: false,
         createdAt: new Date().toISOString()
       });
+    }
+  };
+
+  const goToAdjacentMoment = (direction: 'next' | 'prev') => {
+    if (!viewingMoment) return;
+    const index = visibleMoments.findIndex((item) => item.id === viewingMoment.id);
+    if (index < 0) return;
+    const target =
+      direction === 'next' ? visibleMoments[index + 1] : visibleMoments[index - 1];
+    if (!target) {
+      if (direction === 'next') setViewingMoment(null);
+      return;
+    }
+    handleOpenMoment(target);
+  };
+
+  const clampMomentPan = (value: number) => Math.max(-220, Math.min(220, value));
+
+  const handleMomentPointerDown = (e: React.PointerEvent) => {
+    momentPointerRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: momentPan.x,
+      origY: momentPan.y
+    };
+  };
+
+  const handleMomentPointerMove = (e: React.PointerEvent) => {
+    const start = momentPointerRef.current;
+    if (!start || start.pointerId !== e.pointerId || momentZoom <= 1) return;
+    setMomentPan({
+      x: clampMomentPan(start.origX + (e.clientX - start.startX)),
+      y: clampMomentPan(start.origY + (e.clientY - start.startY))
+    });
+  };
+
+  const handleMomentPointerUp = (e: React.PointerEvent) => {
+    const start = momentPointerRef.current;
+    momentPointerRef.current = null;
+    if (!start || start.pointerId !== e.pointerId || momentZoom > 1) return;
+    const dx = e.clientX - start.startX;
+    const dy = e.clientY - start.startY;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      goToAdjacentMoment(dx < 0 ? 'next' : 'prev');
     }
   };
 
@@ -1864,28 +1917,43 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                 <X size={16} />
               </button>
             </div>
-            {viewingMoment.mediaType === 'video' || viewingMoment.mediaUrl.startsWith('data:video/') ? (
-              <video
-                src={viewingMoment.mediaUrl}
-                controls
-                autoPlay
-                playsInline
-                className="w-full max-h-[55vh] object-contain bg-black"
-              />
-            ) : (
-              <div className={momentZoomed ? 'overflow-auto max-h-[55vh]' : 'overflow-hidden'}>
+            <div
+              className="relative overflow-hidden touch-none select-none cursor-grab active:cursor-grabbing"
+              onPointerDown={handleMomentPointerDown}
+              onPointerMove={handleMomentPointerMove}
+              onPointerUp={handleMomentPointerUp}
+              onPointerCancel={() => { momentPointerRef.current = null; }}
+              onDoubleClick={() => {
+                if (viewingMoment.mediaType === 'video' || viewingMoment.mediaUrl.startsWith('data:video/')) return;
+                if (momentZoom > 1) {
+                  setMomentZoom(1);
+                  setMomentPan({ x: 0, y: 0 });
+                } else {
+                  setMomentZoom(2.5);
+                }
+              }}
+            >
+              {viewingMoment.mediaType === 'video' || viewingMoment.mediaUrl.startsWith('data:video/') ? (
+                <video
+                  src={viewingMoment.mediaUrl}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="w-full max-h-[55vh] object-contain bg-black"
+                />
+              ) : (
                 <img
                   src={viewingMoment.mediaUrl}
                   alt="Story"
-                  onClick={() => setMomentZoomed((prev) => !prev)}
-                  className={
-                    momentZoomed
-                      ? 'w-[220%] max-w-none mx-auto object-contain cursor-zoom-out'
-                      : 'w-full max-h-[55vh] object-cover cursor-zoom-in'
-                  }
+                  draggable={false}
+                  style={{
+                    transform: `translate(${momentPan.x}px, ${momentPan.y}px) scale(${momentZoom})`,
+                    transition: momentPointerRef.current ? 'none' : 'transform 200ms ease-out'
+                  }}
+                  className="w-full max-h-[55vh] object-cover"
                 />
-              </div>
-            )}
+              )}
+            </div>
             {viewingMoment.caption && (
               <p className="px-4 pt-3 text-xs text-white text-center">{viewingMoment.caption}</p>
             )}
@@ -1911,14 +1979,6 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                   <span>{(viewingMoment.comments || []).length}</span>
                   <span>{txText('Comments', 'Commentaires')}</span>
                 </span>
-                {viewingMoment.mediaType !== 'video' && !viewingMoment.mediaUrl.startsWith('data:video/') && (
-                  <span className="ml-auto flex items-center gap-1 text-[10px] text-white/60">
-                    <ZoomIn size={11} />
-                    {momentZoomed
-                      ? txText('Tap to zoom out', 'Appuyer pour dézoomer')
-                      : txText('Tap to zoom', 'Appuyer pour zoomer')}
-                  </span>
-                )}
               </div>
 
               {(viewingMoment.comments || []).length > 0 && (
