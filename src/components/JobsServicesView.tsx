@@ -113,7 +113,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     salaryInputLocal: '',
     employmentType: 'Full-time' as 'Full-time' | 'Part-time',
     town: 'All Towns',
-    category: 'Tech & Design',
+    category: 'General',
     authorType: 'user' as 'user' | 'page',
     selectedPageId: myOwnedPages[0]?.id || '',
     hideDetailsUntilFollow: false,
@@ -405,7 +405,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       salaryInputLocal: '',
       employmentType: 'Full-time',
       town: 'All Towns',
-      category: 'Tech & Design',
+      category: 'General',
       authorType: 'user',
       selectedPageId: myOwnedPages[0]?.id || '',
       hideDetailsUntilFollow: false,
@@ -1589,20 +1589,6 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                 ))}
               </select>
             </div>
-
-            <select
-              value={newJob.category}
-              onChange={(e) => setNewJob({ ...newJob, category: e.target.value })}
-              className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
-            >
-              <option value="Tech & Design">{txText('Tech & Design', 'Tech & Design')}</option>
-              <option value="Delivery & Errands">{txText('Delivery & Errands', 'Livraison & Courses')}</option>
-              <option value="Construction & Repairs">{txText('Construction & Repairs', 'Bâtiment & Réparations')}</option>
-              <option value="Events & Hospitality">{txText('Events & Hospitality', 'Événements & Hôtellerie')}</option>
-              <option value="Tutoring & Writing">{txText('Tutoring & Writing', 'Cours & Rédaction')}</option>
-              <option value="Sales & Marketing">{txText('Sales & Marketing', 'Vente & Marketing')}</option>
-              <option value="Other">{txText('Other', 'Autre')}</option>
-            </select>
 
             <div className="grid grid-cols-2 gap-2">
               <label
