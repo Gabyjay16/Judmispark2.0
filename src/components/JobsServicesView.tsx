@@ -140,6 +140,11 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   // Reviews Modal (Service)
   const [reviewService, setReviewService] = useState<WorkerServiceProfile | null>(null);
   const [deletingService, setDeletingService] = useState<WorkerServiceProfile | null>(null);
+  const [listingInbox, setListingInbox] = useState<{
+    listingType: 'job' | 'service';
+    listingId: string;
+    listingTitle: string;
+  } | null>(null);
   const [mediaEditService, setMediaEditService] = useState<WorkerServiceProfile | null>(null);
   const [mediaEditPhotos, setMediaEditPhotos] = useState<string[]>([]);
   const [mediaEditVideos, setMediaEditVideos] = useState<string[]>([]);
@@ -615,6 +620,22 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     setActiveThread(thread);
     setThreadMessages(storage.getJobInquiryMessages(thread.id));
     setReplyingTo(null);
+  };
+
+  const handleOpenListingChat = (
+    listingType: 'job' | 'service',
+    listingId: string,
+    listingTitle: string,
+    ownerId: string,
+    ownerName: string
+  ) => {
+    if (!requireSimpleAccess()) return;
+    if (ownerId === currentUser.id) {
+      // Owner: see everyone who messaged about this specific listing.
+      setListingInbox({ listingType, listingId, listingTitle });
+      return;
+    }
+    handleStartInquiry(listingType, listingId, listingTitle, ownerId, ownerName);
   };
 
   const handleOpenEscrowForService = (svc: WorkerServiceProfile) => {
@@ -1151,28 +1172,41 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                     )}
 
                     {isOwner ? (
-                      <select
-                        value={job.status}
-                        onChange={(e) =>
-                          handleStatusChange('job', job.id, e.target.value as 'active' | 'inactive' | 'taken')
-                        }
-                        className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-full px-2.5 py-1 text-[11px] font-bold text-[#2D151E]"
-                      >
-                        <option value="active">{txText('Active', 'Actif')}</option>
-                        <option value="taken">{txText('Taken', 'Pourvu')}</option>
-                        <option value="inactive">{txText('Inactive', 'Inactif')}</option>
-                      </select>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenListingChat('job', job.id, job.title, job.ownerId, job.ownerName)}
+                          className="py-1.5 px-3 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/25 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <MessageSquare size={12} />
+                          <span>
+                            {txText('Chat', 'Discussion')} ({threads.filter((t) => t.listingId === job.id).length})
+                          </span>
+                        </button>
+                        <select
+                          value={job.status}
+                          onChange={(e) =>
+                            handleStatusChange('job', job.id, e.target.value as 'active' | 'inactive' | 'taken')
+                          }
+                          className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-full px-2.5 py-1 text-[11px] font-bold text-[#2D151E]"
+                        >
+                          <option value="active">{txText('Active', 'Actif')}</option>
+                          <option value="taken">{txText('Taken', 'Pourvu')}</option>
+                          <option value="inactive">{txText('Inactive', 'Inactif')}</option>
+                        </select>
+                      </>
                     ) : (
                       !isLockedByPage && (
                         <button
                           type="button"
                           disabled={job.status !== 'active'}
                           onClick={() =>
-                            handleStartInquiry('job', job.id, job.title, job.ownerId, job.ownerName)
+                            handleOpenListingChat('job', job.id, job.title, job.ownerId, job.ownerName)
                           }
-                          className="py-1.5 px-3.5 rounded-full bg-[#2D151E] hover:bg-black text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                          className="py-1.5 px-3.5 rounded-full bg-[#2D151E] hover:bg-black text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
                         >
-                          {txText('Apply / Inquire', 'Postuler / Contacter')}
+                          <MessageSquare size={12} />
+                          <span>{txText('Chat', 'Discussion')}</span>
                         </button>
                       )
                     )}
@@ -1368,6 +1402,16 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                         </select>
                         <button
                           type="button"
+                          onClick={() => handleOpenListingChat('service', svc.id, svc.jobTitle, svc.workerId, svc.workerName)}
+                          className="py-1.5 px-3 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/25 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <MessageSquare size={12} />
+                          <span>
+                            {txText('Chat', 'Discussion')} ({threads.filter((t) => t.listingId === svc.id).length})
+                          </span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleOpenMediaEdit(svc)}
                           className="py-1.5 px-3 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[11px] font-bold text-[#2D151E] inline-flex items-center gap-1 cursor-pointer"
                         >
@@ -1384,22 +1428,35 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                         </button>
                       </>
                     ) : (
-                      <button
-                        type="button"
-                        disabled={svc.status !== 'active'}
-                        onClick={() =>
-                          handleStartInquiry(
-                            'service',
-                            svc.id,
-                            svc.jobTitle,
-                            svc.workerId,
-                            svc.workerName
-                          )
-                        }
-                        className="py-1.5 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
-                      >
-                        {txText('Hire / Inquire', 'Contacter / Engager')}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={svc.status !== 'active'}
+                          onClick={() =>
+                            handleOpenListingChat('service', svc.id, svc.jobTitle, svc.workerId, svc.workerName)
+                          }
+                          className="py-1.5 px-3 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/25 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                        >
+                          <MessageSquare size={12} />
+                          <span>{txText('Chat', 'Discussion')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={svc.status !== 'active'}
+                          onClick={() =>
+                            handleStartInquiry(
+                              'service',
+                              svc.id,
+                              svc.jobTitle,
+                              svc.workerId,
+                              svc.workerName
+                            )
+                          }
+                          className="py-1.5 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                        >
+                          {txText('Hire / Inquire', 'Contacter / Engager')}
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -1493,6 +1550,17 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                   }}
                   className="w-full bg-white border border-[#EFE3DB] hover:border-[#FF4A70]/40 rounded-2xl p-3.5 flex items-center justify-between gap-3 text-left cursor-pointer"
                 >
+                  {otherParty?.profilePicture ? (
+                    <img
+                      src={otherParty.profilePicture}
+                      alt={otherParty.displayName}
+                      className="w-11 h-11 rounded-full object-cover shrink-0"
+                    />
+                  ) : (
+                    <span className="w-11 h-11 rounded-full bg-[#FF4A70]/15 text-[#FF4A70] font-black flex items-center justify-center shrink-0">
+                      {(otherParty?.displayName || t.applicantName).charAt(0).toUpperCase()}
+                    </span>
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#FF4A70] uppercase">
@@ -2502,6 +2570,77 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       )}
 
       {/* MODAL: ISOLATED JOB INQUIRY CHAT */}
+      {/* MODAL: PER-LISTING CHAT INBOX (owner sees everyone who messaged about this card) */}
+      {listingInbox && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-3 shadow-2xl max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between">
+              <div className="min-w-0">
+                <h3 className="text-sm font-black text-[#2D151E] truncate">
+                  {txText('Messages', 'Messages')} — {listingInbox.listingTitle}
+                </h3>
+                <p className="text-[11px] text-[#8A767E]">
+                  {threads.filter((t) => t.listingId === listingInbox.listingId).length}{' '}
+                  {txText('conversation(s)', 'conversation(s)')}
+                </p>
+              </div>
+              <button type="button" onClick={() => setListingInbox(null)} className="cursor-pointer shrink-0">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto space-y-2">
+              {threads
+                .filter((t) => t.listingId === listingInbox.listingId && t.ownerId === currentUser.id)
+                .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime())
+                .map((t) => {
+                  const applicant = storage.getUsers().find((u) => u.id === t.applicantId);
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        setListingInbox(null);
+                        setActiveThread(t);
+                        setThreadMessages(storage.getJobInquiryMessages(t.id));
+                        setReplyingTo(null);
+                      }}
+                      className="w-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] rounded-2xl p-3 flex items-center gap-3 text-left cursor-pointer"
+                    >
+                      {applicant?.profilePicture ? (
+                        <img
+                          src={applicant.profilePicture}
+                          alt={t.applicantName}
+                          className="w-11 h-11 rounded-full object-cover shrink-0"
+                        />
+                      ) : (
+                        <span className="w-11 h-11 rounded-full bg-[#FF4A70]/15 text-[#FF4A70] font-black flex items-center justify-center shrink-0">
+                          {t.applicantName.charAt(0).toUpperCase()}
+                        </span>
+                      )}
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-xs font-extrabold text-[#2D151E] truncate">
+                          {t.applicantName}
+                        </span>
+                        <span className="block text-[11px] text-[#8A767E] truncate">
+                          {t.lastMessageText}
+                        </span>
+                      </span>
+                      <span className="text-[10px] text-[#8A767E] shrink-0">
+                        {new Date(t.lastMessageAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </button>
+                  );
+                })}
+              {threads.filter((t) => t.listingId === listingInbox.listingId && t.ownerId === currentUser.id).length === 0 && (
+                <p className="text-center text-xs text-[#8A767E] py-6">
+                  {txText('No messages about this listing yet.', 'Aucun message pour cette annonce pour le moment.')}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {activeThread && (() => {
         const otherPartyId =
           activeThread.ownerId === currentUser.id
@@ -2512,7 +2651,19 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full h-[78vh] flex flex-col overflow-hidden shadow-2xl">
             <div className="p-4 border-b border-[#EFE3DB] flex items-center justify-between bg-[#FAF4F0]">
-              <div className="min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {otherParty?.profilePicture ? (
+                  <img
+                    src={otherParty.profilePicture}
+                    alt={otherParty.displayName}
+                    className="w-10 h-10 rounded-full object-cover shrink-0"
+                  />
+                ) : (
+                  <span className="w-10 h-10 rounded-full bg-[#FF4A70]/15 text-[#FF4A70] font-black flex items-center justify-center shrink-0">
+                    {(otherParty?.displayName || activeThread.applicantName).charAt(0).toUpperCase()}
+                  </span>
+                )}
+                <div className="min-w-0">
                 <p className="text-xs font-extrabold text-[#2D151E] truncate">
                   {activeThread.listingTitle} ·{' '}
                   <span className="text-[#8A767E] font-semibold">
@@ -2533,6 +2684,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                     <Lock size={10} className="text-emerald-600" /> {txText('Private Inquiry', 'Discussion Privée')}
                   </span>
                 </div>
+                </div>
               </div>
               <button type="button" onClick={() => setActiveThread(null)} className="p-1.5 rounded-full bg-white cursor-pointer">
                 <X size={15} />
@@ -2551,6 +2703,9 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                 threadMessages.map((m) => {
                   const mine = m.senderId === currentUser.id;
                   const isAttachmentImage = Boolean(m.attachmentUrl && m.attachmentUrl.startsWith('data:image/'));
+                  const senderPhoto = mine
+                    ? currentUser.profilePicture
+                    : storage.getUsers().find((u) => u.id === m.senderId)?.profilePicture;
                   const quote: ChatReplyQuote = {
                     messageId: m.id,
                     senderName: m.senderName,
@@ -2564,6 +2719,9 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                     >
                       <div className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
                         <div className="flex items-center gap-1.5 mb-0.5">
+                          {!mine && senderPhoto && (
+                            <img src={senderPhoto} alt={m.senderName} className="w-5 h-5 rounded-full object-cover" />
+                          )}
                           <span className="text-[10px] text-[#8A767E]">{m.senderName}</span>
                           {mine && (
                             <button
