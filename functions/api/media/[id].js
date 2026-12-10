@@ -26,7 +26,8 @@ export async function onRequestGet({ request, params, env }) {
     const session = await getWalletSession(request, env).catch(() => null);
     const isOwner = session && metadata.owner_account_id && session.account_id === metadata.owner_account_id;
     const isAdminReviewingKyc =
-      metadata.purpose === 'kyc' && session?.user?.role === 'admin';
+      metadata.purpose === 'kyc' &&
+      (session?.user?.role === 'admin' || session?.user?.canReviewKyc === true || session?.user?.canReviewKyc === 1);
     if (!session || (!isOwner && !isAdminReviewingKyc)) return notFound();
   } else if (visibility !== 'public' && visibility !== 'legacy_public') {
     return notFound();

@@ -821,7 +821,9 @@ export default function App() {
   }
 
   const showAdminHubBtn =
-    storage.canUserApproveWallets(currentUser) || Boolean(currentUser.canSendBroadcasts);
+    storage.canUserApproveWallets(currentUser) ||
+    Boolean(currentUser.canSendBroadcasts) ||
+    storage.canReviewKyc(currentUser);
   const isInsideLifestyleBranch =
     activeTab === 'lifestyle' || LIFESTYLE_SUB_TABS.includes(activeTab);
 

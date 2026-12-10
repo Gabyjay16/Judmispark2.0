@@ -1465,6 +1465,12 @@ class StorageManager {
     return user.role === 'admin' || Boolean(user.canApproveWallets);
   }
 
+  // Check if user may review KYC submissions (admin or KYC delegate)
+  canReviewKyc(user: UserProfile): boolean {
+    if (!user) return false;
+    return user.role === 'admin' || Boolean(user.canReviewKyc);
+  }
+
   // Grant or revoke wallet top-up and withdrawal approval rights
   toggleWalletApprover(userId: string, adminUser: UserProfile): boolean {
     const users = this.getUsers();
@@ -4626,6 +4632,38 @@ class StorageManager {
       targetType: 'user',
       targetId: userId,
       reason: `${nextVal ? 'Delegated' : 'Revoked'} broadcast announcement permissions`,
+      createdAt: new Date().toISOString()
+    });
+    return nextVal;
+  }
+
+  toggleKycReviewer(userId: string, adminUser: UserProfile): boolean {
+    const users = this.getUsers();
+    const target = users.find(u => u.id === userId);
+    if (!target) return false;
+    const nextVal = !target.canReviewKyc;
+    this.setItem(STORAGE_KEYS.USERS, users.map(u => u.id === userId ? { ...u, canReviewKyc: nextVal } : u));
+    const curr = this.getCurrentUser();
+    if (curr.id === userId) this.setCurrentUser({ ...curr, canReviewKyc: nextVal });
+    this.addAuditLog({
+      id: `log_kyc_del_${Date.now()}`,
+      adminId: adminUser.id,
+      adminName: adminUser.displayName,
+      action: nextVal ? 'GRANT_KYC_REVIEWER' : 'REVOKE_KYC_REVIEWER',
+      targetType: 'user',
+      targetId: userId,
+      reason: `${nextVal ? 'Delegated' : 'Revoked'} KYC verification review permissions`,
+      createdAt: new Date().toISOString()
+    });
+    this.addNotification({
+      id: `notif_kyc_del_${Date.now()}`,
+      userId,
+      title: nextVal ? '🔐 KYC Reviewer Access Granted' : 'KYC Reviewer Access Revoked',
+      message: nextVal
+        ? 'You have been authorized to review identity (KYC) submissions in the Admin dashboard.'
+        : 'Your KYC reviewer permissions have been removed by the administrator.',
+      type: 'admin_alert',
+      read: false,
       createdAt: new Date().toISOString()
     });
     return nextVal;

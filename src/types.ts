@@ -87,6 +87,7 @@ export interface UserProfile {
   walletId: string; // e.g. SPK-827491
   canApproveWallets?: boolean; // Granted by Admin to view and approve wallet top-ups and withdrawals
   canSendBroadcasts?: boolean; // Delegated by Admin to send announcements
+  canReviewKyc?: boolean; // Assigned by Admin to review KYC identity submissions
   discreteTalkNotifications?: boolean;
   registrationTier?: 'simple' | 'full';
   hasSeenDiscoverHints?: boolean;

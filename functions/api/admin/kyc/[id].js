@@ -9,7 +9,8 @@ export async function onRequestPost({ request, env, params }) {
   }
   const session = await getWalletSession(request, env).catch(() => null);
   if (!session) return json({ error: 'Sign in to review KYC submissions.' }, 401);
-  if (session.user?.role !== 'admin') return json({ error: 'Admin access is required.' }, 403);
+  const canReview = session.user?.role === 'admin' || session.user?.canReviewKyc === true || session.user?.canReviewKyc === 1;
+  if (!canReview) return json({ error: 'KYC reviewer access is required.' }, 403);
 
   const submissionId = typeof params?.id === 'string' ? params.id : '';
   if (!SUBMISSION_ID_PATTERN.test(submissionId)) return json({ error: 'Invalid submission reference.' }, 400);

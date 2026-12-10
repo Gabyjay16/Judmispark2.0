@@ -12,7 +12,8 @@ function parseProfile(raw) {
 export async function onRequestGet({ request, env }) {
   const session = await getWalletSession(request, env).catch(() => null);
   if (!session) return json({ error: 'Sign in to review KYC submissions.' }, 401);
-  if (session.user?.role !== 'admin') return json({ error: 'Admin access is required.' }, 403);
+  const canReview = session.user?.role === 'admin' || session.user?.canReviewKyc === true || session.user?.canReviewKyc === 1;
+  if (!canReview) return json({ error: 'KYC reviewer access is required.' }, 403);
 
   try {
     const result = await env.DB.prepare(

@@ -18,6 +18,7 @@ import {
 import { storage, playChimeSound, triggerBrowserNotification } from '../utils/storage';
 import { CAMEROON_TOWN_NAMES } from '../utils/cameroonTowns';
 import { AudioPlayer } from './AudioPlayer';
+import { ProfileDetailModal } from './ProfileDetailModal';
 import { PlatformSupportChatModal } from './PlatformSupportChatModal';
 import { useTranslation } from '../utils/i18n';
 import {
@@ -56,10 +57,11 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
   const isSuperAdmin = currentUser.role === 'admin';
   const canApprove = storage.canUserApproveWallets(currentUser);
   const canBroadcast = isSuperAdmin || Boolean(currentUser.canSendBroadcasts);
+  const canReviewKyc = isSuperAdmin || Boolean(currentUser.canReviewKyc);
 
   const [activeTab, setActiveTab] = useState<
     'finance' | 'kyc' | 'disputes' | 'users' | 'broadcasts' | 'voice_reports' | 'support' | 'ads' | 'analytics' | 'audit'
-  >(!canApprove && canBroadcast ? 'broadcasts' : 'finance');
+  >(!canApprove && canBroadcast ? 'broadcasts' : !canApprove && canReviewKyc ? 'kyc' : 'finance');
 
   const [financeSubTab, setFinanceSubTab] = useState<'topups' | 'withdrawals' | 'intl_manual' | 'payment_info' | 'ledger'>('topups');
 
@@ -302,6 +304,57 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
     setRejectingTx(null);
     setBanner({ type: res.success ? 'success' : 'error', message: res.message });
     refreshAll();
+  };
+
+  const [viewingProfile, setViewingProfile] = useState<UserProfile | null>(null);
+  const [assigningUserId, setAssigningUserId] = useState<string | null>(null);
+
+  const handleAssignService = async (
+    user: UserProfile,
+    flag: 'canApproveWallets' | 'canSendBroadcasts' | 'canReviewKyc',
+    nextValue: boolean
+  ) => {
+    if (assigningUserId) return;
+    setAssigningUserId(user.id);
+    const labels: Record<typeof flag, string> = {
+      canApproveWallets: txText('Wallet approvals', 'Validations portefeuille'),
+      canSendBroadcasts: txText('Broadcast announcements', 'Annonces'),
+      canReviewKyc: txText('KYC reviews', 'Vérifications KYC')
+    };
+    try {
+      const response = await fetch('/api/admin/assign', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: user.id, [flag]: nextValue })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data?.error || 'Could not save this assignment.');
+      const updatedUsers = users.map((u) => (u.id === user.id ? { ...u, [flag]: nextValue } : u));
+      setUsers(updatedUsers);
+      storage.setUsers(updatedUsers);
+      if (user.id === currentUser.id) {
+        storage.setCurrentUser({ ...currentUser, [flag]: nextValue });
+      }
+      setBanner({
+        type: 'success',
+        message: nextValue
+          ? txText(`${user.displayName} assigned to ${labels[flag]}.`, `${user.displayName} assigné à : ${labels[flag]}.`)
+          : txText(`${user.displayName} removed from ${labels[flag]}.`, `${user.displayName} retiré de : ${labels[flag]}.`)
+      });
+    } catch (error) {
+      // Fall back to on-device toggles for accounts known only locally.
+      if (flag === 'canApproveWallets') storage.toggleWalletApprover(user.id, currentUser);
+      else if (flag === 'canSendBroadcasts') storage.toggleBroadcastDelegate(user.id, currentUser);
+      else storage.toggleKycReviewer(user.id, currentUser);
+      refreshAll();
+      setBanner({
+        type: 'error',
+        message: `${error instanceof Error ? error.message : txText('Could not save this assignment.', 'Impossible d’enregistrer cette assignation.')} ${txText('(saved on this device only)', '(enregistré sur cet appareil uniquement)')}`
+      });
+    } finally {
+      setAssigningUserId(null);
+    }
   };
 
   const handleReviewKYC = async (subId: string, approved: boolean) => {
@@ -547,6 +600,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                   ? txText('Super Admin', 'Super Admin')
                   : canApprove
                   ? txText('Wallet Approver', 'Validateur Portefeuille')
+                  : canReviewKyc
+                  ? txText('KYC Reviewer', 'Réviseur KYC')
                   : txText('Broadcast Delegate', 'Délégué Annonces')}
               </span>
             </div>
@@ -605,7 +660,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             <span>{txText('Finances', 'Finances')} ({pendingTopUps.length + pendingWithdrawals.length})</span>
           </button>
         )}
-        {canApprove && (
+        {(canApprove || canReviewKyc) && (
           <button
             type="button"
             onClick={() => setActiveTab('kyc')}
@@ -1470,7 +1525,18 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
               <div key={u.id} className="bg-white border border-[#EFE3DB] p-4 rounded-3xl space-y-2.5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <img src={u.profilePicture} alt={u.displayName} className="w-11 h-11 rounded-2xl object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setViewingProfile(u)}
+                      title={txText('View profile', 'Voir le profil')}
+                      className="shrink-0 cursor-pointer"
+                    >
+                      <img
+                        src={u.profilePicture}
+                        alt={u.displayName}
+                        className="w-11 h-11 rounded-2xl object-cover hover:ring-2 hover:ring-[#FF4A70] transition"
+                      />
+                    </button>
                     <div>
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <h4 className="text-sm font-bold text-[#2D151E]">
@@ -1514,11 +1580,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                       <>
                         <button
                           type="button"
-                          onClick={() => {
-                            storage.toggleWalletApprover(u.id, currentUser);
-                            refreshAll();
-                          }}
-                          className={`py-1 px-2.5 rounded-full text-[11px] font-bold border cursor-pointer ${
+                          disabled={assigningUserId === u.id}
+                          onClick={() => void handleAssignService(u, 'canApproveWallets', !u.canApproveWallets)}
+                          className={`py-1 px-2.5 rounded-full text-[11px] font-bold border cursor-pointer disabled:opacity-50 ${
                             u.canApproveWallets ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-[#FAF4F0] border-[#E5D7CE]'
                           }`}
                         >
@@ -1526,15 +1590,23 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            storage.toggleBroadcastDelegate(u.id, currentUser);
-                            refreshAll();
-                          }}
-                          className={`py-1 px-2.5 rounded-full text-[11px] font-bold border cursor-pointer ${
+                          disabled={assigningUserId === u.id}
+                          onClick={() => void handleAssignService(u, 'canSendBroadcasts', !u.canSendBroadcasts)}
+                          className={`py-1 px-2.5 rounded-full text-[11px] font-bold border cursor-pointer disabled:opacity-50 ${
                             u.canSendBroadcasts ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-[#FAF4F0] border-[#E5D7CE]'
                           }`}
                         >
                           {u.canSendBroadcasts ? txText('Broadcast ✓', 'Annonce ✓') : txText('Delegate Broadcast', 'Déléguer Annonces')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={assigningUserId === u.id}
+                          onClick={() => void handleAssignService(u, 'canReviewKyc', !u.canReviewKyc)}
+                          className={`py-1 px-2.5 rounded-full text-[11px] font-bold border cursor-pointer disabled:opacity-50 ${
+                            u.canReviewKyc ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-[#FAF4F0] border-[#E5D7CE]'
+                          }`}
+                        >
+                          {u.canReviewKyc ? txText('KYC ✓', 'KYC ✓') : txText('Delegate KYC', 'Déléguer KYC')}
                         </button>
                         <button
                           type="button"
@@ -2379,6 +2451,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
             </div>
           )}
         </div>
+      )}
+
+      {viewingProfile && (
+        <ProfileDetailModal user={viewingProfile} onClose={() => setViewingProfile(null)} />
       )}
 
       {evidencePhotoPreview && (
