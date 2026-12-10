@@ -59,7 +59,9 @@ import {
   Clock,
   BellRing,
   Building2,
-  Copy
+  Copy,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 
 interface JobsServicesViewProps {
@@ -140,6 +142,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   // Reviews Modal (Service)
   const [reviewService, setReviewService] = useState<WorkerServiceProfile | null>(null);
   const [deletingService, setDeletingService] = useState<WorkerServiceProfile | null>(null);
+  const [expandedServiceMedia, setExpandedServiceMedia] = useState<string[]>([]);
   const [listingInbox, setListingInbox] = useState<{
     listingType: 'job' | 'service';
     listingId: string;
@@ -1328,8 +1331,29 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                   ))}
                 </div>
 
-                {/* Portfolio Photos & Videos */}
+                {/* Portfolio Photos & Videos (hidden by default) */}
                 {(svc.portfolioPhotos.length > 0 || svc.portfolioVideos.length > 0) && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedServiceMedia((prev) =>
+                          prev.includes(svc.id)
+                            ? prev.filter((id) => id !== svc.id)
+                            : [...prev, svc.id]
+                        )
+                      }
+                      className="self-start inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[10px] font-bold text-[#5C454F] cursor-pointer"
+                    >
+                      {expandedServiceMedia.includes(svc.id) ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                      <span>
+                        {expandedServiceMedia.includes(svc.id)
+                          ? txText('Hide media', 'Masquer les médias')
+                          : txText('Show media', 'Voir les médias')}{' '}
+                        ({svc.portfolioPhotos.length + svc.portfolioVideos.length})
+                      </span>
+                    </button>
+                    {expandedServiceMedia.includes(svc.id) && (
                   <div className="flex items-center gap-2 overflow-x-auto pb-1">
                     {svc.portfolioPhotos.map((p, idx) => (
                       <button
@@ -1354,6 +1378,8 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                       />
                     ))}
                   </div>
+                    )}
+                  </>
                 )}
 
                 {/* Action Row including public Start Escrow Transaction button */}
