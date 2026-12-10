@@ -6,7 +6,9 @@ const KNOWN_STATUSES = new Set(['CREATED', 'PENDING', 'SUCCESSFUL', 'FAILED', 'E
 
 function providerStatus(value) {
   const status = typeof value === 'string' ? value.trim().toUpperCase() : '';
-  return KNOWN_STATUSES.has(status) ? status : '';
+  if (!KNOWN_STATUSES.has(status)) return '';
+  // Users never see an "expired" payment outcome: it is simply a failed one.
+  return status === 'EXPIRED' ? 'FAILED' : status;
 }
 
 function providerText(value, max = 200) {

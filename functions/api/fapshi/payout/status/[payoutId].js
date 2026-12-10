@@ -103,11 +103,11 @@ export async function onRequestGet({ request, env, params }) {
     } else if (providerStatus === 'FAILED' || providerStatus === 'EXPIRED') {
       await env.DB.prepare(
         `UPDATE fapshi_payouts
-            SET trans_id = ?, status = ?, financial_trans_id = ?,
+            SET trans_id = ?, status = 'FAILED', financial_trans_id = ?,
                 provider_message = COALESCE(?, provider_message),
                 failed_at = COALESCE(failed_at, ?), updated_at = ?
           WHERE id = ? AND account_id = ? AND external_id = ?`
-      ).bind(transId, providerStatus, financialTransId, reason, now, now, payout.id, session.account_id, payout.external_id).run();
+      ).bind(transId, financialTransId, reason, now, now, payout.id, session.account_id, payout.external_id).run();
     } else {
       await env.DB.prepare(
         `UPDATE fapshi_payouts

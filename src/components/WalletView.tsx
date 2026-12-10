@@ -881,12 +881,16 @@ export const WalletView: React.FC<WalletViewProps> = ({
       }
 
       if (nextStatus === 'FAILED' || nextStatus === 'EXPIRED') {
+        // There is no "expired" outcome for users: an unsuccessful payment is
+        // simply failed. Clear the pending card and show it in history instead.
         clearFapshiRequestKey(fapshiPendingTx?.amountCfa || instantTopupCfa);
-        setFapshiPendingTx((prev) => (prev && prev.orderId === orderId ? { ...prev, status: nextStatus, transId: typeof data.transId === 'string' ? data.transId : prev.transId } : prev));
-        setFapshiError(nextStatus === 'EXPIRED'
-          ? lang === 'fr' ? 'La demande de paiement a expiré. Vous pouvez démarrer une nouvelle tentative.' : 'Payment request expired. You can start a new top-up.'
-          : lang === 'fr' ? 'Le paiement a échoué ou a été annulé.' : 'Payment failed or was canceled.');
-        if (showTopupHistory) void refreshTopupHistory();
+        setFapshiPendingTx(null);
+        setFapshiError(lang === 'fr'
+          ? 'Le paiement a échoué ou a été annulé. Consultez l’historique des transactions.'
+          : 'Payment failed or was canceled. See your transaction history.');
+        setShowTopupHistory(true);
+        void refreshTopupHistory();
+        void refreshServerWalletSummary().catch(() => undefined);
         return;
       }
 
@@ -2053,27 +2057,23 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
               {fapshiPendingTx && (
                 <div className={`p-3.5 rounded-2xl border space-y-2.5 ${
-                  ['FAILED', 'EXPIRED', 'REVIEW_REQUIRED'].includes(fapshiPendingTx.status)
+                  ['REVIEW_REQUIRED'].includes(fapshiPendingTx.status)
                     ? 'bg-rose-50 border-rose-200'
                     : 'bg-sky-50 border-sky-200'
                 }`}>
                   <div className="flex items-center justify-between gap-2">
                     <span className={`text-xs font-extrabold flex items-center gap-1.5 ${
-                      ['FAILED', 'EXPIRED', 'REVIEW_REQUIRED'].includes(fapshiPendingTx.status)
+                      ['REVIEW_REQUIRED'].includes(fapshiPendingTx.status)
                         ? 'text-rose-950'
                         : 'text-sky-950'
                     }`}>
-                      {['FAILED', 'EXPIRED', 'REVIEW_REQUIRED'].includes(fapshiPendingTx.status)
+                      {['REVIEW_REQUIRED'].includes(fapshiPendingTx.status)
                         ? <AlertCircle size={14} className="text-rose-600" />
                         : <Loader2 size={14} className="animate-spin text-sky-600" />}
                       <span>
-                        {fapshiPendingTx.status === 'FAILED'
-                          ? (lang === 'fr' ? 'Paiement échoué' : 'Top-Up Failed')
-                          : fapshiPendingTx.status === 'EXPIRED'
-                            ? (lang === 'fr' ? 'Paiement expiré' : 'Top-Up Expired')
-                            : fapshiChecking
-                              ? (lang === 'fr' ? 'Vérification du statut…' : 'Checking payment status…')
-                              : (lang === 'fr' ? 'Paiement en attente' : 'Pending Top-Up')}
+                        {fapshiChecking
+                          ? (lang === 'fr' ? 'Vérification du statut…' : 'Checking payment status…')
+                          : (lang === 'fr' ? 'Paiement en attente' : 'Pending Top-Up')}
                       </span>
                     </span>
                     <div className="flex items-center gap-1.5">
@@ -2098,7 +2098,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     {fapshiPendingTx.amountCfa.toLocaleString()} CFA · Ref: <span className="font-mono font-bold">{fapshiPendingTx.transId || fapshiPendingTx.orderId}</span>
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
-                    {fapshiPendingTx.link && !['FAILED', 'EXPIRED', 'REVIEW_REQUIRED'].includes(fapshiPendingTx.status) && (
+                    {fapshiPendingTx.link && !['REVIEW_REQUIRED'].includes(fapshiPendingTx.status) && (
                       <a
                         href={fapshiPendingTx.link}
                         target="_blank"
@@ -2109,7 +2109,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                         <ExternalLink size={12} />
                       </a>
                     )}
-                    {!['FAILED', 'EXPIRED'].includes(fapshiPendingTx.status) && (
+                    {!['REVIEW_REQUIRED'].includes(fapshiPendingTx.status) && (
                       <button
                         type="button"
                         onClick={() => void verifyFapshiStatus(fapshiPendingTx.orderId)}
@@ -2123,15 +2123,6 @@ export const WalletView: React.FC<WalletViewProps> = ({
                           : lang === 'fr'
                             ? 'Vérifier maintenant'
                             : 'Verify Payment'}
-                      </button>
-                    )}
-                    {['FAILED', 'EXPIRED'].includes(fapshiPendingTx.status) && (
-                      <button
-                        type="button"
-                        onClick={() => { setFapshiPendingTx(null); setFapshiError(null); }}
-                        className="py-1.5 px-3 rounded-full bg-white border border-[#E5D7CE] text-[#2D151E] text-[11px] font-bold cursor-pointer"
-                      >
-                        {lang === 'fr' ? 'Nouvelle tentative' : 'Try Again'}
                       </button>
                     )}
                   </div>
@@ -2251,11 +2242,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
                                 }`}>
                                   {isSuccess
                                     ? (lang === 'fr' ? 'Réussie' : 'Successful')
-                                    : item.status === 'EXPIRED'
-                                      ? (lang === 'fr' ? 'Expirée' : 'Expired')
-                                      : isFailed
-                                        ? (lang === 'fr' ? 'Échouée' : 'Failed')
-                                        : (lang === 'fr' ? 'En attente' : 'Pending')}
+                                    : isFailed
+                                      ? (lang === 'fr' ? 'Échouée' : 'Failed')
+                                      : (lang === 'fr' ? 'En attente' : 'Pending')}
                                 </span>
                               </div>
                               <p className="text-[10px] text-[#8A767E] truncate mt-0.5">
@@ -2750,7 +2739,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                               : 'bg-amber-100 text-amber-800'
                           }`}
                         >
-                          {item.status}
+                          {item.status === 'EXPIRED' ? 'FAILED' : item.status}
                         </span>
                         {pending && (
                           <button

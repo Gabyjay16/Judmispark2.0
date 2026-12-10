@@ -193,3 +193,27 @@ test('payout webhook marks a verified SUCCESSFUL withdrawal and ignores repeats'
   const repeat = await payoutWebhook({ request: makeRequest(payload), env });
   assert.equal((await repeat.json()).alreadyFinal, true);
 });
+
+test('provider EXPIRED outcomes are stored and reported as FAILED, never expired', async () => {
+  const payout = payoutRow();
+  const db = makePayoutDb(payout);
+  const env = { FAPSHI_WEBHOOK_SECRET: SECRET, DB: db };
+
+  const response = await payoutWebhook({
+    request: makeRequest({
+      transId: 'payout-trans-1',
+      externalId: PAYOUT_EXTERNAL_ID,
+      userId: PAYOUT_ID,
+      amount: 950,
+      status: 'EXPIRED'
+    }),
+    env
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.status, 'FAILED');
+  const update = db.executed.find(({ sql }) => sql.includes("status = ?") && sql.includes('failed_at'));
+  assert.ok(update);
+  assert.ok(update.values.includes('FAILED'));
+  assert.ok(!update.values.includes('EXPIRED'));
+});

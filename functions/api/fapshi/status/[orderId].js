@@ -9,7 +9,7 @@ function cachedReply(order, credited) {
   return fapshiJson({
     orderId: order.id,
     transId: order.trans_id,
-    status: order.status,
+    status: order.status === 'EXPIRED' ? 'FAILED' : order.status,
     amountCfa: Number(order.amount_cfa),
     link: order.payment_link || undefined,
     medium: order.medium || undefined,
@@ -46,9 +46,10 @@ async function reconcileUnknownOrder(order, baseUrl, env) {
   const transId = typeof match?.transId === 'string' ? match.transId : '';
   if (!match || !transId) return { noMatch: true };
 
-  const status = typeof match.status === 'string' && KNOWN_STATUSES.has(match.status.toUpperCase())
+  const rawStatus = typeof match.status === 'string' && KNOWN_STATUSES.has(match.status.toUpperCase())
     ? match.status.toUpperCase()
     : 'PENDING';
+  const status = rawStatus === 'EXPIRED' ? 'FAILED' : rawStatus;
   const link = typeof match.link === 'string' && /^https:\/\/(?:[a-z0-9-]+\.)*fapshi\.com\//i.test(match.link)
     ? match.link
     : null;
@@ -139,6 +140,7 @@ export async function onRequestGet({ request, env, params }) {
 
     const providerStatus = typeof data.status === 'string' ? data.status.toUpperCase() : '';
     if (!KNOWN_STATUSES.has(providerStatus)) return fapshiJson({ error: 'Payment gateway returned an unknown payment status.' }, 502);
+    const effectiveStatus = providerStatus === 'EXPIRED' ? 'FAILED' : providerStatus;
     const now = new Date().toISOString();
     const medium = typeof data.medium === 'string' ? data.medium : null;
     const financialTransId = typeof data.financialTransId === 'string' ? data.financialTransId : null;
@@ -164,7 +166,7 @@ export async function onRequestGet({ request, env, params }) {
       await env.DB.prepare(
         `UPDATE fapshi_topups SET status = ?, medium = ?, financial_trans_id = ?, updated_at = ?
           WHERE id = ? AND account_id = ? AND status NOT IN ('SUCCESSFUL', 'REVIEW_REQUIRED')`
-      ).bind(providerStatus, medium, financialTransId, now, order.id, session.account_id).run();
+      ).bind(effectiveStatus, medium, financialTransId, now, order.id, session.account_id).run();
     }
 
     const updated = await env.DB.prepare(
