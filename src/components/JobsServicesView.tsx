@@ -128,11 +128,11 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   const [newService, setNewService] = useState({
     jobTitle: '',
     description: '',
-    skillsText: '',
     pricingMode: 'fixed' as 'fixed' | 'per_request',
     priceLocal: String(cfaToLocalAmount(5000, currentUser)),
     preferredEscrowPlan: '' as '' | EscrowPlan,
     town: currentUser.town || 'Bamenda',
+    quarter: '',
     portfolioPhotos: [] as string[],
     portfolioVideos: [] as string[]
   });
@@ -458,11 +458,6 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       setFeedback(txText('Job Title is mandatory for Worker Service profiles.', 'Le titre du métier est obligatoire pour un profil prestataire.'));
       return;
     }
-    const skills = newService.skillsText
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-
     const parsedLocal = Number(newService.priceLocal) || 0;
     const priceCfa = newService.pricingMode === 'fixed' ? Math.max(500, localToCfaAmount(parsedLocal, currentUser)) : undefined;
 
@@ -473,11 +468,12 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       workerPhoto: currentUser.profilePicture,
       jobTitle: newService.jobTitle.trim(),
       description: newService.description.trim() || 'Experienced artisan & service specialist.',
-      skills: skills.length > 0 ? skills : [newService.jobTitle.trim()],
+      skills: [newService.jobTitle.trim()],
       pricingMode: newService.pricingMode,
       priceCfa,
       preferredEscrowPlan: newService.preferredEscrowPlan || undefined,
       town: newService.town,
+      quarter: newService.quarter.trim() || undefined,
       portfolioPhotos: newService.portfolioPhotos.slice(0, 12),
       portfolioVideos: newService.portfolioVideos.slice(0, 6),
       status: 'active',
@@ -488,11 +484,11 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     setNewService({
       jobTitle: '',
       description: '',
-      skillsText: '',
       pricingMode: 'fixed',
       priceLocal: String(cfaToLocalAmount(5000, currentUser)),
       preferredEscrowPlan: '',
       town: currentUser.town || 'Bamenda',
+      quarter: '',
       portfolioPhotos: [],
       portfolioVideos: []
     });
@@ -786,7 +782,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     filterMatch(`${j.title} ${j.description} ${j.category} ${j.employmentType || ''}`, j.town)
   );
   const filteredServices = services.filter((s) =>
-    filterMatch(`${s.jobTitle} ${s.description} ${s.skills.join(' ')}`, s.town)
+    filterMatch(`${s.jobTitle} ${s.description} ${s.skills.join(' ')} ${s.quarter || ''}`, s.town)
   );
   const savedJobs = jobs.filter((j) => j.favoritedBy.includes(currentUser.id));
   const savedServices = services.filter((s) => s.favoritedBy.includes(currentUser.id));
@@ -1154,7 +1150,8 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                         </span>
                       </div>
                       <p className="text-[11px] text-[#8A767E]">
-                        {svc.workerName} • {svc.town} •{' '}
+                        {svc.workerName} • {svc.town}
+                        {svc.quarter ? ` • ${svc.quarter}` : ''} •{' '}
                         <strong className="text-[#FF4A70]">
                           {svc.pricingMode === 'fixed' && serviceCfa
                             ? formatMoney(serviceCfa, currentUser)
@@ -1746,17 +1743,10 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
             />
             <textarea
-              rows={2}
+              rows={3}
               value={newService.description}
               onChange={(e) => setNewService({ ...newService, description: e.target.value })}
               placeholder={txText('Describe your experience and work guarantee...', 'Décrivez votre expérience et vos garanties...')}
-              className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
-            />
-            <input
-              type="text"
-              value={newService.skillsText}
-              onChange={(e) => setNewService({ ...newService, skillsText: e.target.value })}
-              placeholder={txText('Skills (comma separated, e.g. Solar, Wiring, Repairs)', 'Compétences (séparées par des virgules)')}
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
             />
 
@@ -1809,6 +1799,17 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                 ))}
               </select>
             )}
+
+            <input
+              type="text"
+              value={newService.quarter}
+              onChange={(e) => setNewService({ ...newService, quarter: e.target.value })}
+              placeholder={txText(
+                'Your quarter (e.g. Bonapriso, Molyko, Bastos...)',
+                'Votre quartier (ex. Bonapriso, Molyko, Bastos...)'
+              )}
+              className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+            />
 
             {/* Preferred Escrow Option (Optional but advisable) */}
             <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">

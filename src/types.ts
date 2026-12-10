@@ -485,6 +485,7 @@ export interface WorkerServiceProfile {
   priceCfa?: number;
   preferredEscrowPlan?: EscrowPlan;
   town: TownLocation;
+  quarter?: string; // Free-text neighbourhood / quarter within the town
   portfolioPhotos: string[]; // Up to 12 photos
   portfolioVideos: string[]; // Up to 6 videos
   status: 'active' | 'inactive' | 'taken';
