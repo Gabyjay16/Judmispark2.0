@@ -361,6 +361,15 @@ export interface LifestylePost {
   createdAt: string;
 }
 
+export interface MomentComment {
+  id: string;
+  userId: string;
+  userName: string;
+  userPhoto: string;
+  text: string;
+  createdAt: string;
+}
+
 export interface MomentStory {
   id: string;
   userId: string;
@@ -371,6 +380,8 @@ export interface MomentStory {
   visibility?: 'followers' | 'public';
   caption?: string;
   viewedBy: string[];
+  likedBy?: string[];
+  comments?: MomentComment[];
   createdAt: string;
   expiresAt: string; // 24 hours
 }

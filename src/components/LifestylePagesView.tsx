@@ -50,7 +50,8 @@ import {
   Globe,
   Flag,
   ShieldCheck,
-  Building2
+  Building2,
+  ZoomIn
 } from 'lucide-react';
 
 interface LifestylePagesViewProps {
@@ -93,6 +94,8 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
     caption: ''
   });
   const [viewingMoment, setViewingMoment] = useState<MomentStory | null>(null);
+  const [momentCommentText, setMomentCommentText] = useState('');
+  const [momentZoomed, setMomentZoomed] = useState(false);
 
   const [isCreatingPost, setIsCreatingPost] = useState(false);
   const [newPost, setNewPost] = useState({
@@ -256,6 +259,8 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
       visibility: isPublicVisibility ? 'public' : 'followers',
       caption: newMoment.caption.trim() || undefined,
       viewedBy: [],
+      likedBy: [],
+      comments: [],
       createdAt: new Date(now).toISOString(),
       expiresAt: new Date(now + 24 * 3600 * 1000).toISOString()
     };
@@ -266,14 +271,84 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
   };
 
   const handleOpenMoment = (m: MomentStory) => {
+    setMomentZoomed(false);
+    setMomentCommentText('');
     if (!m.viewedBy.includes(currentUser.id)) {
       const updated = moments.map((item) =>
         item.id === m.id ? { ...item, viewedBy: [...item.viewedBy, currentUser.id] } : item
       );
       storage.setMoments(updated);
       setMoments(updated);
+      setViewingMoment(updated.find((item) => item.id === m.id) || m);
+      return;
     }
     setViewingMoment(m);
+  };
+
+  const updateViewingMoment = (updater: (moment: MomentStory) => MomentStory): MomentStory | undefined => {
+    if (!viewingMoment) return undefined;
+    const updated = moments.map((item) => (item.id === viewingMoment.id ? updater(item) : item));
+    storage.setMoments(updated);
+    setMoments(updated);
+    const next = updated.find((item) => item.id === viewingMoment.id);
+    if (next) setViewingMoment(next);
+    return next;
+  };
+
+  const handleToggleMomentLike = () => {
+    if (!viewingMoment) return;
+    const likedBy = viewingMoment.likedBy || [];
+    const alreadyLiked = likedBy.includes(currentUser.id);
+    updateViewingMoment((moment) => ({
+      ...moment,
+      likedBy: alreadyLiked
+        ? (moment.likedBy || []).filter((id) => id !== currentUser.id)
+        : [...(moment.likedBy || []), currentUser.id]
+    }));
+    if (!alreadyLiked && viewingMoment.userId !== currentUser.id) {
+      storage.addNotification({
+        id: `notif_mom_like_${Date.now()}`,
+        userId: viewingMoment.userId,
+        title: currentUser.displayName,
+        message: txText('liked your moment ❤️', 'a aimé votre moment ❤️'),
+        type: 'match',
+        relatedId: viewingMoment.id,
+        read: false,
+        createdAt: new Date().toISOString()
+      });
+    }
+  };
+
+  const handleAddMomentComment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!viewingMoment) return;
+    const text = momentCommentText.trim();
+    if (!text) return;
+    const comment = {
+      id: `momc_${Date.now()}`,
+      userId: currentUser.id,
+      userName: currentUser.displayName,
+      userPhoto: currentUser.profilePicture,
+      text,
+      createdAt: new Date().toISOString()
+    };
+    updateViewingMoment((moment) => ({
+      ...moment,
+      comments: [...(moment.comments || []), comment]
+    }));
+    setMomentCommentText('');
+    if (viewingMoment.userId !== currentUser.id) {
+      storage.addNotification({
+        id: `notif_mom_comment_${Date.now()}`,
+        userId: viewingMoment.userId,
+        title: currentUser.displayName,
+        message: text,
+        type: 'message',
+        relatedId: viewingMoment.id,
+        read: false,
+        createdAt: new Date().toISOString()
+      });
+    }
   };
 
   const handleCreatePost = (e: React.FormEvent) => {
@@ -1330,11 +1405,21 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
               className="flex flex-col items-center gap-1 shrink-0 cursor-pointer group"
             >
               <div className="p-0.5 rounded-full bg-gradient-to-tr from-[#FF4A70] to-[#FF874F] group-hover:scale-105 transition">
-                <img
-                  src={m.userPhoto}
-                  alt={m.userName}
-                  className="w-13 h-13 rounded-full object-cover border-2 border-white"
-                />
+                {m.mediaType === 'video' || m.mediaUrl.startsWith('data:video/') ? (
+                  <video
+                    src={m.mediaUrl}
+                    muted
+                    playsInline
+                    preload="metadata"
+                    className="w-13 h-13 rounded-full object-cover border-2 border-white pointer-events-none"
+                  />
+                ) : (
+                  <img
+                    src={m.mediaUrl}
+                    alt={m.userName}
+                    className="w-13 h-13 rounded-full object-cover border-2 border-white"
+                  />
+                )}
               </div>
               <span className="text-[11px] font-semibold text-[#2D151E] max-w-[60px] truncate">
                 {m.userName}
@@ -1756,7 +1841,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
       {/* MODAL: VIEW MOMENT */}
       {viewingMoment && (
         <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4">
-          <div className="max-w-sm w-full bg-[#1C1216] rounded-3xl overflow-hidden border border-white/10 shadow-2xl">
+          <div className="max-w-sm w-full max-h-[94vh] overflow-y-auto bg-[#1C1216] rounded-3xl border border-white/10 shadow-2xl">
             <div className="p-3.5 flex items-center justify-between text-white">
               <div className="flex items-center gap-2">
                 <img
@@ -1785,18 +1870,103 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                 controls
                 autoPlay
                 playsInline
-                className="w-full max-h-[65vh] object-contain bg-black"
+                className="w-full max-h-[55vh] object-contain bg-black"
               />
             ) : (
-              <img
-                src={viewingMoment.mediaUrl}
-                alt="Story"
-                className="w-full max-h-[65vh] object-cover"
-              />
+              <div className={momentZoomed ? 'overflow-auto max-h-[55vh]' : 'overflow-hidden'}>
+                <img
+                  src={viewingMoment.mediaUrl}
+                  alt="Story"
+                  onClick={() => setMomentZoomed((prev) => !prev)}
+                  className={
+                    momentZoomed
+                      ? 'w-[220%] max-w-none mx-auto object-contain cursor-zoom-out'
+                      : 'w-full max-h-[55vh] object-cover cursor-zoom-in'
+                  }
+                />
+              </div>
             )}
             {viewingMoment.caption && (
-              <p className="p-4 text-xs text-white text-center">{viewingMoment.caption}</p>
+              <p className="px-4 pt-3 text-xs text-white text-center">{viewingMoment.caption}</p>
             )}
+
+            {/* Moment actions: like + comments */}
+            <div className="px-4 pt-3">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleToggleMomentLike}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer border ${
+                    (viewingMoment.likedBy || []).includes(currentUser.id)
+                      ? 'bg-[#FF4A70] text-white border-[#FF4A70]'
+                      : 'bg-white/10 text-white border-white/20'
+                  }`}
+                >
+                  <Heart size={13} className={(viewingMoment.likedBy || []).includes(currentUser.id) ? 'fill-white' : ''} />
+                  <span>{(viewingMoment.likedBy || []).length}</span>
+                  <span>{txText('Likes', 'J’aime')}</span>
+                </button>
+                <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold bg-white/10 text-white border border-white/20">
+                  <MessageCircle size={13} />
+                  <span>{(viewingMoment.comments || []).length}</span>
+                  <span>{txText('Comments', 'Commentaires')}</span>
+                </span>
+                {viewingMoment.mediaType !== 'video' && !viewingMoment.mediaUrl.startsWith('data:video/') && (
+                  <span className="ml-auto flex items-center gap-1 text-[10px] text-white/60">
+                    <ZoomIn size={11} />
+                    {momentZoomed
+                      ? txText('Tap to zoom out', 'Appuyer pour dézoomer')
+                      : txText('Tap to zoom', 'Appuyer pour zoomer')}
+                  </span>
+                )}
+              </div>
+
+              {(viewingMoment.comments || []).length > 0 && (
+                <div className="mt-3 space-y-2 max-h-40 overflow-y-auto pr-1">
+                  {(viewingMoment.comments || []).map((comment) => (
+                    <div key={comment.id} className="flex items-start gap-2">
+                      <img
+                        src={comment.userPhoto}
+                        alt={comment.userName}
+                        className="w-7 h-7 rounded-full object-cover shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-[11px] text-white leading-snug">
+                          <span className="font-bold">{comment.userName}</span>{' '}
+                          <span className="text-white/85">{comment.text}</span>
+                        </p>
+                        <p className="text-[9px] text-white/45">
+                          {new Date(comment.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <form onSubmit={handleAddMomentComment} className="flex items-center gap-2 mt-3 pb-4">
+                <img
+                  src={currentUser.profilePicture}
+                  alt={currentUser.displayName}
+                  className="w-8 h-8 rounded-full object-cover shrink-0"
+                />
+                <input
+                  type="text"
+                  value={momentCommentText}
+                  onChange={(e) => setMomentCommentText(e.target.value)}
+                  placeholder={txText('Add a comment...', 'Ajouter un commentaire...')}
+                  className="flex-1 min-w-0 bg-white/10 border border-white/15 rounded-full px-3 py-2 text-xs text-white placeholder-white/50 focus:outline-none focus:border-[#FF4A70]"
+                />
+                <button
+                  type="submit"
+                  disabled={!momentCommentText.trim()}
+                  aria-label={txText('Send comment', 'Envoyer le commentaire')}
+                  className="p-2 rounded-full bg-[#FF4A70] text-white cursor-pointer disabled:opacity-40 shrink-0"
+                >
+                  <Send size={14} />
+                </button>
+              </form>
+            </div>
           </div>
         </div>
       )}
