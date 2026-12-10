@@ -157,7 +157,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
     setTransactions(storage.getTransactions());
     setLogs(storage.getAuditLogs());
     setPaymentInfoState(storage.getPaymentInfo());
-    setKycSubmissions(storage.getKYCSubmissions());
+    // KYC submissions live on the server; refreshKycFromServer() owns this list
+    // (local storage no longer holds them, so never overwrite from here).
     setEscrows(storage.getEscrows());
     setRideBookings(storage.getRideBookings());
     setBroadcasts(storage.getBroadcasts());
