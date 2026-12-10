@@ -139,6 +139,11 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
   // Reviews Modal (Service)
   const [reviewService, setReviewService] = useState<WorkerServiceProfile | null>(null);
+  const [deletingService, setDeletingService] = useState<WorkerServiceProfile | null>(null);
+  const [mediaEditService, setMediaEditService] = useState<WorkerServiceProfile | null>(null);
+  const [mediaEditPhotos, setMediaEditPhotos] = useState<string[]>([]);
+  const [mediaEditVideos, setMediaEditVideos] = useState<string[]>([]);
+  const [mediaEditEscrowPlan, setMediaEditEscrowPlan] = useState<'' | EscrowPlan>('');
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
 
@@ -279,6 +284,70 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     storage.setSocialPages(updated);
     setPages(updated);
     setFeedback(txText('Page follow status updated! Full job details unlocked.', 'Abonnement mis à jour ! Détails de l’offre débloqués.'));
+  };
+
+  const handleOpenMediaEdit = (svc: WorkerServiceProfile) => {
+    setMediaEditService(svc);
+    setMediaEditPhotos([...svc.portfolioPhotos]);
+    setMediaEditVideos([...svc.portfolioVideos]);
+    setMediaEditEscrowPlan(svc.preferredEscrowPlan || '');
+  };
+
+  const handleEditPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    files.forEach((file) => {
+      if (!file.type.startsWith('image/')) return;
+      void processAndUploadMediaFile(file, { publicUpload: true }).then((res) => {
+        if (res) {
+          setMediaEditPhotos((prev) => (prev.length < 12 ? [...prev, res] : prev));
+        }
+      });
+    });
+    e.target.value = '';
+  };
+
+  const handleEditVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    files.forEach((file) => {
+      if (!file.type.startsWith('video/')) return;
+      void processAndUploadMediaFile(file, { publicUpload: true }).then((res) => {
+        if (res) {
+          setMediaEditVideos((prev) => (prev.length < 6 ? [...prev, res] : prev));
+        }
+      });
+    });
+    e.target.value = '';
+  };
+
+  const handleSaveServiceMedia = () => {
+    if (!mediaEditService) return;
+    const saved = storage.updateWorkerServiceMedia(
+      mediaEditService.id,
+      currentUser.id,
+      mediaEditPhotos,
+      mediaEditVideos,
+      mediaEditEscrowPlan
+    );
+    setMediaEditService(null);
+    if (!saved) {
+      setFeedback(txText('You can only edit your own services.', 'Vous ne pouvez modifier que vos propres services.'));
+      return;
+    }
+    refreshAll();
+    setFeedback(txText('Service updated!', 'Service mis à jour !'));
+  };
+
+  const handleDeleteService = () => {
+    if (!deletingService) return;
+    const deleted = storage.deleteWorkerService(deletingService.id, currentUser.id);
+    const title = deletingService.jobTitle;
+    setDeletingService(null);
+    if (!deleted) {
+      setFeedback(txText('You can only delete your own services.', 'Vous ne pouvez supprimer que vos propres services.'));
+      return;
+    }
+    refreshAll();
+    setFeedback(txText(`Service "${title}" deleted.`, `Service « ${title} » supprimé.`));
   };
 
   const handleStatusChange = (
@@ -1281,21 +1350,39 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                     </button>
 
                     {isOwner ? (
-                      <select
-                        value={svc.status}
-                        onChange={(e) =>
-                          handleStatusChange(
-                            'service',
-                            svc.id,
-                            e.target.value as 'active' | 'inactive' | 'taken'
-                          )
-                        }
-                        className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-full px-2.5 py-1 text-[11px] font-bold text-[#2D151E]"
-                      >
-                        <option value="active">{txText('Active', 'Actif')}</option>
-                        <option value="taken">{txText('Booked / Taken', 'Réservé')}</option>
-                        <option value="inactive">{txText('Inactive', 'Inactif')}</option>
-                      </select>
+                      <>
+                        <select
+                          value={svc.status}
+                          onChange={(e) =>
+                            handleStatusChange(
+                              'service',
+                              svc.id,
+                              e.target.value as 'active' | 'inactive' | 'taken'
+                            )
+                          }
+                          className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-full px-2.5 py-1 text-[11px] font-bold text-[#2D151E]"
+                        >
+                          <option value="active">{txText('Active', 'Actif')}</option>
+                          <option value="taken">{txText('Booked / Taken', 'Réservé')}</option>
+                          <option value="inactive">{txText('Inactive', 'Inactif')}</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenMediaEdit(svc)}
+                          className="py-1.5 px-3 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[11px] font-bold text-[#2D151E] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <ImageIcon size={12} className="text-[#FF4A70]" />
+                          <span>{txText('Edit service', 'Modifier le service')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeletingService(svc)}
+                          className="py-1.5 px-3 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 size={12} />
+                          <span>{txText('Delete', 'Supprimer')}</span>
+                        </button>
+                      </>
                     ) : (
                       <button
                         type="button"
@@ -1881,6 +1968,187 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
               {txText('Publish Worker Service', 'Publier le Service')}
             </button>
           </form>
+        </div>
+      )}
+
+      {/* MODAL: CONFIRM DELETE SERVICE */}
+      {deletingService && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl">
+            <div className="flex items-center gap-2">
+              <Trash2 size={18} className="text-rose-600" />
+              <h3 className="text-sm font-black text-[#2D151E]">
+                {txText('Delete this service?', 'Supprimer ce service ?')}
+              </h3>
+            </div>
+            <p className="text-xs text-[#8A767E] leading-relaxed">
+              {txText(
+                `"${deletingService.jobTitle}" will be permanently removed, along with its reviews and inquiries. This cannot be undone.`,
+                `« ${deletingService.jobTitle} » sera définitivement supprimé, avec ses avis et demandes. Action irréversible.`
+              )}
+            </p>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setDeletingService(null)}
+                className="flex-1 py-2.5 rounded-full border border-[#E5D7CE] bg-[#FAF4F0] text-[#5C454F] font-bold text-xs cursor-pointer"
+              >
+                {txText('Cancel', 'Annuler')}
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteService}
+                className="flex-1 py-2.5 rounded-full bg-rose-600 text-white font-bold text-xs cursor-pointer"
+              >
+                {txText('Delete Service', 'Supprimer le service')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: EDIT SERVICE MEDIA (after posting) */}
+      {mediaEditService && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
+                <ImageIcon size={15} className="text-[#FF4A70]" />
+                <span>
+                  {txText('Edit Service', 'Modifier le service')} — {mediaEditService.jobTitle}
+                </span>
+              </h3>
+              <button type="button" onClick={() => setMediaEditService(null)} className="cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+
+            <div>
+              <p className="text-[11px] font-bold text-[#2D151E] mb-1.5">
+                {txText('Photos', 'Photos')} ({mediaEditPhotos.length}/12)
+              </p>
+              {mediaEditPhotos.length > 0 ? (
+                <div className="flex flex-wrap gap-2 mb-2">
+                  {mediaEditPhotos.map((photo, index) => (
+                    <div key={index} className="relative w-20 h-20 rounded-xl overflow-hidden border border-[#E5D7CE]">
+                      <img src={photo} alt="" className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        aria-label={txText('Remove photo', 'Retirer la photo')}
+                        onClick={() => setMediaEditPhotos((prev) => prev.filter((_, i) => i !== index))}
+                        className="absolute top-0.5 right-0.5 p-1 rounded-full bg-black/60 text-white cursor-pointer"
+                      >
+                        <X size={10} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-[#8A767E] mb-2">{txText('No photos yet.', 'Aucune photo pour l’instant.')}</p>
+              )}
+              {mediaEditPhotos.length < 12 && (
+                <label className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-dashed border-[#D7C4B8] bg-[#FAF4F0] text-[11px] font-bold text-[#2D151E] cursor-pointer">
+                  <ImageIcon size={13} className="text-[#FF4A70]" />
+                  <span>{txText('Add Photos', 'Ajouter des photos')}</span>
+                  <input type="file" accept="image/*" multiple onChange={handleEditPhotoUpload} className="hidden" />
+                </label>
+              )}
+            </div>
+
+            <div>
+              <p className="text-[11px] font-bold text-[#2D151E] mb-1.5">
+                {txText('Videos', 'Vidéos')} ({mediaEditVideos.length}/6)
+              </p>
+              {mediaEditVideos.length > 0 ? (
+                <div className="flex flex-wrap gap-2 mb-2">
+                  {mediaEditVideos.map((video, index) => (
+                    <div key={index} className="relative w-28 h-20 rounded-xl overflow-hidden border border-[#E5D7CE] bg-black">
+                      <video src={video} muted playsInline preload="metadata" className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        aria-label={txText('Remove video', 'Retirer la vidéo')}
+                        onClick={() => setMediaEditVideos((prev) => prev.filter((_, i) => i !== index))}
+                        className="absolute top-0.5 right-0.5 p-1 rounded-full bg-black/60 text-white cursor-pointer"
+                      >
+                        <X size={10} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-[#8A767E] mb-2">{txText('No videos yet.', 'Aucune vidéo pour l’instant.')}</p>
+              )}
+              {mediaEditVideos.length < 6 && (
+                <label className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-dashed border-[#D7C4B8] bg-[#FAF4F0] text-[11px] font-bold text-[#2D151E] cursor-pointer">
+                  <Video size={13} className="text-[#FF4A70]" />
+                  <span>{txText('Add Videos', 'Ajouter des vidéos')}</span>
+                  <input type="file" accept="video/*" multiple onChange={handleEditVideoUpload} className="hidden" />
+                </label>
+              )}
+            </div>
+
+            <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-extrabold text-emerald-900 flex items-center gap-1">
+                  <ShieldCheck size={13} className="text-emerald-600" />
+                  {txText('Preferred Escrow Protection', 'Option de Séquestre Préférée')}
+                </p>
+                <span className="text-[10px] font-semibold text-emerald-700">
+                  {txText('Optional • Recommended', 'Optionnel • Conseillé')}
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                {(['full_hold', 'split_30_70', 'upfront_locked'] as EscrowPlan[]).map((plan) => (
+                  <label
+                    key={plan}
+                    className={`flex items-start gap-2 p-2 rounded-xl border text-[11px] cursor-pointer ${
+                      mediaEditEscrowPlan === plan
+                        ? 'bg-white border-emerald-500 text-[#2D151E]'
+                        : 'bg-white/60 border-emerald-200/70 text-[#8A767E]'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="edit_escrow_plan"
+                      checked={mediaEditEscrowPlan === plan}
+                      onChange={() => setMediaEditEscrowPlan(plan)}
+                      className="mt-0.5 accent-emerald-600"
+                    />
+                    <div>
+                      <p className="font-bold text-[#2D151E]">{ESCROW_LABELS_LOC[plan].label}</p>
+                      <p className="text-[10px] text-[#8A767E]">{ESCROW_LABELS_LOC[plan].desc}</p>
+                    </div>
+                  </label>
+                ))}
+                {mediaEditEscrowPlan && (
+                  <button
+                    type="button"
+                    onClick={() => setMediaEditEscrowPlan('')}
+                    className="text-[10px] font-bold text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
+                  >
+                    {txText('Clear escrow choice', 'Effacer le choix séquestre')}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setMediaEditService(null)}
+                className="flex-1 py-2.5 rounded-full border border-[#E5D7CE] bg-[#FAF4F0] text-[#5C454F] font-bold text-xs cursor-pointer"
+              >
+                {txText('Cancel', 'Annuler')}
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveServiceMedia}
+                className="flex-1 py-2.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white font-bold text-xs cursor-pointer"
+              >
+                {txText('Save Changes', 'Enregistrer les modifications')}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

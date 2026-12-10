@@ -3440,6 +3440,47 @@ class StorageManager {
     this.setItem(STORAGE_KEYS.WORKER_SERVICES, services.filter((service) => !this.isDemoService(service)));
   }
 
+  updateWorkerServiceMedia(
+    serviceId: string,
+    ownerId: string,
+    portfolioPhotos: string[],
+    portfolioVideos: string[],
+    preferredEscrowPlan?: '' | EscrowPlan
+  ): boolean {
+    const services = this.getWorkerServices();
+    const target = services.find(s => s.id === serviceId);
+    if (!target || target.workerId !== ownerId) return false;
+    this.setWorkerServices(
+      services.map(s =>
+        s.id === serviceId
+          ? {
+              ...s,
+              portfolioPhotos: portfolioPhotos.slice(0, 12),
+              portfolioVideos: portfolioVideos.slice(0, 6),
+              ...(preferredEscrowPlan !== undefined
+                ? { preferredEscrowPlan: preferredEscrowPlan || undefined }
+                : {})
+            }
+          : s
+      )
+    );
+    return true;
+  }
+
+  deleteWorkerService(serviceId: string, ownerId: string): boolean {
+    const services = this.getWorkerServices();
+    const target = services.find(s => s.id === serviceId);
+    if (!target || target.workerId !== ownerId) return false;
+    this.setWorkerServices(services.filter(s => s.id !== serviceId));
+    const reviews = this.getItem<ServiceReview[]>(STORAGE_KEYS.SERVICE_REVIEWS, []);
+    this.setItem(STORAGE_KEYS.SERVICE_REVIEWS, reviews.filter(r => r.serviceId !== serviceId));
+    const threads = this.getJobInquiryThreads();
+    this.setJobInquiryThreads(
+      threads.filter(t => !(t.listingType === 'service' && t.listingId === serviceId))
+    );
+    return true;
+  }
+
   updateListingStatusWithAlerts(type: 'job' | 'service', listingId: string, status: 'active' | 'inactive' | 'taken'): void {
     if (type === 'job') {
       const jobs = this.getJobs();
