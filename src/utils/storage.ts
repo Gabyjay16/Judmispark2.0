@@ -295,6 +295,32 @@ class StorageManager {
     }
   }
 
+  async hydrateMarketplace(): Promise<void> {
+    try {
+      const [jobsRes, servicesRes] = await Promise.all([
+        fetch('/api/marketplace/jobs', { credentials: 'same-origin', cache: 'no-store' }),
+        fetch('/api/marketplace/services', { credentials: 'same-origin', cache: 'no-store' })
+      ]);
+      if (jobsRes.ok) {
+        const jobsPayload = await jobsRes.json().catch(() => null) as { jobs?: JobListing[] } | null;
+        if (Array.isArray(jobsPayload?.jobs)) {
+          this.setJobs(jobsPayload.jobs);
+        }
+      }
+      if (servicesRes.ok) {
+        const servicesPayload = await servicesRes.json().catch(() => null) as { services?: WorkerServiceProfile[] } | null;
+        if (Array.isArray(servicesPayload?.services)) {
+          this.setWorkerServices(servicesPayload.services);
+        }
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('judmispark_storage_hydrated'));
+      }
+    } catch {
+      // Keep cached marketplace listings if network fetch fails.
+    }
+  }
+
   private toServerAccountState(key: string, value: unknown): unknown {
     if (key === STORAGE_KEYS.PASSED_HISTORY && Array.isArray(value)) {
       return value.map((entry) => {
