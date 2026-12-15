@@ -105,6 +105,47 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
 
   // KYC Inspection / Reject
   const [inspectingKYC, setInspectingKYC] = useState<KYCSubmission | null>(null);
+  const [serverDisputes, setServerDisputes] = useState<any[]>([]);
+  const [disputeReleaseById, setDisputeReleaseById] = useState<Record<string, string>>({});
+
+  const refreshServerDisputes = async () => {
+    try {
+      const response = await fetch('/api/escrow/disputes', { credentials: 'same-origin', cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok && Array.isArray(data?.disputes)) setServerDisputes(data.disputes);
+    } catch {
+      // Server disputes are unavailable (e.g. signed out) — local ones still show.
+    }
+  };
+
+  const handleResolveServerDispute = async (dispute: any) => {
+    const raw = disputeReleaseById[dispute.id] ?? String(dispute.remainingCfa);
+    const releaseCfa = parseInt(raw, 10);
+    if (!Number.isInteger(releaseCfa) || releaseCfa < 0 || releaseCfa > dispute.remainingCfa) {
+      setBanner({ type: 'error', message: txText(`Enter a release amount between 0 and ${dispute.remainingCfa.toLocaleString()} CFA.`, `Entrez un montant entre 0 et ${dispute.remainingCfa.toLocaleString()} CFA.`) });
+      return;
+    }
+    try {
+      const response = await fetch('/api/escrow/dispute/resolve', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ disputeId: dispute.id, releaseCfa })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data?.error || 'Could not resolve this dispute.');
+      setBanner({
+        type: 'success',
+        message: txText(
+          `Resolved: ${releaseCfa.toLocaleString()} CFA released to provider, ${(dispute.remainingCfa - releaseCfa).toLocaleString()} CFA refunded to client.`,
+          `Résolu : ${releaseCfa.toLocaleString()} CFA au prestataire, ${(dispute.remainingCfa - releaseCfa).toLocaleString()} CFA remboursés au client.`
+        )
+      });
+      await refreshServerDisputes();
+    } catch (error) {
+      setBanner({ type: 'error', message: error instanceof Error ? error.message : 'Could not resolve this dispute.' });
+    }
+  };
   const [kycRejectReason, setKycRejectReason] = useState('');
   const [kycReviewingId, setKycReviewingId] = useState<string | null>(null);
   const [kycLightbox, setKycLightbox] = useState<{
@@ -213,6 +254,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
   useEffect(() => {
     refreshAll();
     void refreshKycFromServer();
+    void refreshServerDisputes();
     const unsub = storage.onNotificationAdded(() => refreshAll());
     const timer = setInterval(() => setAnalytics(storage.getLiveAnalytics()), 15000);
     return () => {
@@ -1388,7 +1430,58 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
       {/* TAB: DISPUTE ARBITRATION */}
       {activeTab === 'disputes' && (
         <div className="space-y-3">
-          {disputedEscrows.length === 0 && disputedRides.length === 0 ? (
+          {serverDisputes.length > 0 && (
+            <div className="space-y-3">
+              <h4 className="text-xs font-black uppercase tracking-wider text-[#8A767E]">
+                {txText('Server Escrow Disputes', 'Litiges Séquestre Serveur')} ({serverDisputes.length})
+              </h4>
+              {serverDisputes.map((dispute) => (
+                <div key={dispute.id} className="bg-white border border-rose-200 rounded-3xl p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700">
+                        {txText('ESCROW DISPUTE', 'LITIGE SÉQUESTRE')}
+                      </span>
+                      <h4 className="text-sm font-extrabold text-[#2D151E] mt-1 truncate">{dispute.title}</h4>
+                      <p className="text-[11px] text-[#8A767E]">
+                        {dispute.clientName} ({txText('Client', 'Client')}) vs {dispute.workerName} ({txText('Worker', 'Prestataire')})
+                      </p>
+                      <p className="text-xs text-rose-700 mt-1">
+                        {txText('Opened by', 'Ouvert par')} {dispute.openedByName}: {dispute.reason}
+                      </p>
+                      <p className="text-[11px] text-[#8A767E] mt-0.5">
+                        {txText('Remaining in escrow:', 'Reste en séquestre :')} {dispute.remainingCfa.toLocaleString()} CFA
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="text-[11px] font-bold text-[#8A767E]">
+                      {txText('Release to provider (CFA):', 'Libérer au prestataire (CFA) :')}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={dispute.remainingCfa}
+                      value={disputeReleaseById[dispute.id] ?? String(dispute.remainingCfa)}
+                      onChange={(e) => setDisputeReleaseById((prev) => ({ ...prev, [dispute.id]: e.target.value }))}
+                      className="w-28 bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl px-2.5 py-1.5 text-xs font-bold"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleResolveServerDispute(dispute)}
+                      className="py-1.5 px-3.5 rounded-full bg-[#2D151E] text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      {txText('Resolve Dispute', 'Résoudre le litige')}
+                    </button>
+                    <span className="text-[10px] text-[#8A767E]">
+                      {txText('The rest is refunded to the client.', 'Le reste est remboursé au client.')}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {disputedEscrows.length === 0 && disputedRides.length === 0 && serverDisputes.length === 0 ? (
             <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
               {txText('No active Escrow or Travel disputes awaiting arbitration.', 'Aucun litige de séquestre ou de trajet en attente.')}
             </div>

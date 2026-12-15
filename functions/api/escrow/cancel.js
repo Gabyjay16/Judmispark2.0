@@ -26,6 +26,12 @@ export async function onRequestPost({ request, env }) {
       return json({ error: 'Only the client can cancel this escrow.' }, 403);
     }
     if (contract.status === 'cancelled') return json({ ok: true, alreadyProcessed: true });
+    const openDispute = await env.DB.prepare(
+      "SELECT id FROM escrow_disputes WHERE contract_id = ? AND status = 'open' LIMIT 1"
+    ).bind(contractId).first();
+    if (openDispute) {
+      return json({ error: 'This escrow is disputed and cannot be canceled.' }, 409);
+    }
     if (contract.status !== 'active' || Number(contract.released_cfa) > 0) {
       return json({ error: 'Only an untouched escrow can be cancelled. Use Dispute for partially released funds.' }, 409);
     }

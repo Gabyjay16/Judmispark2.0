@@ -319,6 +319,13 @@ const payoutMediumToProvider = (medium: 'MTN' | 'ORANGE'): string => {
 
 export type WalletTabType = 'overview' | 'buy' | 'send' | 'withdraw' | 'escrow' | 'savings' | 'allowances';
 
+export interface ServerEscrowContract extends EscrowContract {
+  latestProof?: { kind: string; note: string; mediaUrls: string[]; createdAt: string } | null;
+  autoReleaseAt?: string | null;
+  autoRefundAt?: string | null;
+  hasOpenDispute?: boolean;
+}
+
 interface WalletViewProps {
   currentUser: UserProfile;
   onRefreshUser: () => void;
@@ -495,7 +502,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
     plan: EscrowPlan;
     requestId: string;
   } | null>(null);
-  const [serverEscrows, setServerEscrows] = useState<EscrowContract[]>([]);
+  const [serverEscrows, setServerEscrows] = useState<ServerEscrowContract[]>([]);
+  const [proofForEscrow, setProofForEscrow] = useState<EscrowContract | null>(null);
+  const [proofNote, setProofNote] = useState('');
+  const [proofMediaUrls, setProofMediaUrls] = useState<string[]>([]);
+  const [proofUploading, setProofUploading] = useState(false);
+  const [changesEscrow, setChangesEscrow] = useState<EscrowContract | null>(null);
+  const [changesNote, setChangesNote] = useState('');
   const [serverEscrowIds, setServerEscrowIds] = useState<string[]>([]);
 
   const refreshServerEscrows = async () => {
@@ -503,7 +516,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
       const response = await fetch('/api/escrow', { credentials: 'same-origin', cache: 'no-store' });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !Array.isArray(data?.contracts)) return;
-      const mapped: EscrowContract[] = data.contracts.map((c: any) => ({
+      const mapped: ServerEscrowContract[] = data.contracts.map((c: any) => ({
         id: c.id,
         clientId: c.clientId,
         clientName: c.clientName,
@@ -520,7 +533,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
         plan: c.plan,
         status: c.status === 'released' ? 'completed' : c.status,
         createdAt: c.createdAt,
-        updatedAt: c.updatedAt
+        updatedAt: c.updatedAt,
+        latestProof: c.latestProof || null,
+        autoReleaseAt: c.autoReleaseAt || null,
+        autoRefundAt: c.autoRefundAt || null,
+        hasOpenDispute: Boolean(c.hasOpenDispute)
       }));
       setServerEscrows(mapped);
       setServerEscrowIds(mapped.map((c) => c.id));
@@ -636,7 +653,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const localEscrows = storage
     .getEscrows()
     .filter((e) => e.clientId === currentUser.id || e.workerId === currentUser.id);
-  const escrows = [
+  const escrows: ServerEscrowContract[] = [
     ...serverEscrows,
     ...localEscrows.filter((e) => !serverEscrowIds.includes(e.id))
   ];
@@ -1608,9 +1625,112 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
   };
 
-  const handleSubmitEscrowDispute = (e: React.FormEvent) => {
+  const handleProofFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    setProofUploading(true);
+    files.forEach((file) => {
+      void processAndUploadMediaFile(file, { publicUpload: true }).then((res) => {
+        if (res) setProofMediaUrls((prev) => (prev.length < 4 ? [...prev, res] : prev));
+      }).finally(() => setProofUploading(false));
+    });
+    e.target.value = '';
+  };
+
+  const handleSubmitEscrowProof = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!proofForEscrow) return;
+    try {
+      const response = await fetch('/api/escrow/proof', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contractId: proofForEscrow.id,
+          note: proofNote.trim(),
+          mediaUrls: proofMediaUrls
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data?.error || 'Could not submit delivery proof.');
+      setProofForEscrow(null);
+      setProofNote('');
+      setProofMediaUrls([]);
+      setFeedback({
+        type: 'success',
+        message: lang === 'fr' ? 'Preuve de livraison envoyée au client !' : 'Delivery proof sent to the client!'
+      });
+      await refreshServerEscrows();
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        message: error instanceof Error ? error.message : 'Could not submit delivery proof.'
+      });
+    }
+  };
+
+  const handleSubmitChangesRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!changesEscrow || !changesNote.trim()) return;
+    try {
+      const response = await fetch('/api/escrow/request-changes', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contractId: changesEscrow.id, note: changesNote.trim() })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data?.error || 'Could not send this change request.');
+      setChangesEscrow(null);
+      setChangesNote('');
+      setFeedback({
+        type: 'success',
+        message: lang === 'fr' ? 'Demande de modifications envoyée au prestataire.' : 'Change request sent to the provider.'
+      });
+      await refreshServerEscrows();
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        message: error instanceof Error ? error.message : 'Could not send this change request.'
+      });
+    }
+  };
+
+  const handleSubmitEscrowDispute = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!disputingEscrow || !escrowDisputeReason.trim()) return;
+
+    if (serverEscrowIds.includes(disputingEscrow.id)) {
+      try {
+        const response = await fetch('/api/escrow/dispute', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contractId: disputingEscrow.id, reason: escrowDisputeReason.trim() })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data?.error || 'Could not open this dispute.');
+        setDisputingEscrow(null);
+        setEscrowDisputeReason('');
+        setFeedback({
+          type: 'success',
+          message:
+            lang === 'fr'
+              ? "Séquestre marqué comme litigieux et envoyé à l'arbitrage Admin."
+              : 'Escrow marked disputed and sent to Admin Arbitration.'
+        });
+        await refreshServerEscrows();
+        onRefreshUser();
+        return;
+      } catch (error) {
+        setFeedback({
+          type: 'error',
+          message: error instanceof Error ? error.message : 'Could not open this dispute.'
+        });
+        return;
+      }
+    }
+
     storage.disputeEscrow(disputingEscrow.id, escrowDisputeReason.trim());
     setDisputingEscrow(null);
     setEscrowDisputeReason('');
@@ -3062,6 +3182,78 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   </div>
                 </div>
 
+                {serverEscrowIds.includes(esc.id) && (
+                  <div className="space-y-2">
+                    {esc.hasOpenDispute && (
+                      <p className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                        {lang === 'fr' ? 'Litige ouvert — en attente de la décision d’un admin.' : 'Dispute open — awaiting admin resolution.'}
+                      </p>
+                    )}
+                    {esc.latestProof && (
+                      <div className="rounded-2xl bg-white border border-[#E5D7CE] p-3 space-y-1.5">
+                        <p className="text-[11px] font-bold text-[#2D151E]">
+                          {esc.latestProof.kind === 'delivery'
+                            ? lang === 'fr' ? 'Preuve de livraison' : 'Delivery proof'
+                            : lang === 'fr' ? 'Modifications demandées' : 'Changes requested'}
+                          {' · '}
+                          {new Date(esc.latestProof.createdAt).toLocaleString()}
+                        </p>
+                        {esc.latestProof.note && (
+                          <p className="text-[11px] text-[#5C454F]">{esc.latestProof.note}</p>
+                        )}
+                        {esc.latestProof.mediaUrls?.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {esc.latestProof.mediaUrls.map((url, idx) => (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => setViewingScreenshot(url)}
+                                className="w-16 h-16 rounded-xl overflow-hidden border border-[#E5D7CE] cursor-pointer"
+                              >
+                                <img src={url} alt="Proof" className="w-full h-full object-cover" />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {esc.autoReleaseAt && new Date(esc.autoReleaseAt).getTime() > Date.now() && (
+                      <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                        {lang === 'fr'
+                          ? `Libération automatique dans moins de ${Math.ceil((new Date(esc.autoReleaseAt).getTime() - Date.now()) / 3600000)} h si aucune réponse.`
+                          : `Auto-releases in under ${Math.ceil((new Date(esc.autoReleaseAt).getTime() - Date.now()) / 3600000)} h if there is no response.`}
+                      </p>
+                    )}
+                    {esc.autoRefundAt && new Date(esc.autoRefundAt).getTime() > Date.now() && (
+                      <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                        {lang === 'fr'
+                          ? `Remboursement automatique dans moins de ${Math.ceil((new Date(esc.autoRefundAt).getTime() - Date.now()) / 86400000)} j si aucune preuve n’est soumise.`
+                          : `Auto-refunds in under ${Math.ceil((new Date(esc.autoRefundAt).getTime() - Date.now()) / 86400000)} d if no proof is submitted.`}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      {!isClient && ['active', 'partially_released'].includes(esc.status) && !esc.hasOpenDispute && (
+                        <button
+                          type="button"
+                          onClick={() => { setProofForEscrow(esc); setProofNote(''); setProofMediaUrls([]); }}
+                          className="py-1.5 px-3 rounded-full bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          {lang === 'fr' ? 'Envoyer la preuve de livraison' : 'Submit delivery proof'}
+                        </button>
+                      )}
+                      {isClient && esc.latestProof?.kind === 'delivery' && !esc.hasOpenDispute && (
+                        <button
+                          type="button"
+                          onClick={() => { setChangesEscrow(esc); setChangesNote(''); }}
+                          className="py-1.5 px-3 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] text-[11px] font-bold cursor-pointer"
+                        >
+                          {lang === 'fr' ? 'Demander des modifications' : 'Request changes'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {lockedCfa > 0 && esc.status !== 'disputed' && (
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     {isClient && (
@@ -4431,6 +4623,123 @@ export const WalletView: React.FC<WalletViewProps> = ({
         onConfirm={handleConfirmCreateEscrow}
         onCancel={() => setPendingEscrowConfirm(null)}
       />
+
+      {/* DELIVERY PROOF MODAL */}
+      {proofForEscrow && (
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <form onSubmit={handleSubmitEscrowProof} className="bg-[#FAF4F0] border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-[#2D151E]">
+                {lang === 'fr' ? 'Envoyer la preuve de livraison' : 'Submit Delivery Proof'}
+              </h3>
+              <button type="button" onClick={() => setProofForEscrow(null)} className="cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+            <p className="text-[11px] font-bold text-[#FF4A70]">{proofForEscrow.title}</p>
+
+            {proofMediaUrls.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {proofMediaUrls.map((url, idx) => (
+                  <div key={idx} className="relative w-20 h-20 rounded-xl overflow-hidden border border-[#E5D7CE]">
+                    <img src={url} alt="Proof" className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      aria-label={lang === 'fr' ? 'Retirer' : 'Remove'}
+                      onClick={() => setProofMediaUrls((prev) => prev.filter((_, i) => i !== idx))}
+                      className="absolute top-0.5 right-0.5 p-1 rounded-full bg-black/60 text-white cursor-pointer"
+                    >
+                      <X size={10} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {proofMediaUrls.length < 4 && (
+              <label className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-dashed border-[#D7C4B8] bg-white text-[11px] font-bold text-[#2D151E] cursor-pointer">
+                <ImageIcon size={13} className="text-[#FF4A70]" />
+                <span>
+                  {proofUploading
+                    ? lang === 'fr' ? 'Téléversement…' : 'Uploading…'
+                    : `${lang === 'fr' ? 'Ajouter des photos/preuves' : 'Add proof photos'} (${proofMediaUrls.length}/4)`}
+                </span>
+                <input type="file" accept="image/*,video/*" multiple onChange={handleProofFileUpload} className="hidden" />
+              </label>
+            )}
+
+            <textarea
+              rows={3}
+              value={proofNote}
+              onChange={(e) => setProofNote(e.target.value)}
+              placeholder={lang === 'fr' ? 'Décrivez le travail terminé…' : 'Describe the completed work…'}
+              className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E] resize-none"
+            />
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setProofForEscrow(null)}
+                className="flex-1 py-2.5 rounded-full border border-[#E5D7CE] bg-white text-[#5C454F] font-bold text-xs cursor-pointer"
+              >
+                {lang === 'fr' ? 'Annuler' : 'Cancel'}
+              </button>
+              <button
+                type="submit"
+                disabled={proofUploading || (!proofMediaUrls.length && !proofNote.trim())}
+                className="flex-1 py-2.5 rounded-full bg-emerald-600 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+              >
+                {lang === 'fr' ? 'Envoyer la preuve' : 'Submit Proof'}
+              </button>
+            </div>
+            <p className="text-[10px] text-[#8A767E] leading-relaxed">
+              {lang === 'fr'
+                ? 'Le client a 72 heures pour répondre avant la libération automatique des fonds.'
+                : 'The client has 72 hours to respond before funds auto-release to you.'}
+            </p>
+          </form>
+        </div>
+      )}
+
+      {/* REQUEST CHANGES MODAL */}
+      {changesEscrow && (
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <form onSubmit={handleSubmitChangesRequest} className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-[#2D151E]">
+                {lang === 'fr' ? 'Demander des modifications' : 'Request Changes'}
+              </h3>
+              <button type="button" onClick={() => setChangesEscrow(null)} className="cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+            <p className="text-[11px] font-bold text-[#FF4A70]">{changesEscrow.title}</p>
+            <textarea
+              rows={3}
+              required
+              value={changesNote}
+              onChange={(e) => setChangesNote(e.target.value)}
+              placeholder={lang === 'fr' ? 'Que faut-il corriger ou améliorer ?' : 'What needs to be fixed or improved?'}
+              className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setChangesEscrow(null)}
+                className="flex-1 py-2.5 rounded-full border border-[#E5D7CE] bg-white text-[#5C454F] font-bold text-xs cursor-pointer"
+              >
+                {lang === 'fr' ? 'Annuler' : 'Cancel'}
+              </button>
+              <button
+                type="submit"
+                className="flex-1 py-2.5 rounded-full bg-[#2D151E] text-white font-bold text-xs cursor-pointer"
+              >
+                {lang === 'fr' ? 'Envoyer au prestataire' : 'Send to Provider'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* ESCROW DISPUTE MODAL */}
       {disputingEscrow && (

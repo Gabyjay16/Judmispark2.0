@@ -39,6 +39,12 @@ export async function onRequestPost({ request, env }) {
     if (!['active', 'partially_released'].includes(contract.status)) {
       return json({ error: 'This escrow contract is no longer releasable.' }, 409);
     }
+    const openDispute = await env.DB.prepare(
+      "SELECT id FROM escrow_disputes WHERE contract_id = ? AND status = 'open' LIMIT 1"
+    ).bind(contractId).first();
+    if (openDispute) {
+      return json({ error: 'This escrow is disputed. Wait for the admin resolution.' }, 409);
+    }
 
     const remaining = Number(contract.total_cfa) - Number(contract.released_cfa);
     const isUpfrontLocked = contract.plan === 'upfront_locked';

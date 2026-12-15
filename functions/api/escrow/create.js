@@ -1,6 +1,6 @@
 import { getWalletSession, isSameOrigin, json, readJson } from '../wallet/auth/_shared.js';
 import { notifyUser } from '../push/_webpush.js';
-import { MAX_ESCROW_CFA, MIN_ESCROW_CFA, PLANS, REQUEST_ID_PATTERN, spendableSql } from './_shared.js';
+import { MAX_ESCROW_CFA, MIN_ESCROW_CFA, PLANS, REQUEST_ID_PATTERN, spendableSql, sweepAutoEscrow } from './_shared.js';
 
 export async function onRequestPost({ request, env }) {
   if (!request.headers.get('Origin') || !isSameOrigin(request)) {
@@ -30,6 +30,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   try {
+    await sweepAutoEscrow(env).catch(() => undefined);
     const existing = await env.DB.prepare(
       'SELECT id, total_cfa, status FROM escrow_contracts WHERE client_account_id = ? AND client_request_id = ? LIMIT 1'
     ).bind(session.account_id, requestId).first();
