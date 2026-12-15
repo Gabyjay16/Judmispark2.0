@@ -239,6 +239,8 @@ class StorageManager {
   private profileWrite: Promise<void> = Promise.resolve();
   private matchHydrationInFlight = false;
   private matchMigrationDone = false;
+  private communityHydrationInFlight = false;
+  private communityMigrationDone = false;
   private serverWalletByUserId: Map<string, {
     walletId: string;
     confirmedTopupsCfa: number;
@@ -1003,6 +1005,337 @@ class StorageManager {
     }
   }
 
+  private async uploadIfNeeded(url: string): Promise<string> {
+    if (!url) return '';
+    if (url.startsWith('/api/media/') || /^https:\/\//.test(url)) return url;
+    if (url.startsWith('data:')) {
+      const uploaded = await uploadDataUrlToServer(url, undefined, true).catch(() => '');
+      return uploaded.startsWith('/api/media/') ? uploaded : '';
+    }
+    if (url.startsWith('blob:')) {
+      try {
+        const blob = await (await fetch(url)).blob();
+        const uploaded = await processAndUploadMediaFile(
+          new File([blob], 'chat-media.webm', { type: blob.type || 'application/octet-stream' }),
+          { publicUpload: true }
+        );
+        return uploaded.startsWith('/api/media/') ? uploaded : '';
+      } catch {
+        return '';
+      }
+    }
+    return '';
+  }
+
+  private async syncCommunityChatMessage(payload: {
+    kind: 'event' | 'page' | 'trip';
+    roomId: string;
+    id: string;
+    text?: string;
+    imageUrl?: string;
+    voiceUrl?: string;
+    voiceDuration?: number;
+    isVoiceNote?: boolean;
+    channel?: string;
+    receiverId?: string;
+    replyTo?: ChatMessage['replyTo'];
+    createdAt?: string;
+    thread?: PageChatThread;
+  }): Promise<void> {
+    try {
+      const imageUrl = payload.imageUrl ? await this.uploadIfNeeded(payload.imageUrl) : '';
+      const voiceUrl = payload.voiceUrl ? await this.uploadIfNeeded(payload.voiceUrl) : '';
+      await fetch('/api/community/messages', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: payload.kind,
+          roomId: payload.roomId,
+          id: payload.id,
+          text: payload.text || '',
+          imageUrl,
+          voiceUrl,
+          voiceDuration: payload.voiceDuration,
+          channel: payload.channel,
+          receiverId: payload.receiverId,
+          replyTo: payload.replyTo,
+          createdAt: payload.createdAt,
+          thread: payload.thread
+        })
+      });
+    } catch {
+      // Offline: local copy stays and the one-time migration retries it.
+    }
+  }
+
+  private async postCommunityMessageDelete(kind: 'event' | 'page' | 'trip', roomId: string, messageId: string): Promise<void> {
+    try {
+      await fetch('/api/community/messages', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete', kind, roomId, messageId })
+      });
+    } catch {
+      // Best-effort; local deletion already happened.
+    }
+  }
+
+  private mergeIntoKey<T extends { id: string; createdAt: string }>(key: string, incoming: T[]): void {
+    const existing = this.getItem<T[]>(key, []);
+    const byId = new Map(existing.map((item) => [item.id, item]));
+    for (const item of incoming) byId.set(item.id, item);
+    const merged = [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    this.setItem(key, merged);
+  }
+
+  private async fetchCommunityRoomMessages(kind: 'event' | 'page' | 'trip', roomId: string): Promise<any[]> {
+    const response = await fetch(
+      `/api/community/messages?kind=${kind}&roomId=${encodeURIComponent(roomId)}`,
+      { credentials: 'same-origin', cache: 'no-store' }
+    );
+    if (!response.ok) return [];
+    const data = await response.json().catch(() => ({}));
+    return Array.isArray(data?.messages) ? data.messages : [];
+  }
+
+  async hydrateEventChat(eventId: string): Promise<EventChatMessage[]> {
+    try {
+      const rows = await this.fetchCommunityRoomMessages('event', eventId);
+      const mapped: EventChatMessage[] = rows.map((row: any) => ({
+        id: row.id,
+        eventId,
+        senderId: row.senderId,
+        senderName: row.senderName,
+        senderPhoto: row.senderPhoto,
+        text: row.text,
+        voiceUrl: row.voiceUrl,
+        voiceDuration: row.voiceDuration,
+        imageUrl: row.imageUrl,
+        replyTo: row.replyTo,
+        createdAt: row.createdAt
+      }));
+      if (mapped.length) this.mergeIntoKey(STORAGE_KEYS.EVENT_MESSAGES, mapped);
+    } catch {
+      // Keep local event messages.
+    }
+    return this.getEventMessages(eventId);
+  }
+
+  async hydratePageChat(threadId: string): Promise<PageChatMessage[]> {
+    try {
+      const rows = await this.fetchCommunityRoomMessages('page', threadId);
+      const mapped: PageChatMessage[] = rows.map((row: any) => ({
+        id: row.id,
+        threadId,
+        senderId: row.senderId,
+        senderName: row.senderName,
+        text: row.text || '',
+        replyTo: row.replyTo,
+        createdAt: row.createdAt
+      }));
+      if (mapped.length) this.mergeIntoKey(STORAGE_KEYS.PAGE_CHAT_MESSAGES, mapped);
+    } catch {
+      // Keep local page messages.
+    }
+    return this.getPageChatMessages(threadId);
+  }
+
+  async hydrateTripChat(rideId: string): Promise<TripChatMessage[]> {
+    try {
+      const rows = await this.fetchCommunityRoomMessages('trip', rideId);
+      const mapped: TripChatMessage[] = rows.map((row: any) => ({
+        id: row.id,
+        rideId,
+        channel: row.channel || 'forum',
+        recipientId: row.receiverId,
+        senderId: row.senderId,
+        senderName: row.senderName,
+        text: row.text,
+        imageUrl: row.imageUrl,
+        voiceUrl: row.voiceUrl,
+        voiceDuration: row.voiceDuration,
+        isVoiceNote: row.isVoiceNote,
+        replyTo: row.replyTo,
+        createdAt: row.createdAt
+      }));
+      if (mapped.length) this.mergeIntoKey(STORAGE_KEYS.TRIP_CHAT_MESSAGES, mapped);
+    } catch {
+      // Keep local trip messages.
+    }
+    return this.getTripChatMessages(rideId);
+  }
+
+  async hydrateCommunity(): Promise<void> {
+    if (this.communityHydrationInFlight || typeof window === 'undefined') return;
+    const me = this.getCurrentUser()?.id;
+    if (!me) return;
+    this.communityHydrationInFlight = true;
+    try {
+      const fetchMoments = async (): Promise<MomentStory[] | null> => {
+        const response = await fetch('/api/moments', { credentials: 'same-origin', cache: 'no-store' });
+        if (!response.ok) return null;
+        const data = await response.json().catch(() => ({}));
+        return Array.isArray(data?.moments) ? data.moments : null;
+      };
+      const fetchEvents = async (): Promise<EventItem[] | null> => {
+        const response = await fetch('/api/events', { credentials: 'same-origin', cache: 'no-store' });
+        if (!response.ok) return null;
+        const data = await response.json().catch(() => ({}));
+        return Array.isArray(data?.events) ? data.events : null;
+      };
+      const fetchThreads = async (): Promise<PageChatThread[] | null> => {
+        const response = await fetch('/api/community/page-threads', { credentials: 'same-origin', cache: 'no-store' });
+        if (!response.ok) return null;
+        const data = await response.json().catch(() => ({}));
+        return Array.isArray(data?.threads) ? data.threads : null;
+      };
+
+      let serverMoments = await fetchMoments();
+      let serverEvents = await fetchEvents();
+      let serverThreads = await fetchThreads();
+      if (!serverMoments && !serverEvents && !serverThreads) return;
+
+      let migrated = false;
+      if (!this.communityMigrationDone) {
+        this.communityMigrationDone = true;
+        if (serverMoments) {
+          const serverIds = new Set(serverMoments.map((m) => m.id));
+          for (const moment of this.getItem<MomentStory[]>(STORAGE_KEYS.MOMENTS, [])) {
+            if (moment.userId !== me || serverIds.has(moment.id)) continue;
+            try {
+              const res = await fetch('/api/moments', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ moment })
+              });
+              if (res.ok) migrated = true;
+            } catch {
+              // Best-effort migration.
+            }
+          }
+        }
+        if (serverEvents) {
+          const serverIds = new Set(serverEvents.map((e) => e.id));
+          for (const event of this.getItem<EventItem[]>(STORAGE_KEYS.EVENTS, [])) {
+            if (event.creatorId !== me || serverIds.has(event.id)) continue;
+            try {
+              const res = await fetch('/api/events', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ event })
+              });
+              if (res.ok) migrated = true;
+            } catch {
+              // Best-effort migration.
+            }
+          }
+        }
+        if (serverThreads) {
+          const serverIds = new Set(serverThreads.map((t) => t.id));
+          for (const thread of this.getPageChatThreads()) {
+            if (serverIds.has(thread.id)) continue;
+            if (thread.visitorId !== me && thread.ownerId !== me) continue;
+            try {
+              const res = await fetch('/api/community/page-threads', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ thread })
+              });
+              if (res.ok) migrated = true;
+            } catch {
+              // Best-effort migration.
+            }
+          }
+          // Upload pre-existing local community messages (bounded).
+          const localEventMsgs = this.getItem<EventChatMessage[]>(STORAGE_KEYS.EVENT_MESSAGES, [])
+            .filter((m) => m.senderId === me)
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+            .slice(0, 200);
+          for (const msg of localEventMsgs) {
+            await this.syncCommunityChatMessage({
+              kind: 'event', roomId: msg.eventId, id: msg.id, text: msg.text || '',
+              imageUrl: msg.imageUrl || '', voiceUrl: msg.voiceUrl || '',
+              voiceDuration: msg.voiceDuration, replyTo: msg.replyTo, createdAt: msg.createdAt
+            });
+            migrated = true;
+          }
+          const localPageMsgs = this.getItem<PageChatMessage[]>(STORAGE_KEYS.PAGE_CHAT_MESSAGES, [])
+            .filter((m) => m.senderId === me)
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+            .slice(0, 200);
+          for (const msg of localPageMsgs) {
+            const thread = this.getPageChatThreads().find((t) => t.id === msg.threadId);
+            await this.syncCommunityChatMessage({
+              kind: 'page', roomId: msg.threadId, id: msg.id, text: msg.text || '',
+              replyTo: msg.replyTo, createdAt: msg.createdAt, thread
+            });
+            migrated = true;
+          }
+          const localTripMsgs = this.getItem<TripChatMessage[]>(STORAGE_KEYS.TRIP_CHAT_MESSAGES, [])
+            .filter((m) => m.senderId === me)
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+            .slice(0, 200);
+          for (const msg of localTripMsgs) {
+            await this.syncCommunityChatMessage({
+              kind: 'trip', roomId: msg.rideId, id: msg.id, text: msg.text || '',
+              imageUrl: msg.imageUrl || '', voiceUrl: msg.voiceUrl || '',
+              voiceDuration: msg.voiceDuration, isVoiceNote: msg.isVoiceNote,
+              channel: msg.channel, receiverId: msg.recipientId,
+              replyTo: msg.replyTo, createdAt: msg.createdAt
+            });
+            migrated = true;
+          }
+        }
+        if (migrated) {
+          serverMoments = (await fetchMoments()) || serverMoments;
+          serverEvents = (await fetchEvents()) || serverEvents;
+          serverThreads = (await fetchThreads()) || serverThreads;
+        }
+      }
+
+      let changed = false;
+      if (serverMoments) {
+        const serverIds = new Set(serverMoments.map((m) => m.id));
+        const local = this.getItem<MomentStory[]>(STORAGE_KEYS.MOMENTS, []);
+        const merged = [...serverMoments, ...local.filter((m) => !serverIds.has(m.id))];
+        if (JSON.stringify(merged) !== JSON.stringify(local)) {
+          this.setItem(STORAGE_KEYS.MOMENTS, merged);
+          changed = true;
+        }
+      }
+      if (serverEvents) {
+        const serverIds = new Set(serverEvents.map((e) => e.id));
+        const local = this.getItem<EventItem[]>(STORAGE_KEYS.EVENTS, []);
+        const merged = [...serverEvents, ...local.filter((e) => !serverIds.has(e.id))];
+        if (JSON.stringify(merged) !== JSON.stringify(local)) {
+          this.setItem(STORAGE_KEYS.EVENTS, merged);
+          changed = true;
+        }
+      }
+      if (serverThreads) {
+        const serverIds = new Set(serverThreads.map((t) => t.id));
+        const local = this.getPageChatThreads();
+        const merged = [...serverThreads, ...local.filter((t) => !serverIds.has(t.id))];
+        if (JSON.stringify(merged) !== JSON.stringify(local)) {
+          this.setItem(STORAGE_KEYS.PAGE_CHATS, merged);
+          changed = true;
+        }
+      }
+      if (changed) {
+        window.dispatchEvent(new CustomEvent('judmispark_storage_hydrated'));
+      }
+    } catch {
+      // Keep local community data if the server is unavailable.
+    } finally {
+      this.communityHydrationInFlight = false;
+    }
+  }
+
   deleteChatMessage(messageId: string, senderId: string): boolean {
     const all = this.getMessages();
     const target = all.find(m => m.id === messageId);
@@ -1105,7 +1438,32 @@ class StorageManager {
   }
 
   setEvents(events: EventItem[]): void {
+    const before = this.getEvents();
     this.setItem(STORAGE_KEYS.EVENTS, events);
+    if (typeof window === 'undefined') return;
+    const me = this.getCurrentUser()?.id;
+    if (!me) return;
+    for (const event of events) {
+      if (event.creatorId !== me) continue;
+      const previous = before.find((e) => e.id === event.id);
+      if (previous && JSON.stringify(previous) === JSON.stringify(event)) continue;
+      void fetch('/api/events', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ event })
+      }).catch(() => undefined);
+    }
+  }
+
+  joinEventOnServer(eventId: string): void {
+    if (typeof window === 'undefined') return;
+    void fetch('/api/events', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'join', eventId })
+    }).catch(() => undefined);
   }
 
   getEventMessages(eventId: string): EventChatMessage[] {
@@ -1117,6 +1475,17 @@ class StorageManager {
     const all = this.getItem<EventChatMessage[]>(STORAGE_KEYS.EVENT_MESSAGES, []);
     all.push(msg);
     this.setItem(STORAGE_KEYS.EVENT_MESSAGES, all);
+    void this.syncCommunityChatMessage({
+      kind: 'event',
+      roomId: msg.eventId,
+      id: msg.id,
+      text: msg.text || '',
+      imageUrl: msg.imageUrl || '',
+      voiceUrl: msg.voiceUrl || '',
+      voiceDuration: msg.voiceDuration,
+      replyTo: msg.replyTo,
+      createdAt: msg.createdAt
+    });
   }
 
   deleteEventMessage(messageId: string, senderId: string): boolean {
@@ -1124,6 +1493,7 @@ class StorageManager {
     const target = all.find(m => m.id === messageId);
     if (!target || target.senderId !== senderId) return false;
     this.setItem(STORAGE_KEYS.EVENT_MESSAGES, all.filter(m => m.id !== messageId));
+    void this.postCommunityMessageDelete('event', target.eventId, messageId);
     return true;
   }
 
@@ -3553,7 +3923,40 @@ class StorageManager {
   }
 
   setMoments(moments: MomentStory[]): void {
+    const before = this.getItem<MomentStory[]>(STORAGE_KEYS.MOMENTS, []);
     this.setItem(STORAGE_KEYS.MOMENTS, moments);
+    if (typeof window === 'undefined') return;
+    const me = this.getCurrentUser()?.id;
+    if (!me) return;
+    const afterIds = new Set(moments.map((m) => m.id));
+    for (const moment of moments) {
+      if (moment.userId !== me || before.some((b) => b.id === moment.id)) continue;
+      void fetch('/api/moments', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ moment })
+      }).catch(() => undefined);
+    }
+    for (const moment of before) {
+      if (moment.userId !== me || afterIds.has(moment.id)) continue;
+      void fetch('/api/moments', {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: moment.id })
+      }).catch(() => undefined);
+    }
+  }
+
+  momentInteract(momentId: string, interaction: 'view' | 'like' | 'unlike' | 'comment', comment?: { id: string; text: string; createdAt: string }): void {
+    if (typeof window === 'undefined') return;
+    void fetch('/api/moments', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'interact', momentId, interaction, comment })
+    }).catch(() => undefined);
   }
 
   getSocialPages(): SocialPage[] {
@@ -3616,7 +4019,21 @@ class StorageManager {
   }
 
   setPageChatThreads(threads: PageChatThread[]): void {
+    const before = this.getPageChatThreads();
     this.setItem(STORAGE_KEYS.PAGE_CHATS, threads);
+    if (typeof window === 'undefined') return;
+    const me = this.getCurrentUser()?.id;
+    if (!me) return;
+    for (const thread of threads) {
+      if (before.some((t) => t.id === thread.id)) continue;
+      if (thread.visitorId !== me && thread.ownerId !== me) continue;
+      void fetch('/api/community/page-threads', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ thread })
+      }).catch(() => undefined);
+    }
   }
 
   getPageChatMessages(threadId: string): PageChatMessage[] {
@@ -3627,6 +4044,16 @@ class StorageManager {
     const all = this.getItem<PageChatMessage[]>(STORAGE_KEYS.PAGE_CHAT_MESSAGES, []);
     all.push(msg);
     this.setItem(STORAGE_KEYS.PAGE_CHAT_MESSAGES, all);
+    const thread = this.getPageChatThreads().find((t) => t.id === msg.threadId);
+    void this.syncCommunityChatMessage({
+      kind: 'page',
+      roomId: msg.threadId,
+      id: msg.id,
+      text: msg.text || '',
+      replyTo: msg.replyTo,
+      createdAt: msg.createdAt,
+      thread
+    });
   }
 
   deletePageChatMessage(messageId: string, senderId: string): boolean {
@@ -3635,6 +4062,7 @@ class StorageManager {
     if (!target || target.senderId !== senderId) return false;
     const remaining = all.filter(m => m.id !== messageId);
     this.setItem(STORAGE_KEYS.PAGE_CHAT_MESSAGES, remaining);
+    void this.postCommunityMessageDelete('page', target.threadId, messageId);
     const threadMsgs = remaining.filter(m => m.threadId === target.threadId);
     const latest = threadMsgs[threadMsgs.length - 1];
     const threads = this.getPageChatThreads().map(t =>
@@ -4759,6 +5187,20 @@ class StorageManager {
     };
     all.push(normalized);
     this.setItem(STORAGE_KEYS.TRIP_CHAT_MESSAGES, all);
+    void this.syncCommunityChatMessage({
+      kind: 'trip',
+      roomId: normalized.rideId,
+      id: normalized.id,
+      text: normalized.text || '',
+      imageUrl: normalized.imageUrl || '',
+      voiceUrl: normalized.voiceUrl || '',
+      voiceDuration: normalized.voiceDuration,
+      isVoiceNote: normalized.isVoiceNote,
+      channel: normalized.channel,
+      receiverId: normalized.recipientId,
+      replyTo: normalized.replyTo,
+      createdAt: normalized.createdAt
+    });
 
     const ride = this.getTravelRides().find(r => r.id === normalized.rideId);
     const routeLabel = ride ? `${ride.fromTown} → ${ride.toTown}` : 'Ride Chat';
@@ -4814,6 +5256,7 @@ class StorageManager {
     const target = all.find(m => m.id === messageId);
     if (!target || target.senderId !== senderId) return false;
     this.setItem(STORAGE_KEYS.TRIP_CHAT_MESSAGES, all.filter(m => m.id !== messageId));
+    void this.postCommunityMessageDelete('trip', target.rideId, messageId);
     return true;
   }
 

@@ -132,6 +132,24 @@ export const EventsView: React.FC<EventsViewProps> = ({
     };
   }, [activeChatEvent?.id, currentUser.id, currentUser.displayName]);
 
+  // Server-sync the open event chat (initial load + live polling).
+  useEffect(() => {
+    const eventId = activeChatEvent?.id;
+    if (!eventId) return;
+    let cancelled = false;
+    const load = () => {
+      void storage.hydrateEventChat(eventId).then((msgs) => {
+        if (!cancelled) setEventMessages(msgs);
+      });
+    };
+    load();
+    const timer = setInterval(load, 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [activeChatEvent?.id]);
+
   // Jump to specific event or ticket if opened from notification or deep link
   useEffect(() => {
     if (initialEventId) {
@@ -213,6 +231,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
     storage.setEvents(updated);
     setEvents(updated);
+    storage.joinEventOnServer(event.id);
 
     if (event.creatorId !== currentUser.id) {
       storage.addNotification({
@@ -393,20 +412,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
     };
 
     storage.addEventMessage(msg);
-    activeChatEvent.joinedUserIds
-      .filter((id) => id !== currentUser.id)
-      .forEach((userId) => {
-        storage.addNotification({
-          id: `notif_event_msg_${Date.now()}_${userId}`,
-          userId,
-          title: currentUser.displayName,
-          message: chatInputText.trim() || (voiceData ? '🎙️ Voice note' : '📷 Photo'),
-          type: 'message',
-          relatedId: `event_${activeChatEvent.id}`,
-          read: false,
-          createdAt: new Date().toISOString()
-        });
-      });
+    // Joined members are push-notified by the server when the message syncs.
     if (eventTypingTimerRef.current) window.clearTimeout(eventTypingTimerRef.current);
     realtime.sendTyping(
       `event_${activeChatEvent.id}`,

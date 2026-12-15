@@ -147,6 +147,24 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
     };
   }, [activeThread?.id, currentUser.id, currentUser.displayName]);
 
+  // Server-sync the open page chat (initial load + live polling).
+  React.useEffect(() => {
+    const threadId = activeThread?.id;
+    if (!threadId) return;
+    let cancelled = false;
+    const load = () => {
+      void storage.hydratePageChat(threadId).then((msgs) => {
+        if (!cancelled) setThreadMessages(msgs);
+      });
+    };
+    load();
+    const timer = setInterval(load, 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [activeThread?.id]);
+
   // Comments
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [commentPhotoDrafts, setCommentPhotoDrafts] = useState<Record<string, string>>({});
@@ -282,6 +300,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
     setMomentPan({ x: 0, y: 0 });
     setMomentCommentText('');
     if (!m.viewedBy.includes(currentUser.id)) {
+      storage.momentInteract(m.id, 'view');
       const updated = moments.map((item) =>
         item.id === m.id ? { ...item, viewedBy: [...item.viewedBy, currentUser.id] } : item
       );
@@ -307,6 +326,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
     if (!viewingMoment) return;
     const likedBy = viewingMoment.likedBy || [];
     const alreadyLiked = likedBy.includes(currentUser.id);
+    storage.momentInteract(viewingMoment.id, alreadyLiked ? 'unlike' : 'like');
     updateViewingMoment((moment) => ({
       ...moment,
       likedBy: alreadyLiked
@@ -344,6 +364,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
       ...moment,
       comments: [...(moment.comments || []), comment]
     }));
+    storage.momentInteract(viewingMoment.id, 'comment', comment);
     setMomentCommentText('');
     if (viewingMoment.userId !== currentUser.id) {
       storage.addNotification({
@@ -750,18 +771,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
     setChatInput('');
     setReplyingTo(null);
 
-    const recipientId =
-      activeThread.ownerId === currentUser.id ? activeThread.visitorId : activeThread.ownerId;
-    storage.addNotification({
-      id: `notif_pg_${Date.now()}`,
-      userId: recipientId,
-      title: `${txText('New Page Message', 'Nouveau message de page')} • ${activeThread.pageName}`,
-      message: `${msg.senderName}: ${msg.text}`,
-      type: 'page_message',
-      relatedId: activeThread.id,
-      read: false,
-      createdAt: msg.createdAt
-    });
+    // The other party is push-notified by the server when the message syncs.
   };
 
   // Visibility filtering for both User posts & Social Page posts (hide suspended/banned targets)

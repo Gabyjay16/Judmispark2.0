@@ -479,6 +479,7 @@ export default function App() {
       void storage.hydrateProfiles();
       void storage.hydrateMatchChat();
       void storage.hydrateNotifications();
+      void storage.hydrateCommunity();
     } else {
       storage.logoutUser();
     }
@@ -491,6 +492,7 @@ export default function App() {
     const refresh = () => {
       void storage.hydrateMatchChat();
       void storage.hydrateNotifications();
+      void storage.hydrateCommunity();
     };
     const interval = setInterval(refresh, 20_000);
     const onVisible = () => {

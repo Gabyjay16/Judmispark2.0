@@ -279,6 +279,25 @@ export const TravelView: React.FC<TravelViewProps> = ({
     onRefreshUser?.();
   };
 
+  // Server-sync the open ride chat (initial load + live polling).
+  useEffect(() => {
+    if (!expandedChatRideId) return;
+    let cancelled = false;
+    const load = () => {
+      void storage.hydrateTripChat(expandedChatRideId).then((msgs) => {
+        if (!cancelled) {
+          setTripMsgsByRide((prev) => ({ ...prev, [expandedChatRideId]: msgs }));
+        }
+      });
+    };
+    load();
+    const timer = setInterval(load, 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [expandedChatRideId]);
+
   const getDriverCompletedCount = (driverId: string) => {
     return rides.filter((r) => r.driverId === driverId && storage.isRideCompleted(r, bookings)).length;
   };
