@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Mic,
   Eye,
@@ -13,6 +13,7 @@ import {
 import { UserProfile } from '../types';
 import { useTranslation } from '../utils/i18n';
 import { PWAInstallButton } from './PWAInstallButton';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface LandingHomeViewProps {
   onOpenRegister: (mode?: 'simple' | 'full') => void;
@@ -34,6 +35,54 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
   const [loginError, setLoginError] = useState<string | null>(null);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isRecoveryOpen, setIsRecoveryOpen] = useState(false);
+  const [googleClientId, setGoogleClientId] = useState<string | null>(null);
+  const [googleBusy, setGoogleBusy] = useState(false);
+
+  useEffect(() => {
+    if (!isLoginModalOpen) return;
+    let active = true;
+    fetch('/api/auth/config', { credentials: 'same-origin', cache: 'no-store' })
+      .then((response) => response.json().catch(() => ({})))
+      .then((data) => {
+        if (active) {
+          setGoogleClientId(
+            typeof data?.googleClientId === 'string' && data.googleClientId ? data.googleClientId : null
+          );
+        }
+      })
+      .catch(() => {
+        if (active) setGoogleClientId(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isLoginModalOpen]);
+
+  const handleGoogleCredential = async (credential: string) => {
+    setGoogleBusy(true);
+    setLoginError(null);
+    try {
+      const response = await fetch('/api/auth/google', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential, language: lang })
+      });
+      const data = await response.json().catch(() => ({}));
+      const user = data?.user as UserProfile | undefined;
+      if (!response.ok || !user?.id || !data?.authenticated) {
+        setLoginError(data?.error || (lang === 'fr' ? 'Connexion Google impossible.' : 'Google sign-in failed.'));
+        return;
+      }
+      setIsLoginModalOpen(false);
+      setPinInput('');
+      onLoginSuccess(user);
+    } catch {
+      setLoginError(lang === 'fr' ? 'Erreur réseau lors de la connexion Google.' : 'Network error during Google sign-in.');
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
 
   const toggleLanguage = () => {
     setLang(lang === 'en' ? 'fr' : 'en');
@@ -292,6 +341,24 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
             {loginError && (
               <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
                 {loginError}
+              </div>
+            )}
+
+            {googleClientId && (
+              <div className="space-y-2.5">
+                <GoogleSignInButton
+                  clientId={googleClientId}
+                  onCredential={handleGoogleCredential}
+                  disabled={googleBusy}
+                  label="signin_with"
+                />
+                <div className="flex items-center gap-2 py-0.5">
+                  <div className="h-px flex-1 bg-[#EFE3DB]" />
+                  <span className="text-[10px] font-bold uppercase text-[#8A767E]">
+                    {lang === 'fr' ? 'ou' : 'or'}
+                  </span>
+                  <div className="h-px flex-1 bg-[#EFE3DB]" />
+                </div>
               </div>
             )}
 
