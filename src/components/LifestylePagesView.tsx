@@ -253,6 +253,10 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
   };
 
   const handleToggleFollowPage = (pageId: string) => {
+    const targetPage = pages.find((pg) => pg.id === pageId);
+    if (targetPage) {
+      storage.collectionInteract('social_pages', pageId, targetPage.followerIds.includes(currentUser.id) ? 'unfollow' : 'follow');
+    }
     const updated = pages.map((pg) => {
       if (pg.id !== pageId) return pg;
       const follows = pg.followerIds.includes(currentUser.id);
@@ -475,6 +479,10 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
   };
 
   const handleToggleLikePost = (postId: string) => {
+    const targetPost = posts.find((p) => p.id === postId);
+    if (targetPost) {
+      storage.collectionInteract('lifestyle_posts', postId, targetPost.likedBy.includes(currentUser.id) ? 'unlike' : 'like');
+    }
     const updated = posts.map((p) => {
       if (p.id !== postId) return p;
       const liked = p.likedBy.includes(currentUser.id);

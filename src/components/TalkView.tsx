@@ -164,6 +164,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
       return p;
     });
     storage.setTalkPosts(updatedPosts);
+    storage.collectionInteract('talk_posts', selectedPost.id, 'replies-delta', { delta: 1 });
     setSelectedPost(prev => prev ? { ...prev, repliesCount: prev.repliesCount + 1 } : null);
 
     if (selectedPost.userId !== currentUser.id) {

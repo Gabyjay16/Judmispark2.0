@@ -289,6 +289,10 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
   const handleFollowPageForJob = (pageId: string) => {
     if (!requireSimpleAccess()) return;
+    const targetPage = storage.getSocialPages().find((p) => p.id === pageId);
+    if (targetPage) {
+      storage.collectionInteract('social_pages', pageId, targetPage.followerIds.includes(currentUser.id) ? 'unfollow' : 'follow');
+    }
     const allPages = storage.getSocialPages();
     const updated = allPages.map((p) => {
       if (p.id !== pageId) return p;
@@ -679,6 +683,24 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ conversationId: activeThread.id })
     }).catch(() => undefined);
+  }, [activeThread?.id]);
+
+  // Server-sync the open listing inquiry (initial load + live polling).
+  React.useEffect(() => {
+    const threadId = activeThread?.id;
+    if (!threadId) return;
+    let cancelled = false;
+    const load = () => {
+      void storage.hydrateJobInquiryChat(threadId).then((msgs) => {
+        if (!cancelled) setThreadMessages(msgs);
+      });
+    };
+    load();
+    const timer = setInterval(load, 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [activeThread?.id]);
 
   const handleOpenListingChat = (

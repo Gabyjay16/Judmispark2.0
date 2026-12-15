@@ -241,6 +241,8 @@ class StorageManager {
   private matchMigrationDone = false;
   private communityHydrationInFlight = false;
   private communityMigrationDone = false;
+  private sharedHydrationInFlight = false;
+  private sharedMigrationDone = false;
   private serverWalletByUserId: Map<string, {
     walletId: string;
     confirmedTopupsCfa: number;
@@ -1336,6 +1338,236 @@ class StorageManager {
     }
   }
 
+  private syncCollectionItem(collection: string, item: any): void {
+    if (typeof window === 'undefined' || !item?.id) return;
+    void fetch(`/api/collections/${collection}`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item })
+    }).catch(() => undefined);
+  }
+
+  private syncCollectionDiff(
+    collection: string,
+    before: any[],
+    after: any[],
+    ownerField: string,
+    extraPredicate?: (item: any, me: string) => boolean
+  ): void {
+    if (typeof window === 'undefined') return;
+    const me = this.getCurrentUser()?.id;
+    if (!me) return;
+    const isMine = (item: any) => item?.[ownerField] === me || extraPredicate?.(item, me) === true;
+    for (const item of after) {
+      if (!isMine(item)) continue;
+      const previous = before.find((b) => b.id === item.id);
+      if (previous && JSON.stringify(previous) === JSON.stringify(item)) continue;
+      this.syncCollectionItem(collection, item);
+    }
+    const afterIds = new Set(after.map((item) => item.id));
+    for (const item of before) {
+      if (!isMine(item) || afterIds.has(item.id)) continue;
+      void fetch(`/api/collections/${collection}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id })
+      }).catch(() => undefined);
+    }
+  }
+
+  collectionInteract(collection: string, id: string, interaction: string, extra: Record<string, unknown> = {}): void {
+    if (typeof window === 'undefined') return;
+    void fetch(`/api/collections/${collection}`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'interact', id, interaction, ...extra })
+    }).catch(() => undefined);
+  }
+
+  private sharedCollectionDefs(): Array<{ name: string; key: string; ownerField: string; involvesMe?: (item: any, me: string) => boolean }> {
+    return [
+      { name: 'linkups', key: STORAGE_KEYS.LINKUPS, ownerField: 'userId' },
+      { name: 'talk_posts', key: STORAGE_KEYS.TALK_POSTS, ownerField: 'userId' },
+      { name: 'talk_replies', key: STORAGE_KEYS.TALK_REPLIES, ownerField: 'userId' },
+      { name: 'lifestyle_posts', key: STORAGE_KEYS.LIFESTYLE_POSTS, ownerField: 'authorId' },
+      { name: 'social_pages', key: STORAGE_KEYS.SOCIAL_PAGES, ownerField: 'ownerId' },
+      { name: 'travel_rides', key: STORAGE_KEYS.TRAVEL_RIDES, ownerField: 'driverId' },
+      { name: 'ride_bookings', key: STORAGE_KEYS.RIDE_BOOKINGS, ownerField: 'passengerId', involvesMe: (item, me) => item.passengerId === me || item.driverId === me },
+      { name: 'travel_reviews', key: STORAGE_KEYS.TRAVEL_REVIEWS, ownerField: 'reviewerId' },
+      { name: 'passenger_ratings', key: STORAGE_KEYS.PASSENGER_RATINGS, ownerField: 'driverId' },
+      { name: 'travel_route_alerts', key: STORAGE_KEYS.TRAVEL_ROUTE_ALERTS, ownerField: 'userId' },
+      { name: 'event_tickets', key: STORAGE_KEYS.EVENT_TICKETS, ownerField: 'holderId' },
+      { name: 'service_reviews', key: STORAGE_KEYS.SERVICE_REVIEWS, ownerField: 'reviewerId' }
+    ];
+  }
+
+  async hydrateSharedCollections(): Promise<void> {
+    if (this.sharedHydrationInFlight || typeof window === 'undefined') return;
+    const me = this.getCurrentUser()?.id;
+    if (!me) return;
+    this.sharedHydrationInFlight = true;
+    try {
+      const defs = this.sharedCollectionDefs();
+      const fetchCollection = async (name: string): Promise<any[] | null> => {
+        const response = await fetch(`/api/collections/${name}`, { credentials: 'same-origin', cache: 'no-store' });
+        if (!response.ok) return null;
+        const data = await response.json().catch(() => ({}));
+        return Array.isArray(data?.items) ? data.items : null;
+      };
+
+      const serverByCollection = new Map<string, any[]>();
+      for (const def of defs) {
+        serverByCollection.set(def.name, (await fetchCollection(def.name)) || []);
+      }
+
+      let migrated = false;
+      if (!this.sharedMigrationDone) {
+        this.sharedMigrationDone = true;
+        for (const def of defs) {
+          const serverItems = serverByCollection.get(def.name) || [];
+          const serverIds = new Set(serverItems.map((item) => item.id));
+          const localItems = this.getItem<any[]>(def.key, []);
+          for (const item of localItems) {
+            const mine = item?.[def.ownerField] === me || def.involvesMe?.(item, me) === true;
+            if (!mine || !item?.id || serverIds.has(item.id)) continue;
+            try {
+              const res = await fetch(`/api/collections/${def.name}`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ item })
+              });
+              if (res.ok) migrated = true;
+            } catch {
+              // Best-effort migration.
+            }
+          }
+        }
+        if (migrated) {
+          for (const def of defs) {
+            serverByCollection.set(def.name, (await fetchCollection(def.name)) || serverByCollection.get(def.name) || []);
+          }
+        }
+      }
+
+      let changed = false;
+      for (const def of defs) {
+        const serverItems = serverByCollection.get(def.name) || [];
+        const serverIds = new Set(serverItems.map((item: any) => item.id));
+        const local = this.getItem<any[]>(def.key, []);
+        const merged = [...serverItems, ...local.filter((item) => !serverIds.has(item.id))];
+        if (JSON.stringify(merged) !== JSON.stringify(local)) {
+          this.setItem(def.key, merged);
+          changed = true;
+        }
+      }
+      if (changed) {
+        window.dispatchEvent(new CustomEvent('judmispark_storage_hydrated'));
+      }
+    } catch {
+      // Keep local copies if the server is unavailable.
+    } finally {
+      this.sharedHydrationInFlight = false;
+    }
+  }
+
+  private async syncJobInquiryMessageToServer(msg: JobInquiryMessage, thread?: JobInquiryThread): Promise<void> {
+    try {
+      const imageUrl = msg.imageUrl ? await this.uploadIfNeeded(msg.imageUrl) : '';
+      const voiceUrl = msg.voiceUrl ? await this.uploadIfNeeded(msg.voiceUrl) : '';
+      const attachmentUrl = msg.attachmentUrl ? await this.uploadIfNeeded(msg.attachmentUrl) : '';
+      await fetch('/api/job-inquiry-messages', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: msg.id,
+          threadId: msg.threadId,
+          thread,
+          text: msg.text || '',
+          imageUrl,
+          attachmentUrl,
+          attachmentName: msg.attachmentName,
+          voiceUrl,
+          voiceDuration: msg.voiceDuration,
+          isVoiceNote: msg.isVoiceNote,
+          replyTo: msg.replyTo,
+          createdAt: msg.createdAt
+        })
+      });
+    } catch {
+      // Offline: local copy stays for the next migration/sync.
+    }
+  }
+
+  async hydrateJobInquiryChat(threadId: string): Promise<JobInquiryMessage[]> {
+    try {
+      const response = await fetch(
+        `/api/job-inquiry-messages?threadId=${encodeURIComponent(threadId)}`,
+        { credentials: 'same-origin', cache: 'no-store' }
+      );
+      if (response.ok) {
+        const data = await response.json().catch(() => ({}));
+        if (Array.isArray(data?.messages) && data.messages.length) {
+          this.mergeIntoKey(STORAGE_KEYS.JOB_INQUIRY_MESSAGES, data.messages);
+        }
+      }
+    } catch {
+      // Keep local listing messages.
+    }
+    return this.getJobInquiryMessages(threadId);
+  }
+
+  async hydrateJobInquiries(): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const me = this.getCurrentUser()?.id;
+    if (!me) return;
+    try {
+      const response = await fetch('/api/job-inquiries', { credentials: 'same-origin', cache: 'no-store' });
+      if (!response.ok) return;
+      const data = await response.json().catch(() => ({}));
+      if (!Array.isArray(data?.threads)) return;
+      const serverThreads: JobInquiryThread[] = data.threads;
+      const serverIds = new Set(serverThreads.map((t) => t.id));
+      const local = this.getJobInquiryThreads();
+      const merged = [...serverThreads, ...local.filter((t) => !serverIds.has(t.id))];
+      if (JSON.stringify(merged) !== JSON.stringify(local)) {
+        this.setItem(STORAGE_KEYS.JOB_INQUIRIES, merged);
+        window.dispatchEvent(new CustomEvent('judmispark_storage_hydrated'));
+      }
+      if (!this.sharedMigrationDone) {
+        // One-time upload of pre-existing local inquiry threads/messages.
+        for (const thread of local) {
+          if (serverIds.has(thread.id)) continue;
+          if (thread.ownerId !== me && thread.applicantId !== me) continue;
+          try {
+            await fetch('/api/job-inquiries', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ thread })
+            });
+          } catch {
+            // Best-effort.
+          }
+        }
+        const myMessages = this.getItem<JobInquiryMessage[]>(STORAGE_KEYS.JOB_INQUIRY_MESSAGES, [])
+          .filter((m) => m.senderId === me)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+          .slice(0, 200);
+        for (const msg of myMessages) {
+          const thread = local.find((t) => t.id === msg.threadId);
+          await this.syncJobInquiryMessageToServer(msg, thread);
+        }
+      }
+    } catch {
+      // Keep local inquiries if the server is unavailable.
+    }
+  }
+
   deleteChatMessage(messageId: string, senderId: string): boolean {
     const all = this.getMessages();
     const target = all.find(m => m.id === messageId);
@@ -1388,7 +1620,9 @@ class StorageManager {
   }
 
   setLinkUps(linkups: LinkUpPost[]): void {
+    const before = this.getItem<LinkUpPost[]>(STORAGE_KEYS.LINKUPS, []);
     this.setItem(STORAGE_KEYS.LINKUPS, linkups);
+    this.syncCollectionDiff('linkups', before, linkups, 'userId');
   }
 
   deleteLinkUp(postId: string): void {
@@ -1402,7 +1636,9 @@ class StorageManager {
   }
 
   setTalkPosts(posts: TalkPost[]): void {
+    const before = this.getItem<TalkPost[]>(STORAGE_KEYS.TALK_POSTS, []);
     this.setItem(STORAGE_KEYS.TALK_POSTS, posts);
+    this.syncCollectionDiff('talk_posts', before, posts, 'userId');
   }
 
   getTalkReplies(): TalkReply[] {
@@ -1410,7 +1646,9 @@ class StorageManager {
   }
 
   setTalkReplies(replies: TalkReply[]): void {
+    const before = this.getItem<TalkReply[]>(STORAGE_KEYS.TALK_REPLIES, []);
     this.setItem(STORAGE_KEYS.TALK_REPLIES, replies);
+    this.syncCollectionDiff('talk_replies', before, replies, 'userId');
   }
 
   deleteTalkReply(replyId: string, userId: string): boolean {
@@ -1418,6 +1656,7 @@ class StorageManager {
     const target = all.find(r => r.id === replyId);
     if (!target || target.userId !== userId) return false;
     this.setTalkReplies(all.filter(r => r.id !== replyId));
+    this.collectionInteract('talk_posts', target.talkPostId, 'replies-delta', { delta: -1 });
     const posts = this.getTalkPosts().map(p =>
       p.id === target.talkPostId ? { ...p, repliesCount: Math.max(0, p.repliesCount - 1) } : p
     );
@@ -3825,7 +4064,9 @@ class StorageManager {
   }
 
   setLifestylePosts(posts: LifestylePost[]): void {
+    const before = this.getLifestylePosts();
     this.setItem(STORAGE_KEYS.LIFESTYLE_POSTS, posts);
+    this.syncCollectionDiff('lifestyle_posts', before, posts, 'authorId');
   }
 
   addLifestyleComment(postId: string, comment: LifestylePostComment): LifestylePost[] {
@@ -3835,6 +4076,7 @@ class StorageManager {
         : p
     );
     this.setLifestylePosts(posts);
+    this.collectionInteract('lifestyle_posts', postId, 'comment', { comment });
     return posts;
   }
 
@@ -3849,6 +4091,7 @@ class StorageManager {
       };
     });
     this.setLifestylePosts(posts);
+    this.collectionInteract('lifestyle_posts', postId, 'delete-comment', { commentId });
     return posts;
   }
 
@@ -3869,6 +4112,7 @@ class StorageManager {
       };
     });
     this.setLifestylePosts(posts);
+    this.collectionInteract('lifestyle_posts', postId, 'reply', { commentId, reply });
     return posts;
   }
 
@@ -3894,6 +4138,7 @@ class StorageManager {
       };
     });
     this.setLifestylePosts(posts);
+    this.collectionInteract('lifestyle_posts', postId, 'delete-reply', { commentId, replyId });
     return posts;
   }
 
@@ -3902,6 +4147,7 @@ class StorageManager {
       p.id === postId ? { ...p, shareCount: (p.shareCount || 0) + 1 } : p
     );
     this.setLifestylePosts(posts);
+    this.collectionInteract('lifestyle_posts', postId, 'share');
     return posts;
   }
 
@@ -3964,7 +4210,9 @@ class StorageManager {
   }
 
   setSocialPages(pages: SocialPage[]): void {
+    const before = this.getSocialPages();
     this.setItem(STORAGE_KEYS.SOCIAL_PAGES, pages);
+    this.syncCollectionDiff('social_pages', before, pages, 'ownerId', (_item, me) => this.getCurrentUser()?.role === 'admin' && me === this.getCurrentUser()?.id);
   }
 
   setSocialPageStatus(
@@ -4217,7 +4465,21 @@ class StorageManager {
   }
 
   setJobInquiryThreads(threads: JobInquiryThread[]): void {
+    const before = this.getJobInquiryThreads();
     this.setItem(STORAGE_KEYS.JOB_INQUIRIES, threads);
+    if (typeof window === 'undefined') return;
+    const me = this.getCurrentUser()?.id;
+    if (!me) return;
+    for (const thread of threads) {
+      if (before.some((t) => t.id === thread.id)) continue;
+      if (thread.ownerId !== me && thread.applicantId !== me) continue;
+      void fetch('/api/job-inquiries', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ thread })
+      }).catch(() => undefined);
+    }
   }
 
   getJobInquiryMessages(threadId: string): JobInquiryMessage[] {
@@ -4228,6 +4490,8 @@ class StorageManager {
     const all = this.getItem<JobInquiryMessage[]>(STORAGE_KEYS.JOB_INQUIRY_MESSAGES, []);
     all.push(msg);
     this.setItem(STORAGE_KEYS.JOB_INQUIRY_MESSAGES, all);
+    const thread = this.getJobInquiryThreads().find((t) => t.id === msg.threadId);
+    void this.syncJobInquiryMessageToServer(msg, thread);
   }
 
   deleteJobInquiryMessage(messageId: string, senderId: string): boolean {
@@ -4236,6 +4500,14 @@ class StorageManager {
     if (!target || target.senderId !== senderId) return false;
     const remaining = all.filter(m => m.id !== messageId);
     this.setItem(STORAGE_KEYS.JOB_INQUIRY_MESSAGES, remaining);
+    if (typeof window !== 'undefined') {
+      void fetch('/api/job-inquiry-messages', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete', threadId: target.threadId, messageId })
+      }).catch(() => undefined);
+    }
     const threadMsgs = remaining.filter(m => m.threadId === target.threadId);
     const latest = threadMsgs[threadMsgs.length - 1];
     const threads = this.getJobInquiryThreads().map(t =>
@@ -4276,6 +4548,7 @@ class StorageManager {
     const filtered = all.filter(r => !(r.serviceId === review.serviceId && r.reviewerId === review.reviewerId));
     filtered.unshift(review);
     this.setItem(STORAGE_KEYS.SERVICE_REVIEWS, filtered);
+    if (review.reviewerId === this.getCurrentUser()?.id) this.syncCollectionItem('service_reviews', review);
   }
 
   getServiceRatingSummary(serviceId: string): { average: number; count: number } {
@@ -4474,6 +4747,7 @@ class StorageManager {
     const filtered = all.filter(r => !(r.rideId === review.rideId && r.reviewerId === review.reviewerId));
     filtered.unshift(review);
     this.setItem(STORAGE_KEYS.TRAVEL_REVIEWS, filtered);
+    if (review.reviewerId === this.getCurrentUser()?.id) this.syncCollectionItem('travel_reviews', review);
   }
 
   getDriverRatingSummary(driverId: string): { average: number; count: number } {
@@ -4504,6 +4778,7 @@ class StorageManager {
     );
     filtered.unshift(rating);
     this.setItem(STORAGE_KEYS.PASSENGER_RATINGS, filtered);
+    if (rating.driverId === this.getCurrentUser()?.id) this.syncCollectionItem('passenger_ratings', rating);
 
     this.addNotification({
       id: `notif_prat_${Date.now()}`,
@@ -4564,6 +4839,7 @@ class StorageManager {
     const all = this.getTravelRouteAlerts();
     all.unshift(alertObj);
     this.setItem(STORAGE_KEYS.TRAVEL_ROUTE_ALERTS, all);
+    if (alertObj.userId === this.getCurrentUser()?.id) this.syncCollectionItem('travel_route_alerts', alertObj);
 
     this.addTransaction({
       id: `tx_talert_${Date.now()}`,
@@ -4619,7 +4895,9 @@ class StorageManager {
   }
 
   setTravelRides(rides: TravelRide[]): void {
+    const before = this.getTravelRides();
     this.setItem(STORAGE_KEYS.TRAVEL_RIDES, rides);
+    this.syncCollectionDiff('travel_rides', before, rides, 'driverId');
   }
 
   getRideBookings(): RideBooking[] {
@@ -4627,7 +4905,9 @@ class StorageManager {
   }
 
   setRideBookings(bookings: RideBooking[]): void {
+    const before = this.getRideBookings();
     this.setItem(STORAGE_KEYS.RIDE_BOOKINGS, bookings);
+    this.syncCollectionDiff('ride_bookings', before, bookings, 'passengerId', (item, me) => item.passengerId === me || item.driverId === me);
   }
 
   isRideCompleted(ride: TravelRide, allBookings?: RideBooking[]): boolean {
@@ -5266,7 +5546,9 @@ class StorageManager {
   }
 
   setEventTickets(tickets: EventTicket[]): void {
+    const before = this.getEventTickets();
     this.setItem(STORAGE_KEYS.EVENT_TICKETS, tickets);
+    this.syncCollectionDiff('event_tickets', before, tickets, 'holderId');
   }
 
   purchaseEventTicket(event: EventItem, buyer: UserProfile): { success: boolean; message: string; ticket?: EventTicket } {
@@ -5344,6 +5626,7 @@ class StorageManager {
     ticket.checkedInAt = new Date().toISOString();
     tickets[idx] = ticket;
     this.setEventTickets(tickets);
+    this.collectionInteract('event_tickets', ticket.id, 'checkin', { checkedInAt: ticket.checkedInAt });
     return { valid: true, ticket, message: `Valid ticket! Checked in ${ticket.holderName} for "${ticket.eventTitle}".` };
   }
 

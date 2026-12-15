@@ -480,6 +480,8 @@ export default function App() {
       void storage.hydrateMatchChat();
       void storage.hydrateNotifications();
       void storage.hydrateCommunity();
+      void storage.hydrateSharedCollections();
+      void storage.hydrateJobInquiries();
     } else {
       storage.logoutUser();
     }
@@ -493,6 +495,8 @@ export default function App() {
       void storage.hydrateMatchChat();
       void storage.hydrateNotifications();
       void storage.hydrateCommunity();
+      void storage.hydrateSharedCollections();
+      void storage.hydrateJobInquiries();
     };
     const interval = setInterval(refresh, 20_000);
     const onVisible = () => {
