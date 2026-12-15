@@ -55,6 +55,7 @@ import {
   WelcomeMessageConfig,
   AdminSupportMessage
 } from '../types';
+import { uploadDataUrlToServer, processAndUploadMediaFile } from './mediaUpload';
 
 export function hasVipAccess(user?: Partial<UserProfile> | null): boolean {
   return Boolean(user?.isPremium === true);
@@ -236,6 +237,8 @@ class StorageManager {
   private idbPromise: Promise<IDBDatabase | null> | null = null;
   private accountStateWrites: Map<string, Promise<void>> = new Map();
   private profileWrite: Promise<void> = Promise.resolve();
+  private matchHydrationInFlight = false;
+  private matchMigrationDone = false;
   private serverWalletByUserId: Map<string, {
     walletId: string;
     confirmedTopupsCfa: number;
@@ -780,7 +783,25 @@ class StorageManager {
   }
 
   setMatches(matches: MatchConversation[]): void {
+    const before = this.getMatches();
     this.setItem(STORAGE_KEYS.MATCHES, matches);
+    // Server-sync brand-new conversations so matches created on this device
+    // also exist on the other person's devices (and this account's others).
+    if (typeof window === 'undefined') return;
+    const me = this.getCurrentUser()?.id;
+    if (!me) return;
+    for (const conv of matches) {
+      if (before.some((b) => b.id === conv.id)) continue;
+      if (!conv.participants.includes(me)) continue;
+      const other = conv.participants.find((id) => id !== me);
+      if (!other) continue;
+      void fetch('/api/match/conversations', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversationId: conv.id, withUserId: other, matchSource: conv.matchSource || 'match' })
+      }).catch(() => undefined);
+    }
   }
 
   getMessages(): ChatMessage[] {
@@ -788,7 +809,198 @@ class StorageManager {
   }
 
   setMessages(messages: ChatMessage[]): void {
+    const beforeIds = new Set(this.getMessages().map((m) => m.id));
     this.setItem(STORAGE_KEYS.MESSAGES, messages);
+    // Server-sync newly appended outgoing messages (idempotent by message id).
+    if (typeof window === 'undefined') return;
+    const me = this.getCurrentUser()?.id;
+    if (!me) return;
+    for (const msg of messages) {
+      if (beforeIds.has(msg.id) || msg.senderId !== me) continue;
+      void this.syncChatMessageToServer(msg);
+    }
+  }
+
+  private async syncChatMessageToServer(msg: ChatMessage): Promise<void> {
+    try {
+      let imageUrl = msg.imageUrl || '';
+      if (imageUrl.startsWith('data:')) {
+        const uploaded = await uploadDataUrlToServer(imageUrl, undefined, true);
+        if (uploaded.startsWith('/api/media/')) imageUrl = uploaded;
+      }
+      let voiceUrl = msg.voiceUrl || '';
+      if (voiceUrl.startsWith('blob:')) {
+        try {
+          const blob = await (await fetch(voiceUrl)).blob();
+          const uploaded = await processAndUploadMediaFile(new File([blob], 'voice-note.webm', { type: blob.type || 'audio/webm' }), { publicUpload: true });
+          if (uploaded.startsWith('/api/media/')) voiceUrl = uploaded;
+        } catch {
+          voiceUrl = '';
+        }
+      }
+      const usableMedia = (url: string) => url.startsWith('/api/media/') || /^https:\/\//.test(url);
+      await fetch('/api/match/messages', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: msg.id,
+          conversationId: msg.conversationId,
+          withUserId: msg.receiverId,
+          text: msg.text || '',
+          imageUrl: usableMedia(imageUrl) ? imageUrl : '',
+          voiceUrl: usableMedia(voiceUrl) ? voiceUrl : '',
+          voiceDuration: msg.voiceDuration,
+          isVoiceNote: msg.isVoiceNote,
+          replyTo: msg.replyTo,
+          createdAt: msg.createdAt
+        })
+      });
+    } catch {
+      // Offline or unauthenticated: the local copy remains and a later
+      // hydrate migration will retry uploading it.
+    }
+  }
+
+  private pairKey(participants: string[]): string {
+    return [...participants].sort().join('|');
+  }
+
+  async hydrateMatchChat(): Promise<boolean> {
+    if (this.matchHydrationInFlight || typeof window === 'undefined') return false;
+    const me = this.getCurrentUser()?.id;
+    if (!me) return false;
+    this.matchHydrationInFlight = true;
+    try {
+      const fetchConversations = async (): Promise<MatchConversation[] | null> => {
+        const response = await fetch('/api/match/conversations', { credentials: 'same-origin', cache: 'no-store' });
+        if (!response.ok) return null;
+        const data = await response.json().catch(() => ({}));
+        return Array.isArray(data?.conversations) ? data.conversations : null;
+      };
+
+      let serverConvs = await fetchConversations();
+      if (!serverConvs) return false;
+
+      let migratedAny = false;
+      if (!this.matchMigrationDone) {
+        this.matchMigrationDone = true;
+        const serverIds = new Set(serverConvs.map((c) => c.id));
+        const serverPairs = new Set(serverConvs.map((c) => this.pairKey(c.participants)));
+        for (const conv of this.getMatches()) {
+          if (!conv.participants.includes(me)) continue;
+          if (serverIds.has(conv.id) || serverPairs.has(this.pairKey(conv.participants))) continue;
+          const other = conv.participants.find((id) => id !== me);
+          if (!other) continue;
+          try {
+            const created = await fetch('/api/match/conversations', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ conversationId: conv.id, withUserId: other, matchSource: conv.matchSource || 'match' })
+            });
+            if (!created.ok) continue;
+            migratedAny = true;
+            const localMsgs = this.getMessages()
+              .filter((m) => m.conversationId === conv.id)
+              .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+            for (const msg of localMsgs) {
+              if (msg.senderId === me) await this.syncChatMessageToServer(msg);
+            }
+          } catch {
+            // Unknown/demo users fail here and simply stay local-only below.
+          }
+        }
+        // Upload this account's locally recorded likes once.
+        for (const like of this.getLikes().filter((l) => l.fromUserId === me).slice(0, 100)) {
+          try {
+            await fetch('/api/match/likes', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: like.id, toUserId: like.toUserId, type: like.type })
+            });
+          } catch {
+            // Best-effort migration only.
+          }
+        }
+        if (migratedAny) {
+          serverConvs = (await fetchConversations()) || serverConvs;
+        }
+      }
+
+      const serverIds = new Set(serverConvs.map((c) => c.id));
+      const serverPairs = new Set(serverConvs.map((c) => this.pairKey(c.participants)));
+      const local = this.getMatches();
+      const localKept = local.filter(
+        (m) => m.participants.includes(me) && !serverIds.has(m.id) && !serverPairs.has(this.pairKey(m.participants))
+      );
+      const othersLocal = local.filter((m) => !m.participants.includes(me));
+      const merged = [...serverConvs, ...localKept, ...othersLocal];
+      let changed = JSON.stringify(merged) !== JSON.stringify(local);
+      if (changed) {
+        this.setItem(STORAGE_KEYS.MATCHES, merged);
+      }
+
+      // Likes: merge server copies with any local-only records.
+      try {
+        const likesResponse = await fetch('/api/match/likes', { credentials: 'same-origin', cache: 'no-store' });
+        if (likesResponse.ok) {
+          const likesData = await likesResponse.json().catch(() => ({}));
+          if (Array.isArray(likesData?.likes)) {
+            const serverPairsLikes = new Set<string>(likesData.likes.map((l: LikeRecord) => `${l.fromUserId}|${l.toUserId}`));
+            const localLikes = this.getLikes();
+            const keptLikes = localLikes.filter((l) => !serverPairsLikes.has(`${l.fromUserId}|${l.toUserId}`));
+            const mergedLikes = [...likesData.likes, ...keptLikes];
+            if (JSON.stringify(mergedLikes) !== JSON.stringify(localLikes)) {
+              this.setItem(STORAGE_KEYS.LIKES, mergedLikes);
+              changed = true;
+            }
+          }
+        }
+      } catch {
+        // Keep local likes if the server list is unavailable.
+      }
+
+      if (changed) {
+        window.dispatchEvent(new CustomEvent('judmispark_storage_hydrated'));
+      }
+      return changed;
+    } catch {
+      return false;
+    } finally {
+      this.matchHydrationInFlight = false;
+    }
+  }
+
+  async hydrateNotifications(): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const me = this.getCurrentUser()?.id;
+    if (!me) return;
+    try {
+      const response = await fetch('/api/push/notifications', { credentials: 'same-origin', cache: 'no-store' });
+      if (!response.ok) return;
+      const data = await response.json().catch(() => ({}));
+      if (!Array.isArray(data?.notifications) || !data.notifications.length) return;
+      const serverNotifs: InAppNotification[] = data.notifications.map((row: any) => ({
+        id: row.id,
+        userId: me,
+        title: row.senderName || row.title || 'JudmiSpark',
+        message: row.fullBody || row.body || '',
+        type: (row.type === 'message' ? 'message' : 'match') as InAppNotification['type'],
+        relatedId: row.conversationId || '',
+        read: Boolean(row.readAt),
+        createdAt: row.createdAt
+      }));
+      const local = this.getNotifications();
+      const merged = [...serverNotifs, ...local.filter((n) => n.userId !== me)];
+      if (JSON.stringify(merged) !== JSON.stringify(local)) {
+        this.setItem(STORAGE_KEYS.NOTIFICATIONS, merged);
+        window.dispatchEvent(new CustomEvent('judmispark_storage_hydrated'));
+      }
+    } catch {
+      // Keep local notifications if the server list is unavailable.
+    }
   }
 
   deleteChatMessage(messageId: string, senderId: string): boolean {
@@ -1046,6 +1258,14 @@ class StorageManager {
       };
     });
     this.setMatches(updatedMatches);
+    if (typeof window !== 'undefined' && this.getCurrentUser()?.id === currentUserId) {
+      void fetch('/api/match/conversations', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'block', withUserId: targetUserId })
+      }).catch(() => undefined);
+    }
   }
 
   private resolveTxCfa(tx: WalletTransaction): number {
@@ -1361,6 +1581,7 @@ class StorageManager {
       existing.createdAt = new Date().toISOString();
       existing.type = type;
       this.setLikes(likes);
+      this.syncLikeToServer(existing, fromUserId);
       return existing;
     }
 
@@ -1374,7 +1595,19 @@ class StorageManager {
 
     likes.unshift(newLike);
     this.setLikes(likes);
+    this.syncLikeToServer(newLike, fromUserId);
     return newLike;
+  }
+
+  private syncLikeToServer(like: LikeRecord, fromUserId: string): void {
+    if (typeof window === 'undefined') return;
+    if (this.getCurrentUser()?.id !== fromUserId) return;
+    void fetch('/api/match/likes', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: like.id, toUserId: like.toUserId, type: like.type })
+    }).catch(() => undefined);
   }
 
   getLikesSentBy(userId: string): LikeRecord[] {

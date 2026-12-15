@@ -221,6 +221,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
   const handleSendGreetingMessage = (currentProfile: UserProfile) => {
     setLikedProfileIds(prev => new Set(prev).add(currentProfile.id));
+    storage.addLike(currentUser.id, currentProfile.id, 'greeting');
 
     const greetingText = lang === 'fr'
       ? `Bonjour ${currentProfile.displayName} ! 👋`

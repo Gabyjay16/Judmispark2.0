@@ -49,6 +49,10 @@ Jobs and events are stored in the browser (localStorage/IndexedDB), not in D1. J
 
 Calls use WebRTC peer-to-peer media with HTTP polling signaling (Pages Functions cannot host WebSockets): `POST /api/calls/signals` stores an offer/answer/ICE/end/reject signal in the `call_signals` D1 table (migration `0014_call_signals.sql`, 10-minute retention) addressed to the other signed-in user, who polls `GET /api/calls/signals?after=<id>` about once a second while the app is open. The sender is always derived from the server session. An offer also sends a Web Push ring when the recipient's last-seen heartbeat is older than 90 seconds; opening the app polls up the stored offer (offers older than 90 seconds are ignored). `GET /api/calls/ice` returns ICE servers: public STUN by default. STUN alone fails for many mobile/CGNAT peer pairs, so for reliable calls set Pages secrets `TURN_URLS` (comma-separated), `TURN_USERNAME`, and `TURN_CREDENTIAL` (e.g. Cloudflare Calls TURN or Metered) — no code change needed.
 
+## Match chat (server-side)
+
+Match conversations, messages, and likes live in D1 (migration `0015_match_chat.sql`): `GET/POST /api/match/conversations`, `GET/POST /api/match/messages` (send, `action:'read'`, `action:'delete'`; sends are idempotent by client message id, enforce the 5-message voice rule and blocked status server-side, and push-notify the receiver), and `GET/POST /api/match/likes`. The client hydrates conversations/likes/notifications from the server on login and polls every 20s (plus on tab focus); an open chat polls new messages every ~2.5s. Local copies remain as an offline cache: new local conversations/messages/likes are auto-synced to the server, and a one-time migration on first hydration uploads pre-existing local-only conversations/messages/likes (voice notes are uploaded to `/api/media` when a live blob is available).
+
 ## Cloudflare references
 
 - [Pages Git integration](https://developers.cloudflare.com/pages/get-started/git-integration/) — connected repository pushes trigger builds and deployments.

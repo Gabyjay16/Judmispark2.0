@@ -5,7 +5,7 @@ export async function onRequestGet({ request, env }) {
   if (!session) return json({ error: 'Sign in to view your notifications.' }, 401);
   try {
     const result = await env.DB.prepare(
-      `SELECT id, title, body, url, type, created_at AS createdAt, delivered,
+      `SELECT id, title, body, url, type, created_at AS createdAt, delivered, read_at AS readAt,
               sender_name AS senderName, full_body AS fullBody,
               conversation_id AS conversationId, tag
          FROM push_notifications

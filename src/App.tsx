@@ -477,9 +477,30 @@ export default function App() {
     if (isLoggedIn) {
       void storage.hydrateAccountState();
       void storage.hydrateProfiles();
+      void storage.hydrateMatchChat();
+      void storage.hydrateNotifications();
     } else {
       storage.logoutUser();
     }
+  }, [isLoggedIn, currentUser.id]);
+
+  // Keep Match conversations/likes/notifications current across devices:
+  // refresh from the server periodically and whenever the tab regains focus.
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser.id) return;
+    const refresh = () => {
+      void storage.hydrateMatchChat();
+      void storage.hydrateNotifications();
+    };
+    const interval = setInterval(refresh, 20_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [isLoggedIn, currentUser.id]);
 
   // Real-time WebSocket presence + WebRTC incoming call signaling

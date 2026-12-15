@@ -7,7 +7,7 @@ import {
 } from '../types';
 import { storage } from '../utils/storage';
 import { realtime, useUserPresence } from '../utils/realtime';
-import { processAndUploadMediaFile } from '../utils/mediaUpload';
+import { processAndUploadMediaFile, uploadDataUrlToServer } from '../utils/mediaUpload';
 import { useTranslation } from '../utils/i18n';
 import { PresenceBadge } from './PresenceBadge';
 import { AudioPlayer } from './AudioPlayer';
@@ -80,6 +80,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const lastSeqRef = useRef(0);
 
   const roomId = `match_${currentConv.id}`;
   const presence = useUserPresence(otherUser.id, roomId, otherUser.lastSeenAt, currentUser.id);
@@ -87,7 +88,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     currentConv.status === 'blocked' || storage.getBlockedIds().includes(otherUser.id);
 
   useEffect(() => {
-    loadMessages();
+    void loadMessages();
     // Opening this conversation marks its push notifications as read everywhere.
     void fetch('/api/push/read', {
       method: 'POST',
@@ -95,6 +96,42 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ conversationId: conversation.id })
     }).catch(() => undefined);
+  }, [conversation.id]);
+
+  // Poll the server for new messages while the chat is open (matches arrive
+  // from the other device/account here, not from local storage).
+  useEffect(() => {
+    const timer = setInterval(() => {
+      void (async () => {
+        try {
+          const response = await fetch(
+            `/api/match/messages?conversationId=${encodeURIComponent(conversation.id)}&afterSeq=${lastSeqRef.current}`,
+            { credentials: 'same-origin', cache: 'no-store' }
+          );
+          if (!response.ok) return;
+          const data = await response.json().catch(() => ({}));
+          const incoming: ChatMessage[] = Array.isArray(data?.messages) ? data.messages : [];
+          if (typeof data?.latestSeq === 'number') lastSeqRef.current = data.latestSeq;
+          if (!incoming.length) return;
+          setMessages((prev) => {
+            const byId = new Map(prev.map((m) => [m.id, m]));
+            for (const msg of incoming) byId.set(msg.id, msg);
+            return [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+          });
+          void fetch('/api/match/messages', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'read', conversationId: conversation.id })
+          }).catch(() => undefined);
+          void storage.hydrateMatchChat();
+          onRefresh();
+        } catch {
+          // Retry on the next tick.
+        }
+      })();
+    }, 2500);
+    return () => clearInterval(timer);
   }, [conversation.id]);
 
   useEffect(() => {
@@ -107,17 +144,36 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  const loadMessages = () => {
-    const all = storage.getMessages();
-    const convMessages = all.filter(m => m.conversationId === conversation.id);
-    setMessages(convMessages);
-
-    // Refresh conversation data
-    const matches = storage.getMatches();
-    const updated = matches.find(m => m.id === conversation.id);
-    if (updated) {
-      setCurrentConv(updated);
+  const loadMessages = async () => {
+    const local = storage.getMessages().filter(m => m.conversationId === conversation.id);
+    try {
+      const response = await fetch(
+        `/api/match/messages?conversationId=${encodeURIComponent(conversation.id)}`,
+        { credentials: 'same-origin', cache: 'no-store' }
+      );
+      if (response.ok) {
+        const data = await response.json().catch(() => ({}));
+        const serverMessages: ChatMessage[] = Array.isArray(data?.messages) ? data.messages : [];
+        if (typeof data?.latestSeq === 'number') lastSeqRef.current = data.latestSeq;
+        const serverIds = new Set(serverMessages.map(m => m.id));
+        const localOnlyMine = local.filter(m => !serverIds.has(m.id) && m.senderId === currentUser.id);
+        setMessages([...serverMessages, ...localOnlyMine].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+        void fetch('/api/match/messages', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'read', conversationId: conversation.id })
+        }).catch(() => undefined);
+        const updated = storage.getMatches().find(m => m.id === conversation.id);
+        if (updated) setCurrentConv(updated);
+        return;
+      }
+    } catch {
+      // Fall through to the on-device copy when the server is unreachable.
     }
+    setMessages(local);
+    const updated = storage.getMatches().find(m => m.id === conversation.id);
+    if (updated) setCurrentConv(updated);
   };
 
   // Check 5-message voice restriction rule:
@@ -146,7 +202,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     }
   };
 
-  const handleSendTextMessage = (e: React.FormEvent) => {
+  const handleSendTextMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (currentUser.registrationTier !== 'full') {
       setInlineError(
@@ -169,26 +225,73 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     setInlineError(null);
     realtime.sendTyping(roomId, currentUser.id, currentUser.displayName, false);
 
+    let imageUrl = selectedPhotoUrl || undefined;
+    if (imageUrl?.startsWith('data:')) {
+      const uploaded = await uploadDataUrlToServer(imageUrl, undefined, true);
+      if (uploaded.startsWith('/api/media/')) imageUrl = uploaded;
+    }
+
     const newMsg: ChatMessage = {
-      id: `msg_${Date.now()}`,
+      id: `msg_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
       conversationId: currentConv.id,
       senderId: currentUser.id,
       receiverId: otherUser.id,
       text: inputText.trim() || undefined,
-      imageUrl: selectedPhotoUrl || undefined,
+      imageUrl,
       isVoiceNote: false,
       replyTo: replyingTo || undefined,
       createdAt: new Date().toISOString(),
       read: false
     };
 
-    // Update conversation record
+    // Server-first: the message must exist in D1 so the other person (and
+    // this account on other devices) actually receives it.
+    let serverError = '';
+    try {
+      const response = await fetch('/api/match/messages', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: newMsg.id,
+          conversationId: currentConv.id,
+          withUserId: otherUser.id,
+          text: newMsg.text || '',
+          imageUrl: newMsg.imageUrl && !newMsg.imageUrl.startsWith('data:') ? newMsg.imageUrl : '',
+          isVoiceNote: false,
+          replyTo: newMsg.replyTo,
+          createdAt: newMsg.createdAt
+        })
+      });
+      if (response.ok) {
+        const data = await response.json().catch(() => ({}));
+        const saved = (data?.message || newMsg) as ChatMessage;
+        storage.setMessages([...storage.getMessages(), saved]);
+        setMessages((prev) => [...prev.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+        setInputText('');
+        setSelectedPhotoUrl(null);
+        setReplyingTo(null);
+        void storage.hydrateMatchChat();
+        onRefresh();
+        return;
+      }
+      const data = await response.json().catch(() => ({}));
+      serverError = data?.error || 'Could not send this message.';
+    } catch {
+      serverError = '';
+    }
+    if (serverError) {
+      setInlineError(serverError);
+      return;
+    }
+
+    // Offline fallback: keep the message on this device; the next server
+    // hydration migrates it. The legacy push mirror still notifies.
     const allMatches = storage.getMatches();
     const updatedMatches = allMatches.map(m => {
       if (m.id === currentConv.id) {
         const counts = { ...m.userMessageCounts };
         counts[currentUser.id] = (counts[currentUser.id] || 0) + 1;
-
         return {
           ...m,
           lastMessageAt: newMsg.createdAt,
@@ -199,13 +302,12 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       }
       return m;
     });
-
     storage.setMessages([...storage.getMessages(), newMsg]);
     storage.setMatches(updatedMatches);
     setInputText('');
     setSelectedPhotoUrl(null);
     setReplyingTo(null);
-    loadMessages();
+    void loadMessages();
     onRefresh();
     storage.addNotification({
       id: `notif_msg_${Date.now()}`,
@@ -219,7 +321,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     });
   };
 
-  const handleSendVoiceNote = (voiceData: RecordedAudioData) => {
+  const handleSendVoiceNote = async (voiceData: RecordedAudioData) => {
     if (currentUser.registrationTier !== 'full') {
       setInlineError(
         lang === 'fr'
@@ -228,12 +330,33 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       );
       return;
     }
+
+    // A voice note is only useful to the other person once it lives on the
+    // server — upload the recording first instead of keeping a blob: URL.
+    let voiceUrl = '';
+    try {
+      const blob = voiceData.blob || (voiceData.blobUrl ? await (await fetch(voiceData.blobUrl)).blob() : null);
+      if (blob) {
+        const uploaded = await processAndUploadMediaFile(
+          new File([blob], 'voice-note.webm', { type: blob.type || 'audio/webm' }),
+          { publicUpload: true }
+        );
+        if (uploaded.startsWith('/api/media/')) voiceUrl = uploaded;
+      }
+    } catch {
+      voiceUrl = '';
+    }
+    if (!voiceUrl) {
+      setInlineError('Could not upload this voice note. Please check your connection and try again.');
+      return;
+    }
+
     const newMsg: ChatMessage = {
-      id: `msg_voice_${Date.now()}`,
+      id: `msg_voice_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
       conversationId: currentConv.id,
       senderId: currentUser.id,
       receiverId: otherUser.id,
-      voiceUrl: voiceData.blobUrl,
+      voiceUrl,
       voiceDuration: voiceData.duration,
       isVoiceNote: true,
       replyTo: replyingTo || undefined,
@@ -241,16 +364,52 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       read: false
     };
 
-    // Update conversation record with voice flag
+    let serverError = '';
+    try {
+      const response = await fetch('/api/match/messages', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: newMsg.id,
+          conversationId: currentConv.id,
+          withUserId: otherUser.id,
+          voiceUrl: newMsg.voiceUrl,
+          voiceDuration: newMsg.voiceDuration,
+          isVoiceNote: true,
+          replyTo: newMsg.replyTo,
+          createdAt: newMsg.createdAt
+        })
+      });
+      if (response.ok) {
+        const data = await response.json().catch(() => ({}));
+        const saved = (data?.message || newMsg) as ChatMessage;
+        storage.setMessages([...storage.getMessages(), saved]);
+        setMessages((prev) => [...prev.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+        setIsRecordingModalOpen(false);
+        setReplyingTo(null);
+        void storage.hydrateMatchChat();
+        onRefresh();
+        return;
+      }
+      const data = await response.json().catch(() => ({}));
+      serverError = data?.error || 'Could not send this voice note.';
+    } catch {
+      serverError = '';
+    }
+    if (serverError) {
+      setInlineError(serverError);
+      return;
+    }
+
+    // Offline fallback (voice already uploaded): keep locally, notify legacy.
     const allMatches = storage.getMatches();
     const updatedMatches = allMatches.map(m => {
       if (m.id === currentConv.id) {
         const counts = { ...m.userMessageCounts };
         counts[currentUser.id] = (counts[currentUser.id] || 0) + 1;
-
         const voiceNotes = { ...m.userHasSentVoiceNote, [currentUser.id]: true };
         const bothVerified = voiceNotes[currentUser.id] && voiceNotes[otherUser.id];
-
         return {
           ...m,
           lastMessageAt: newMsg.createdAt,
@@ -263,15 +422,12 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       }
       return m;
     });
-
     storage.setMessages([...storage.getMessages(), newMsg]);
     storage.setMatches(updatedMatches);
     setIsRecordingModalOpen(false);
     setReplyingTo(null);
-    loadMessages();
+    void loadMessages();
     onRefresh();
-
-    // Notify other user
     storage.addNotification({
       id: `notif_${Date.now()}`,
       userId: otherUser.id,
@@ -616,10 +772,27 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          if (storage.deleteChatMessage(msg.id, currentUser.id)) {
-                            loadMessages();
-                            onRefresh();
-                          }
+                          void (async () => {
+                            try {
+                              const response = await fetch('/api/match/messages', {
+                                method: 'POST',
+                                credentials: 'same-origin',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ action: 'delete', conversationId: currentConv.id, messageId: msg.id })
+                              });
+                              if (!response.ok && response.status !== 404) {
+                                setInlineError('Could not delete this message on the server.');
+                                return;
+                              }
+                            } catch {
+                              // Offline: delete locally; server copy (if any) is retried next sync.
+                            }
+                            if (storage.deleteChatMessage(msg.id, currentUser.id)) {
+                              void loadMessages();
+                              onRefresh();
+                              void storage.hydrateMatchChat();
+                            }
+                          })();
                         }}
                         title="Delete message"
                         className="text-[#8A767E] hover:text-rose-600 transition cursor-pointer ml-0.5"
