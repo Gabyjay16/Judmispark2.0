@@ -77,6 +77,22 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
     loadMessages();
   }, [threadUserId]);
 
+  // Server-sync this support thread (initial load + live polling).
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      void storage.hydrateSupportChat(threadUserId).then((msgs) => {
+        if (!cancelled) setMessages(msgs);
+      });
+    };
+    load();
+    const timer = setInterval(load, 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [threadUserId]);
+
   useEffect(() => {
     return () => {
       if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);

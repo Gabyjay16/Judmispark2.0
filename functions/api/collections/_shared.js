@@ -10,7 +10,11 @@ export const COLLECTIONS = {
   passenger_ratings: { ownerField: 'driverId' },
   travel_route_alerts: { ownerField: 'userId', mineOnly: true },
   event_tickets: { ownerField: 'holderId', mineOnly: true },
-  service_reviews: { ownerField: 'reviewerId' }
+  service_reviews: { ownerField: 'reviewerId' },
+  ads: { ownerField: 'createdBy' },
+  savings_vaults: { ownerField: 'userId', mineOnly: true },
+  joint_savings_vaults: { ownerField: 'creatorId' },
+  scheduled_allowances: { ownerField: 'gifterId' }
 };
 
 export const ITEM_ID_PATTERN = /^[A-Za-z0-9_-]{1,160}$/;

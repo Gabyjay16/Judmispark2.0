@@ -164,6 +164,8 @@ export function sourceLabelFor(type, conversationId) {
   if (type === 'page_message') return 'Community';
   if (type === 'kyc_status') return 'KYC';
   if (type === 'escrow_update') return 'Escrow';
+  if (type === 'admin_support') return 'Support';
+  if (type === 'broadcast') return 'Broadcast';
   if (type === 'allowance_due' || type === 'allowance_request') return 'Wallet';
   return '';
 }

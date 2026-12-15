@@ -255,8 +255,11 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
     refreshAll();
     void refreshKycFromServer();
     void refreshServerDisputes();
+    void storage.hydrateAdminTools().then(() => refreshAll());
     const unsub = storage.onNotificationAdded(() => refreshAll());
-    const timer = setInterval(() => setAnalytics(storage.getLiveAnalytics()), 15000);
+    const timer = setInterval(() => {
+      void storage.hydrateAdminTools().then(() => refreshAll());
+    }, 15000);
     return () => {
       unsub();
       clearInterval(timer);

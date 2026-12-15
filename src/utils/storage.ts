@@ -243,6 +243,8 @@ class StorageManager {
   private communityMigrationDone = false;
   private sharedHydrationInFlight = false;
   private sharedMigrationDone = false;
+  private adminMigrationDone = false;
+  private supportMigrationDone = false;
   private serverWalletByUserId: Map<string, {
     walletId: string;
     confirmedTopupsCfa: number;
@@ -761,7 +763,11 @@ class StorageManager {
   }
 
   setAds(ads: Advertisement[]): void {
+    const before = this.getAds();
     this.setItem(STORAGE_KEYS.ADS, ads);
+    this.syncCollectionDiff('ads', before, ads, 'createdBy', () =>
+      this.getCurrentUser()?.role === 'admin' || this.getCurrentUser()?.canSendBroadcasts === true
+    );
   }
 
   recordAdImpression(adId: string): void {
@@ -1400,7 +1406,11 @@ class StorageManager {
       { name: 'passenger_ratings', key: STORAGE_KEYS.PASSENGER_RATINGS, ownerField: 'driverId' },
       { name: 'travel_route_alerts', key: STORAGE_KEYS.TRAVEL_ROUTE_ALERTS, ownerField: 'userId' },
       { name: 'event_tickets', key: STORAGE_KEYS.EVENT_TICKETS, ownerField: 'holderId' },
-      { name: 'service_reviews', key: STORAGE_KEYS.SERVICE_REVIEWS, ownerField: 'reviewerId' }
+      { name: 'service_reviews', key: STORAGE_KEYS.SERVICE_REVIEWS, ownerField: 'reviewerId' },
+      { name: 'ads', key: STORAGE_KEYS.ADS, ownerField: 'createdBy', involvesMe: () => this.getCurrentUser()?.role === 'admin' || this.getCurrentUser()?.canSendBroadcasts === true },
+      { name: 'savings_vaults', key: STORAGE_KEYS.SAVINGS, ownerField: 'userId' },
+      { name: 'joint_savings_vaults', key: STORAGE_KEYS.JOINT_SAVINGS, ownerField: 'creatorId', involvesMe: (item, me) => item.creatorId === me || item.partnerId === me || (Array.isArray(item.memberIds) && item.memberIds.includes(me)) },
+      { name: 'scheduled_allowances', key: STORAGE_KEYS.SCHEDULED_ALLOWANCES, ownerField: 'gifterId', involvesMe: (item, me) => item.gifterId === me || item.recipientId === me }
     ];
   }
 
@@ -1565,6 +1575,126 @@ class StorageManager {
       }
     } catch {
       // Keep local inquiries if the server is unavailable.
+    }
+  }
+
+  async hydrateAdminTools(): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const me = this.getCurrentUser()?.id;
+    if (!me) return;
+    try {
+      let changed = false;
+      const mergeById = <T extends { id: string }>(key: string, serverItems: T[]) => {
+        const local = this.getItem<T[]>(key, []);
+        const serverIds = new Set(serverItems.map((item) => item.id));
+        const merged = [...serverItems, ...local.filter((item) => !serverIds.has(item.id))];
+        if (JSON.stringify(merged) !== JSON.stringify(local)) {
+          this.setItem(key, merged);
+          changed = true;
+        }
+      };
+
+      // Traffic + live presence (admin only on the server).
+      try {
+        const trafficResponse = await fetch('/api/admin/traffic', { credentials: 'same-origin', cache: 'no-store' });
+        if (trafficResponse.ok) {
+          const traffic = await trafficResponse.json().catch(() => ({}));
+          if (Array.isArray(traffic?.stats)) {
+            const before = this.getItem<PageTrafficStat[]>(STORAGE_KEYS.PAGE_TRAFFIC, []);
+            if (JSON.stringify(traffic.stats) !== JSON.stringify(before)) {
+              this.setItem(STORAGE_KEYS.PAGE_TRAFFIC, traffic.stats);
+              changed = true;
+            }
+          }
+          if (Array.isArray(traffic?.activeUsers)) {
+            const before = this.getItem<ActivityHeartbeat[]>(STORAGE_KEYS.HEARTBEATS, []);
+            if (JSON.stringify(traffic.activeUsers) !== JSON.stringify(before)) {
+              this.setItem(STORAGE_KEYS.HEARTBEATS, traffic.activeUsers);
+              changed = true;
+            }
+          }
+        }
+      } catch {
+        // Non-admins simply skip traffic.
+      }
+
+      try {
+        const auditResponse = await fetch('/api/audit-logs', { credentials: 'same-origin', cache: 'no-store' });
+        if (auditResponse.ok) {
+          const data = await auditResponse.json().catch(() => ({}));
+          if (Array.isArray(data?.logs)) mergeById(STORAGE_KEYS.AUDIT_LOGS, data.logs);
+        }
+      } catch {
+        // Non-admins simply skip audit logs.
+      }
+
+      try {
+        const reportsResponse = await fetch('/api/reports', { credentials: 'same-origin', cache: 'no-store' });
+        if (reportsResponse.ok) {
+          const data = await reportsResponse.json().catch(() => ({}));
+          if (Array.isArray(data?.reports)) mergeById(STORAGE_KEYS.REPORTS, data.reports);
+        }
+      } catch {
+        // Keep local reports.
+      }
+
+      try {
+        const broadcastsResponse = await fetch('/api/broadcasts', { credentials: 'same-origin', cache: 'no-store' });
+        if (broadcastsResponse.ok) {
+          const data = await broadcastsResponse.json().catch(() => ({}));
+          if (Array.isArray(data?.broadcasts)) mergeById(STORAGE_KEYS.BROADCASTS, data.broadcasts);
+        }
+      } catch {
+        // Keep local broadcasts.
+      }
+
+      try {
+        const supportResponse = await fetch('/api/support', { credentials: 'same-origin', cache: 'no-store' });
+        if (supportResponse.ok) {
+          const data = await supportResponse.json().catch(() => ({}));
+          if (Array.isArray(data?.messages) && data.messages.length) {
+            this.mergeIntoKey(STORAGE_KEYS.ADMIN_SUPPORT_MESSAGES, data.messages);
+          }
+        }
+      } catch {
+        // Keep local support messages.
+      }
+
+      if (!this.adminMigrationDone) {
+        this.adminMigrationDone = true;
+        const myReports = this.getReports().filter((r) => r.reporterId === me);
+        for (const report of myReports) {
+          try {
+            await fetch('/api/reports', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ report })
+            });
+          } catch {
+            // Best-effort migration.
+          }
+        }
+        const myBroadcasts = this.getBroadcasts().filter((b) => b.senderId === me);
+        for (const broadcast of myBroadcasts) {
+          try {
+            await fetch('/api/broadcasts', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ broadcast })
+            });
+          } catch {
+            // Best-effort migration (server enforces broadcast permission).
+          }
+        }
+      }
+
+      if (changed) {
+        window.dispatchEvent(new CustomEvent('judmispark_storage_hydrated'));
+      }
+    } catch {
+      // Keep local admin tooling data if the server is unavailable.
     }
   }
 
@@ -1759,7 +1889,20 @@ class StorageManager {
   }
 
   setReports(reports: ModerationReport[]): void {
+    const before = this.getReports();
     this.setItem(STORAGE_KEYS.REPORTS, reports);
+    if (typeof window === 'undefined') return;
+    if (this.getCurrentUser()?.role !== 'admin') return;
+    for (const report of reports) {
+      const previous = before.find((r) => r.id === report.id);
+      if (!previous || previous.status === report.status) continue;
+      void fetch('/api/reports', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'resolve', id: report.id, status: report.status, outcome: report.outcome, adminNotes: report.adminNotes })
+      }).catch(() => undefined);
+    }
   }
 
   getAuditLogs(): AdminAuditLog[] {
@@ -1770,6 +1913,14 @@ class StorageManager {
     const logs = this.getAuditLogs();
     logs.unshift(log);
     this.setItem(STORAGE_KEYS.AUDIT_LOGS, logs);
+    if (typeof window !== 'undefined') {
+      void fetch('/api/audit-logs', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ log })
+      }).catch(() => undefined);
+    }
   }
 
   getNotifications(): InAppNotification[] {
@@ -2073,6 +2224,14 @@ class StorageManager {
     const all = this.getReports();
     all.unshift(report);
     this.setReports(all);
+    if (typeof window !== 'undefined') {
+      void fetch('/api/reports', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ report })
+      }).catch(() => undefined);
+    }
 
     const now = new Date().toISOString();
 
@@ -3210,7 +3369,9 @@ class StorageManager {
   }
 
   setSavingsVaults(vaults: SavingsVault[]): void {
+    const before = this.getSavingsVaults();
     this.setItem(STORAGE_KEYS.SAVINGS, vaults);
+    this.syncCollectionDiff('savings_vaults', before, vaults, 'userId');
   }
 
   getJointSavingsVaults(): JointSavingsVault[] {
@@ -3218,7 +3379,11 @@ class StorageManager {
   }
 
   setJointSavingsVaults(vaults: JointSavingsVault[]): void {
+    const before = this.getJointSavingsVaults();
     this.setItem(STORAGE_KEYS.JOINT_SAVINGS, vaults);
+    this.syncCollectionDiff('joint_savings_vaults', before, vaults, 'creatorId', (item, me) =>
+      item.creatorId === me || item.partnerId === me || (Array.isArray(item.memberIds) && item.memberIds.includes(me))
+    );
   }
 
   depositToSavingsCfa(user: UserProfile, vaultId: string, cfaAmount: number, isJoint = false): { success: boolean; message: string } {
@@ -3631,7 +3796,11 @@ class StorageManager {
   }
 
   setAllowanceGifts(list: ScheduledAllowanceGift[]): void {
+    const before = this.getAllowanceGifts();
     this.setItem(STORAGE_KEYS.SCHEDULED_ALLOWANCES, list);
+    this.syncCollectionDiff('scheduled_allowances', before, list, 'gifterId', (item, me) =>
+      item.gifterId === me || item.recipientId === me
+    );
   }
 
   computeAllowanceStatus(gift: ScheduledAllowanceGift): {
@@ -5646,7 +5815,20 @@ class StorageManager {
   }
 
   setBroadcasts(list: BroadcastAnnouncement[]): void {
+    const before = this.getBroadcasts();
     this.setItem(STORAGE_KEYS.BROADCASTS, list);
+    if (typeof window === 'undefined') return;
+    const me = this.getCurrentUser()?.id;
+    if (!me) return;
+    for (const broadcast of list) {
+      if (broadcast.senderId !== me || before.some((b) => b.id === broadcast.id)) continue;
+      void fetch('/api/broadcasts', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ broadcast })
+      }).catch(() => undefined);
+    }
   }
 
   markBroadcastRead(broadcastId: string, userId: string): void {
@@ -5657,6 +5839,14 @@ class StorageManager {
       return { ...b, readByUserIds: [...b.readByUserIds, userId] };
     });
     this.setBroadcasts(updated);
+    if (typeof window !== 'undefined' && this.getCurrentUser()?.id === userId) {
+      void fetch('/api/broadcasts', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'read', id: broadcastId })
+      }).catch(() => undefined);
+    }
   }
 
   toggleBroadcastDelegate(userId: string, adminUser: UserProfile): boolean {
@@ -5752,7 +5942,7 @@ class StorageManager {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
-            body: '{}'
+            body: JSON.stringify({ page: currentPage })
           }).catch(() => undefined);
         }
         const curr = this.getCurrentUser();
@@ -5776,6 +5966,14 @@ class StorageManager {
       stats.push({ page, visits: 1, totalDurationSeconds: Math.max(1, Math.round(durationSeconds)) });
     }
     this.setItem(STORAGE_KEYS.PAGE_TRAFFIC, stats);
+    if (typeof window !== 'undefined') {
+      void fetch('/api/page-view', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ page, durationSeconds: Math.max(1, Math.round(durationSeconds)) })
+      }).catch(() => undefined);
+    }
   }
 
   getLiveAnalytics(): {
@@ -5835,25 +6033,61 @@ class StorageManager {
     const all = this.getAdminSupportMessages();
     all.push(msg);
     this.setItem(STORAGE_KEYS.ADMIN_SUPPORT_MESSAGES, all);
+    // Server is the source of truth now (it push-notifies the other side).
+    void this.syncSupportMessageToServer(msg);
+  }
 
-    if (msg.senderRole === 'user') {
-      this.notifyAdminsAndApprovers(
-        '💬 New User Support Message',
-        `${msg.senderName}: ${msg.text || (msg.isVoiceNote ? 'Voice note' : 'Photo attachment')}`,
-        msg.threadUserId
-      );
-    } else {
-      this.addNotification({
-        id: `notif_admin_reply_${Date.now()}_${msg.threadUserId}`,
-        userId: msg.threadUserId,
-        title: '💬 Reply from Platform Admin',
-        message: msg.text || (msg.isVoiceNote ? 'Admin sent a voice note' : 'Admin sent an image'),
-        type: 'admin_support',
-        relatedId: msg.threadUserId,
-        read: false,
-        createdAt: msg.createdAt
+  private async syncSupportMessageToServer(msg: AdminSupportMessage): Promise<void> {
+    try {
+      const imageUrl = msg.imageUrl ? await this.uploadIfNeeded(msg.imageUrl) : '';
+      const voiceUrl = msg.voiceUrl ? await this.uploadIfNeeded(msg.voiceUrl) : '';
+      await fetch('/api/support', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: msg.id,
+          threadUserId: msg.threadUserId,
+          text: msg.text || '',
+          imageUrl,
+          voiceUrl,
+          voiceDuration: msg.voiceDuration,
+          replyTo: msg.replyTo,
+          createdAt: msg.createdAt
+        })
       });
+    } catch {
+      // Offline: local copy stays until the next support hydration/migration.
     }
+  }
+
+  async hydrateSupportChat(threadUserId: string): Promise<AdminSupportMessage[]> {
+    try {
+      const response = await fetch(
+        `/api/support?threadUserId=${encodeURIComponent(threadUserId)}`,
+        { credentials: 'same-origin', cache: 'no-store' }
+      );
+      if (response.ok) {
+        const data = await response.json().catch(() => ({}));
+        if (Array.isArray(data?.messages)) {
+          if (data.messages.length) this.mergeIntoKey(STORAGE_KEYS.ADMIN_SUPPORT_MESSAGES, data.messages);
+          if (!this.supportMigrationDone) {
+            this.supportMigrationDone = true;
+            const me = this.getCurrentUser()?.id;
+            const mine = this.getAdminSupportMessages(threadUserId)
+              .filter((m) => m.senderId === me)
+              .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+            const serverIds = new Set(data.messages.map((m: AdminSupportMessage) => m.id));
+            for (const msg of mine) {
+              if (!serverIds.has(msg.id)) await this.syncSupportMessageToServer(msg);
+            }
+          }
+        }
+      }
+    } catch {
+      // Keep local support messages.
+    }
+    return this.getAdminSupportMessages(threadUserId);
   }
 
   deleteAdminSupportMessage(messageId: string, requesterId: string): boolean {
@@ -5861,6 +6095,14 @@ class StorageManager {
     const target = all.find(m => m.id === messageId);
     if (!target || target.senderId !== requesterId) return false;
     this.setItem(STORAGE_KEYS.ADMIN_SUPPORT_MESSAGES, all.filter(m => m.id !== messageId));
+    if (typeof window !== 'undefined') {
+      void fetch('/api/support', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete', messageId })
+      }).catch(() => undefined);
+    }
     return true;
   }
 

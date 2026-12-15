@@ -54,6 +54,21 @@ export async function onRequestGet({ request, env, params }) {
           ORDER BY updated_at DESC LIMIT 500`
       ).bind(name, eventId).all();
       rows = result.results || [];
+    } else if (name === 'joint_savings_vaults' || name === 'scheduled_allowances') {
+      const result = await env.DB.prepare(
+        `SELECT payload_json FROM shared_collection_items
+          WHERE collection = ?
+          ORDER BY updated_at DESC LIMIT 200`
+      ).bind(name).all();
+      rows = (result.results || []).filter((row) => {
+        const payload = parseJsonObject(row.payload_json);
+        if (name === 'joint_savings_vaults') {
+          return payload.creatorId === session.app_user_id ||
+            payload.partnerId === session.app_user_id ||
+            (Array.isArray(payload.memberIds) && payload.memberIds.includes(session.app_user_id));
+        }
+        return payload.gifterId === session.app_user_id || payload.recipientId === session.app_user_id;
+      });
     } else if (config.mineOnly) {
       const result = await env.DB.prepare(
         `SELECT payload_json FROM shared_collection_items
@@ -198,7 +213,28 @@ export async function onRequestPost({ request, env, params }) {
     if (!ITEM_ID_PATTERN.test(String(item.id || ''))) return json({ error: 'Invalid item reference.' }, 400);
 
     const existing = await loadItem(env, name, item.id);
-    if (!existing) {
+    let itemToSave = item;
+    if (name === 'ads') {
+      if (!existing) {
+        if (!isAdmin) return json({ error: 'Only admins can create ads.' }, 403);
+      } else if (!isAdmin) {
+        const existingPayload = parseJsonObject(existing.payload_json);
+        const strip = (value) => {
+          const copy = { ...value };
+          delete copy.impressions;
+          delete copy.clicks;
+          return JSON.stringify(copy);
+        };
+        if (strip(existingPayload) !== strip(item)) {
+          return json({ error: 'Only admins can update this ad.' }, 403);
+        }
+        itemToSave = {
+          ...item,
+          impressions: Math.max(Number(existingPayload.impressions || 0), Number(item.impressions || 0)),
+          clicks: Math.max(Number(existingPayload.clicks || 0), Number(item.clicks || 0))
+        };
+      }
+    } else if (!existing) {
       if (item[config.ownerField] !== session.app_user_id) {
         return json({ error: 'Items can only be created as yourself.' }, 403);
       }
@@ -207,15 +243,23 @@ export async function onRequestPost({ request, env, params }) {
       const isDriverUpdate = name === 'ride_bookings' && existingPayload.driverId === session.app_user_id;
       const isAdminPageUpdate = name === 'social_pages' && isAdmin;
       const isTicketCheckin = name === 'event_tickets' && (await isEventCreator(env, existingPayload.eventId, session.app_user_id));
+      const isJointParticipant = name === 'joint_savings_vaults' && (
+        existingPayload.creatorId === session.app_user_id ||
+        existingPayload.partnerId === session.app_user_id ||
+        (Array.isArray(existingPayload.memberIds) && existingPayload.memberIds.includes(session.app_user_id))
+      );
+      const isAllowanceParty = name === 'scheduled_allowances' && (
+        existingPayload.gifterId === session.app_user_id || existingPayload.recipientId === session.app_user_id
+      );
       if (
         existing.owner_app_user_id !== session.app_user_id &&
-        !isDriverUpdate && !isAdminPageUpdate && !isTicketCheckin
+        !isDriverUpdate && !isAdminPageUpdate && !isTicketCheckin && !isJointParticipant && !isAllowanceParty
       ) {
         return json({ error: 'Only the owner can update this item.' }, 403);
       }
     }
 
-    await saveItem(env, name, item.id, existing?.owner_app_user_id || session.app_user_id, item);
+    await saveItem(env, name, item.id, existing?.owner_app_user_id || session.app_user_id, itemToSave);
 
     // Booking a ride takes seats on the shared ride record.
     if (name === 'ride_bookings' && !existing && item.rideId) {
@@ -230,7 +274,7 @@ export async function onRequestPost({ request, env, params }) {
       }
     }
 
-    return json({ ok: true, item }, 201);
+    return json({ ok: true, item: itemToSave }, 201);
   } catch {
     return json({ error: 'Could not save this item.' }, 503);
   }
@@ -254,7 +298,7 @@ export async function onRequestDelete({ request, env, params }) {
   try {
     const isAdmin = session.user?.role === 'admin';
     let deleted;
-    if (name === 'social_pages' && isAdmin) {
+    if ((name === 'social_pages' || name === 'ads') && isAdmin) {
       deleted = await env.DB.prepare('DELETE FROM shared_collection_items WHERE collection = ? AND id = ?')
         .bind(name, id).run();
     } else {

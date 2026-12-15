@@ -42,13 +42,24 @@ export async function onRequestPost({ request, env }) {
   if (!session) return json({ error: 'Sign in to send a heartbeat.' }, 401);
 
   const now = new Date().toISOString();
+  const body = await request.json().catch(() => ({}));
+  const page = typeof body?.page === 'string' ? body.page.trim().slice(0, 100) : '';
   try {
-    await env.DB.prepare(
-      `UPDATE wallet_auth_users
-          SET profile_json = json_set(COALESCE(profile_json, '{}'), '$.lastSeenAt', ?),
-              updated_at = ?
-        WHERE account_id = ?`
-    ).bind(now, now, session.account_id).run();
+    if (page) {
+      await env.DB.prepare(
+        `UPDATE wallet_auth_users
+            SET profile_json = json_set(COALESCE(profile_json, '{}'), '$.lastSeenAt', ?, '$.currentPage', ?),
+                updated_at = ?
+          WHERE account_id = ?`
+      ).bind(now, page, now, session.account_id).run();
+    } else {
+      await env.DB.prepare(
+        `UPDATE wallet_auth_users
+            SET profile_json = json_set(COALESCE(profile_json, '{}'), '$.lastSeenAt', ?),
+                updated_at = ?
+          WHERE account_id = ?`
+      ).bind(now, now, session.account_id).run();
+    }
     return json({ lastSeenAt: now });
   } catch {
     return json({ error: 'Heartbeat could not be saved.' }, 503);

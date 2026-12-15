@@ -482,6 +482,7 @@ export default function App() {
       void storage.hydrateCommunity();
       void storage.hydrateSharedCollections();
       void storage.hydrateJobInquiries();
+      void storage.hydrateAdminTools();
     } else {
       storage.logoutUser();
     }
@@ -497,6 +498,7 @@ export default function App() {
       void storage.hydrateCommunity();
       void storage.hydrateSharedCollections();
       void storage.hydrateJobInquiries();
+      void storage.hydrateAdminTools();
     };
     const interval = setInterval(refresh, 20_000);
     const onVisible = () => {
