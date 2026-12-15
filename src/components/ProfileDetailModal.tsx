@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { UserProfile } from '../types';
 import { storage } from '../utils/storage';
 import { useTranslation } from '../utils/i18n';
 import { AudioPlayer } from './AudioPlayer';
 import { MediaGallery } from './MediaGallery';
 import { PresenceBadge } from './PresenceBadge';
-import { MapPin, ShieldCheck, X, Heart, Gift, Flag, Lock, ArrowLeft, Crown, Play } from 'lucide-react';
+import { MapPin, ShieldCheck, X, Gift, Flag, Lock, ArrowLeft, Crown, Play, UserPlus, UserCheck } from 'lucide-react';
 
 interface ProfileDetailModalProps {
   user: UserProfile;
@@ -18,7 +18,6 @@ interface ProfileDetailModalProps {
 export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
   user,
   onClose,
-  onLike,
   onGift,
   onReport
 }) => {
@@ -42,7 +41,36 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
   const isVip = storage.hasVipAccess(user);
   const isGoldBadge = user.kycBadgeTier === 'gold' || isVip;
   const me = storage.getCurrentUser();
-  const canLike = !me || me.id === user.id || me.registrationTier === 'full';
+  const [isFollowing, setIsFollowing] = useState<boolean>(() =>
+    me ? storage.getFollowedUserIds(me.id).includes(user.id) : false
+  );
+  const mediaRef = useRef<HTMLDivElement | null>(null);
+  const momentsRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const current = storage.getCurrentUser();
+    setIsFollowing(current ? storage.getFollowedUserIds(current.id).includes(user.id) : false);
+    setViewingMomentMedia(null);
+  }, [user.id]);
+
+  const handleToggleFollow = () => {
+    const current = storage.getCurrentUser();
+    if (!current || current.id === user.id) return;
+    const next = storage.toggleFollowUser(current.id, user.id);
+    setIsFollowing(next);
+    if (next) {
+      storage.addNotification({
+        id: `notif_follow_${Date.now()}`,
+        userId: user.id,
+        title: current.displayName,
+        message: txText('started following you', 'a commencé à vous suivre'),
+        type: 'system',
+        relatedId: current.id,
+        read: false,
+        createdAt: new Date().toISOString()
+      });
+    }
+  };
   const isSimpleProfile = user.registrationTier !== 'full';
   const userMoments = storage
     .getMoments()
@@ -128,23 +156,22 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
 
           {/* TikTok-style right action rail */}
           <div className="absolute right-3 bottom-5 flex flex-col items-center gap-4">
-            {onLike && (
+            {me && me.id !== user.id && (
               <div className="flex flex-col items-center gap-1">
                 <button
                   type="button"
-                  onClick={onLike}
-                  title={canLike ? txText('Like Profile', 'Aimer le Profil') : txText('Full registration required to like', 'Inscription complète requise pour aimer')}
-                  className="relative w-12 h-12 rounded-full bg-black/45 backdrop-blur-md border border-white/25 text-white flex items-center justify-center hover:scale-105 active:scale-95 transition cursor-pointer"
+                  onClick={handleToggleFollow}
+                  title={isFollowing ? txText('Following', 'Suivi') : txText('Follow', 'Suivre')}
+                  className={`w-12 h-12 rounded-full backdrop-blur-md border flex items-center justify-center hover:scale-105 active:scale-95 transition cursor-pointer ${
+                    isFollowing
+                      ? 'bg-white text-[#FF4A70] border-white'
+                      : 'bg-[#FF4A70] text-white border-[#FF4A70]'
+                  }`}
                 >
-                  <Heart size={20} className={canLike ? 'fill-[#FF4A70] text-[#FF4A70]' : ''} />
-                  {!canLike && (
-                    <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-amber-400 text-[#2D151E] flex items-center justify-center">
-                      <Lock size={10} />
-                    </span>
-                  )}
+                  {isFollowing ? <UserCheck size={20} /> : <UserPlus size={20} />}
                 </button>
                 <span className="text-[9px] font-bold text-white drop-shadow">
-                  {canLike ? txText('Like', 'J’aime') : txText('Full reg. req.', 'Inscr. compl. req.')}
+                  {isFollowing ? txText('Following', 'Suivi') : txText('Follow', 'Suivre')}
                 </span>
               </div>
             )}
@@ -181,18 +208,33 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {/* Stats */}
           <div className="grid grid-cols-4 gap-1 rounded-2xl bg-[#FAF4F0] border border-[#EFE3DB] p-3 text-center">
-            <div>
+            <button
+              type="button"
+              onClick={() => mediaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              title={txText('View photos', 'Voir les photos')}
+              className="cursor-pointer hover:opacity-70 transition"
+            >
               <p className="text-sm font-black text-[#2D151E] tabular-nums">{user.photos?.length || 0}</p>
               <p className="text-[9px] uppercase tracking-wider text-[#8A767E] font-bold">{txText('Photos', 'Photos')}</p>
-            </div>
-            <div>
+            </button>
+            <button
+              type="button"
+              onClick={() => mediaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              title={txText('View videos', 'Voir les vidéos')}
+              className="cursor-pointer hover:opacity-70 transition"
+            >
               <p className="text-sm font-black text-[#2D151E] tabular-nums">{user.videos?.length || 0}</p>
               <p className="text-[9px] uppercase tracking-wider font-bold text-[#8A767E]">{txText('Videos', 'Vidéos')}</p>
-            </div>
-            <div>
+            </button>
+            <button
+              type="button"
+              onClick={() => (momentsRef.current || mediaRef.current)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              title={txText('View 24h Moments', 'Voir les Moments 24h')}
+              className="cursor-pointer hover:opacity-70 transition"
+            >
               <p className="text-sm font-black text-[#2D151E] tabular-nums">{userMoments.length}</p>
               <p className="text-[9px] uppercase tracking-wider text-[#8A767E] font-bold">{txText('Moments', 'Moments')}</p>
-            </div>
+            </button>
             <div>
               <p className="text-sm font-black text-[#2D151E]">{isSimpleProfile ? txText('Simple', 'Simple') : txText('Full', 'Complet')}</p>
               <p className="text-[9px] uppercase tracking-wider text-[#8A767E] font-bold">{txText('Profile', 'Profil')}</p>
@@ -218,7 +260,7 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
 
           {/* 24h Moments from Lifestyle */}
           {userMoments.length > 0 && (
-            <div>
+            <div ref={momentsRef} className="scroll-mt-4">
               <span className="text-xs font-bold text-[#8A767E] block mb-1.5">
                 {txText('24h Moments', 'Moments 24h')} ({userMoments.length})
               </span>
@@ -294,11 +336,13 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
           )}
 
           {/* Media Gallery (Photos & Videos) */}
-          <MediaGallery
-            user={user}
-            isEditable={false}
-            onUpdateMedia={() => {}}
-          />
+          <div ref={mediaRef} className="scroll-mt-4">
+            <MediaGallery
+              user={user}
+              isEditable={false}
+              onUpdateMedia={() => {}}
+            />
+          </div>
         </div>
       </div>
 

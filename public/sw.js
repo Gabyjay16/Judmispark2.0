@@ -31,22 +31,33 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  // Collapsed: first message + "+N other messages". Expanding the notification
+  // reveals the remaining messages listed below.
+  const extraMessages = Array.isArray(data.messages) ? data.messages.slice(1) : [];
+  const fullBodyText = extraMessages.length
+    ? `${data.body}\n${extraMessages.map((text) => `• ${text}`).join('\n')}`
+    : data.body;
+
   const options = {
-    body: data.body,
+    body: fullBodyText,
     icon: data.icon || '/pwa-192x192.png',
     badge: data.badge || '/pwa-192x192.png',
     tag: data.tag || `judmi-${data.type || 'general'}`,
     renotify: true,
     vibrate: data.type === 'message' ? [120, 80, 120] : [200, 100, 200],
-    actions: data.type === 'message'
-      ? [{ action: 'open', title: 'Open chat' }]
+    actions: data.type === 'message' || data.type === 'job_inquiry'
+      ? [
+          { action: 'reply', title: 'Reply' },
+          { action: 'open', title: 'Open' }
+        ]
       : [{ action: 'open', title: 'View' }],
     data: {
       url: data.url || '/',
       fullBody: data.fullBody || data.body,
       senderName: data.senderName || data.title,
       conversationId: data.conversationId || '',
-      type: data.type || 'general'
+      type: data.type || 'general',
+      source: data.source || ''
     }
   };
 

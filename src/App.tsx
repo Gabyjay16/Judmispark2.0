@@ -645,6 +645,12 @@ export default function App() {
 
   const handleNotificationClick = (notif: InAppNotification) => {
     storage.markNotificationAsRead(notif.id);
+    void fetch('/api/push/read', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId: notif.relatedId || '' })
+    }).catch(() => undefined);
     refreshData();
     setIsNotificationsOpen(false);
 

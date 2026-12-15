@@ -49,7 +49,20 @@ class NotificationService {
 
       const currentUser = storage.getCurrentUser();
       const useDiscreteTalk = notif.type === 'talk_reply' && (currentUser.discreteTalkNotifications ?? true);
-      const pushTitle = useDiscreteTalk ? 'Judmi Support Update' : notif.title;
+      const sourceLabel = (() => {
+        const rel = String(notif.relatedId || '');
+        if (rel.startsWith('ride_') || notif.type.startsWith('travel')) return 'Travel';
+        if (rel.startsWith('event_') || notif.type === 'event_join') return 'Event';
+        if (notif.type === 'job_inquiry' || notif.type === 'job_alert') return 'Job';
+        if (notif.type === 'message' || notif.type === 'match') return 'Match';
+        if (notif.type.startsWith('wallet') || notif.type === 'spark_received' || notif.type === 'spark_gift') return 'Wallet';
+        return '';
+      })();
+      const pushTitle = useDiscreteTalk
+        ? 'Judmi Support Update'
+        : sourceLabel && (notif.type === 'message' || notif.type === 'match')
+          ? `${notif.title} · ${sourceLabel}`
+          : notif.title;
       const pushBody = useDiscreteTalk
         ? 'You have a new private reply in your support community.'
         : notif.message;

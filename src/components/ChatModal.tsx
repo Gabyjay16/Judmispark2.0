@@ -88,6 +88,13 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 
   useEffect(() => {
     loadMessages();
+    // Opening this conversation marks its push notifications as read everywhere.
+    void fetch('/api/push/read', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId: conversation.id })
+    }).catch(() => undefined);
   }, [conversation.id]);
 
   useEffect(() => {

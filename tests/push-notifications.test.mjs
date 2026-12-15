@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { onRequestGet as pushConfig } from '../functions/api/push/config.js';
-import { notifyUser } from '../functions/api/push/_webpush.js';
+import { notifyUser, sourceLabelFor } from '../functions/api/push/_webpush.js';
+import { onRequestPost as pushRead } from '../functions/api/push/read.js';
 
 const vapid = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const vapidPubJwk = vapid.publicKey.export({ format: 'jwk' });
@@ -98,7 +99,64 @@ test('message pushes carry sender, preview, full body and conversation grouping'
     assert.match(values[9], /documents too/);
     assert.equal(values[10], 'conv_123');
     assert.equal(values[11], 'msg-conv_123');
+    assert.equal(values[12], 'Match');
+    assert.equal(values[13], null);
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('notification source labels identify Match, Travel, Job and Event', () => {
+  assert.equal(sourceLabelFor('message', 'conv_1'), 'Match');
+  assert.equal(sourceLabelFor('message', 'ride_123_private'), 'Travel');
+  assert.equal(sourceLabelFor('message', 'event_987'), 'Event');
+  assert.equal(sourceLabelFor('job_inquiry', 'inq_1'), 'Job');
+  assert.equal(sourceLabelFor('travel_update', ''), 'Travel');
+  assert.equal(sourceLabelFor('system', ''), '');
+});
+
+test('push read endpoint marks only the signed-in user notifications read', async () => {
+  const executed = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          sql,
+          values: [],
+          bind(...values) { this.values = values; return this; },
+          async first() {
+            if (sql.includes('FROM wallet_sessions')) {
+              return {
+                account_id: 'account-1',
+                app_user_id: 'usr_1',
+                wallet_id: 'WLT-1',
+                email: 'member@example.test',
+                profile_json: JSON.stringify({ id: 'usr_1' })
+              };
+            }
+            return null;
+          },
+          async run() {
+            executed.push({ sql, values: this.values });
+            return { success: true, meta: { changes: 3 } };
+          }
+        };
+      }
+    }
+  };
+  const response = await pushRead({
+    request: new Request('https://judmispark.example/api/push/read', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://judmispark.example',
+        'Content-Type': 'application/json',
+        Cookie: '__Host-judmi_wallet_session=test-token'
+      },
+      body: JSON.stringify({ conversationId: 'conv_123' })
+    }),
+    env
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).marked, 3);
+  assert.ok(executed.some(({ sql }) => sql.includes('read_at IS NULL')));
 });

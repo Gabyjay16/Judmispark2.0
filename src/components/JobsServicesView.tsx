@@ -670,6 +670,16 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     setReplyingTo(null);
   };
 
+  React.useEffect(() => {
+    if (!activeThread) return;
+    void fetch('/api/push/read', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId: activeThread.id })
+    }).catch(() => undefined);
+  }, [activeThread?.id]);
+
   const handleOpenListingChat = (
     listingType: 'job' | 'service',
     listingId: string,

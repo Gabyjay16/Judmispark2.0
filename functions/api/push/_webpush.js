@@ -154,20 +154,65 @@ export async function sendWebPush(subscription, payload, env) {
   }
 }
 
+export function sourceLabelFor(type, conversationId) {
+  const rel = String(conversationId || '');
+  if (rel.startsWith('ride_') || String(type || '').startsWith('travel')) return 'Travel';
+  if (rel.startsWith('event_') || type === 'event_join') return 'Event';
+  if (type === 'job_inquiry' || type === 'job_alert' || type === 'saved_listing_alert') return 'Job';
+  if (type === 'message' || type === 'match') return 'Match';
+  if (String(type || '').startsWith('wallet') || type === 'spark_received' || type === 'spark_gift') return 'Wallet';
+  if (type === 'page_message') return 'Community';
+  if (type === 'kyc_status') return 'KYC';
+  if (type === 'escrow_update') return 'Escrow';
+  if (type === 'allowance_due' || type === 'allowance_request') return 'Wallet';
+  return '';
+}
+
 export async function notifyUser(env, appUserId, payload) {
   const subs = await env.DB.prepare(
     'SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE app_user_id = ?'
   ).bind(appUserId).all();
 
   const type = String(payload.type || 'general').slice(0, 60);
-  const displayTitle = String(payload.senderName || payload.title || 'JudmiSpark').slice(0, 200);
+  const senderName = String(payload.senderName || payload.title || 'JudmiSpark').slice(0, 200);
+  const displayTitle = senderName;
   const displayBody = String(payload.preview || payload.body || '').slice(0, 500);
+  const conversationId = String(payload.conversationId || '').slice(0, 200);
+  const source = String(payload.source || sourceLabelFor(type, conversationId)).slice(0, 60);
+  const pushTitle = source && payload.senderName ? `${senderName} · ${source}` : displayTitle;
+
+  // Group unread messages from the same conversation (WhatsApp-style):
+  // headline is the first unread message, plus "+N other messages".
+  let groupedBodies = [];
+  if (conversationId) {
+    try {
+      const prev = await env.DB.prepare(
+        `SELECT body FROM push_notifications
+          WHERE app_user_id = ? AND conversation_id = ? AND read_at IS NULL
+          ORDER BY created_at ASC
+          LIMIT 20`
+      ).bind(appUserId, conversationId).all();
+      groupedBodies = (prev.results || []).map((row) => String(row.body || '')).filter(Boolean);
+    } catch {
+      groupedBodies = [];
+    }
+  }
+  const messages = [...groupedBodies, displayBody].filter(Boolean).slice(0, 20);
+  const otherCount = Math.max(0, messages.length - 1);
+  const groupedBody = otherCount > 0
+    ? `${messages[0]}\n+${otherCount} other message${otherCount === 1 ? '' : 's'}`
+    : displayBody;
+
   const pushPayload = {
-    title: displayTitle,
-    body: displayBody,
+    title: pushTitle,
+    body: groupedBody,
+    expandedBody: messages.map((text, i) => `${i + 1}. ${text}`).join('\n'),
+    messages,
+    count: messages.length,
+    source,
     senderName: displayTitle,
     fullBody: String(payload.fullBody || payload.body || '').slice(0, 2000),
-    conversationId: String(payload.conversationId || '').slice(0, 200),
+    conversationId,
     tag: String(payload.tag || `judmi-${type}`).slice(0, 200),
     url: String(payload.url || '/').slice(0, 500),
     type
@@ -188,8 +233,8 @@ export async function notifyUser(env, appUserId, payload) {
 
   await env.DB.prepare(
     `INSERT INTO push_notifications
-     (id, app_user_id, title, body, url, type, created_at, delivered, sender_name, full_body, conversation_id, tag)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     (id, app_user_id, title, body, url, type, created_at, delivered, sender_name, full_body, conversation_id, tag, source, read_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(
     crypto.randomUUID(),
     appUserId,
@@ -202,7 +247,9 @@ export async function notifyUser(env, appUserId, payload) {
     pushPayload.senderName,
     pushPayload.fullBody,
     pushPayload.conversationId || null,
-    pushPayload.tag
+    pushPayload.tag,
+    source || null,
+    null
   ).run();
 
   return { delivered, subscriptions: (subs.results || []).length };
