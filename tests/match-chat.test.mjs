@@ -158,6 +158,21 @@ test('blocked conversations and voice-locked senders cannot send text', async ()
   assert.match((await locked.json()).error, /voice note/i);
 });
 
+test('5-message voice lock is per-user: sender who already sent a voice note can keep texting', async () => {
+  const unlocked = await postMessage({
+    request: req(true, { body: { id: 'msg_4', conversationId: 'match_1', text: 'Back to texting' } }),
+    env: {
+      DB: makeDb({
+        countsRows: [
+          { sender_app_user_id: 'usr_1', cnt: 12, voice: 1 },
+          { sender_app_user_id: 'usr_2', cnt: 0, voice: 0 }
+        ]
+      })
+    }
+  });
+  assert.equal(unlocked.status, 201);
+});
+
 test('non-participants cannot read a conversation', async () => {
   const response = await getMessages({
     request: new Request('https://judmispark.example/api/match/messages?conversationId=match_1', {

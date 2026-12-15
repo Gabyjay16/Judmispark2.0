@@ -27,6 +27,8 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [realDuration, setRealDuration] = useState<number | null>(null);
+  const [playError, setPlayError] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const speechUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const animIntervalRef = useRef<any>(null);
@@ -56,31 +58,49 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   };
 
   const startPlayback = () => {
-    setIsPlaying(true);
-    setCurrentTime(0);
-
-    // If real audio URL exists, play it
-    if (audioUrl && audioUrl.startsWith('blob:')) {
+    setPlayError(null);
+    // Play the actual recording whenever one exists — blob:, server media
+    // (/api/media/...) or any https URL. The speech-synthesis stand-in is
+    // only for registration intros that have no audio file at all.
+    if (audioUrl) {
+      setIsPlaying(true);
+      setCurrentTime(0);
       const audio = new Audio(audioUrl);
       audio.playbackRate = playbackRate;
       audioRef.current = audio;
 
+      audio.onloadedmetadata = () => {
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          setRealDuration(audio.duration);
+        }
+      };
       audio.ontimeupdate = () => {
         setCurrentTime(audio.currentTime);
       };
-
       audio.onended = () => {
         setIsPlaying(false);
         setCurrentTime(0);
       };
+      audio.onerror = () => {
+        setIsPlaying(false);
+        setPlayError(txText('Audio unavailable', 'Audio indisponible'));
+      };
 
-      audio.play().catch(err => {
-        console.warn('Real audio playback blocked or failed, falling back to synthesizer', err);
-        fallbackSpeechPlayback();
+      audio.play().catch((err) => {
+        console.warn('Audio playback failed', err);
+        setIsPlaying(false);
+        setPlayError(txText('Could not play this voice note', 'Impossible de lire cette note vocale'));
       });
-    } else {
-      fallbackSpeechPlayback();
+      return;
     }
+
+    if (!isRegistrationVoice) {
+      setPlayError(txText('Audio unavailable', 'Audio indisponible'));
+      return;
+    }
+    setIsPlaying(true);
+    setCurrentTime(0);
+    fallbackSpeechPlayback();
   };
 
   const fallbackSpeechPlayback = () => {
@@ -153,7 +173,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
     if (audioRef.current) audioRef.current.playbackRate = nextRate;
   };
 
-  const effectiveDuration = Math.max(duration, 3);
+  const effectiveDuration = realDuration && realDuration > 0 ? realDuration : Math.max(duration, 3);
   const progressPercent = Math.min(100, (currentTime / effectiveDuration) * 100);
 
   if (compact) {
@@ -178,6 +198,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
           ))}
         </div>
         <span className="text-[#8A767E] text-[11px] font-bold">{isPlaying ? formatAudioDuration(currentTime) : formatAudioDuration(effectiveDuration)}</span>
+        {playError && <span className="text-rose-600 text-[10px] font-bold">{playError}</span>}
       </div>
     );
   }
@@ -259,6 +280,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
             <span>{formatAudioDuration(currentTime)}</span>
             <span>{formatAudioDuration(effectiveDuration)}</span>
           </div>
+          {playError && <p className="text-[10px] font-bold text-rose-600 px-1">{playError}</p>}
         </div>
       </div>
     </div>

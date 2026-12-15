@@ -194,7 +194,9 @@ export async function onRequestPost({ request, env }) {
     }
     if (!text && !imageUrl && !voiceUrl) return json({ error: 'Write a message first.' }, 400);
 
-    // 5-message voice rule, enforced server-side.
+    // 5-message voice rule, enforced server-side per sender: after sending
+    // 5 messages, only that sender must send a voice note to keep texting.
+    // The other participant's quota is completely separate.
     const counts = await env.DB.prepare(
       `SELECT sender_app_user_id, COUNT(*) AS cnt, MAX(is_voice_note) AS voice
          FROM match_messages WHERE conversation_id = ? GROUP BY sender_app_user_id`
@@ -202,9 +204,8 @@ export async function onRequestPost({ request, env }) {
     const bySender = new Map((counts.results || []).map((row) => [row.sender_app_user_id, row]));
     const myCount = Number(bySender.get(session.app_user_id)?.cnt || 0);
     const myVoice = Number(bySender.get(session.app_user_id)?.voice || 0) === 1;
-    const otherVoice = Number(bySender.get(receiverId)?.voice || 0) === 1;
-    if (myCount >= 5 && !(myVoice && otherVoice) && !isVoiceNote) {
-      return json({ error: 'Conversation locked: both users must send a voice note before continuing.' }, 409);
+    if (myCount >= 5 && !myVoice && !isVoiceNote) {
+      return json({ error: 'You have sent 5 messages. Send a voice note to continue texting.' }, 409);
     }
 
     const replyTo = sanitizeReplyTo(body.replyTo);

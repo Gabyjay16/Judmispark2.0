@@ -46,6 +46,10 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
 
     try {
       const started = await recorderRef.current.startRecording();
+      if (!started) {
+        setErrorMsg(txText('Microphone unavailable. Please allow microphone access and try again.', 'Microphone indisponible. Autorisez l’accès au microphone et réessayez.'));
+        return;
+      }
       if (started) {
         setRecordingState('recording');
         const start = Date.now();
@@ -54,8 +58,7 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
         }, 200);
       }
     } catch {
-      setErrorMsg(txText('Could not start microphone. Voice note simulated mode will be used.', 'Impossible de démarrer le micro. Le mode vocal simulé sera utilisé.'));
-      setRecordingState('recording');
+      setErrorMsg(txText('Microphone unavailable. Please allow microphone access and try again.', 'Microphone indisponible. Autorisez l’accès au microphone et réessayez.'));
     }
   };
 
@@ -67,14 +70,14 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
 
     if (!recorderRef.current) return;
 
-    const data = await recorderRef.current.stopRecording(
-      isRegistration
-        ? txText(
-            `Hello, my name is ${userName}. Welcome to JudmiSpark!`,
-            `Bonjour, je m'appelle ${userName}. Bienvenue sur JudmiSpark !`
-          )
-        : undefined
-    );
+    let data;
+    try {
+      data = await recorderRef.current.stopRecording();
+    } catch {
+      setErrorMsg(txText('Recording failed. Please try again.', 'Échec de l’enregistrement. Réessayez.'));
+      setRecordingState('idle');
+      return;
+    }
     setRecordedData(data);
     setRecordingState('preview');
   };

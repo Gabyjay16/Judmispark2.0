@@ -17,56 +17,66 @@ export class AudioRecordingService {
 
   async startRecording(): Promise<boolean> {
     this.audioChunks = [];
+    this.mediaRecorder = null;
     try {
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        this.mediaRecorder = new MediaRecorder(this.stream);
-        this.mediaRecorder.ondataavailable = (event) => {
-          if (event.data.size > 0) {
-            this.audioChunks.push(event.data);
-          }
-        };
-        this.mediaRecorder.start();
-        this.startTime = Date.now();
-        return true;
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+        return false;
       }
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeCandidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+      const mimeType = mimeCandidates.find((candidate) => MediaRecorder.isTypeSupported(candidate));
+      this.mediaRecorder = mimeType
+        ? new MediaRecorder(this.stream, { mimeType })
+        : new MediaRecorder(this.stream);
+      this.mediaRecorder.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          this.audioChunks.push(event.data);
+        }
+      };
+      this.mediaRecorder.start();
+      this.startTime = Date.now();
+      return true;
     } catch (err) {
-      console.warn('Microphone access unavailable or denied, using simulated audio capture', err);
+      console.warn('Microphone access unavailable or denied', err);
+      if (this.stream) {
+        this.stream.getTracks().forEach((track) => track.stop());
+        this.stream = null;
+      }
+      this.mediaRecorder = null;
+      return false;
     }
-    // Fallback: timer-based simulated recording
-    this.startTime = Date.now();
-    return true;
   }
 
-  async stopRecording(fallbackText?: string): Promise<RecordedAudioData> {
+  async stopRecording(): Promise<RecordedAudioData> {
     const duration = Math.max(1, Math.round((Date.now() - this.startTime) / 1000));
 
     if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+      const recorder = this.mediaRecorder;
       return new Promise((resolve) => {
-        if (!this.mediaRecorder) return;
-        this.mediaRecorder.onstop = () => {
-          const blob = new Blob(this.audioChunks, { type: 'audio/webm' });
+        recorder.onstop = () => {
+          const blob = new Blob(this.audioChunks, { type: recorder.mimeType || 'audio/webm' });
           const blobUrl = URL.createObjectURL(blob);
           if (this.stream) {
             this.stream.getTracks().forEach(track => track.stop());
             this.stream = null;
           }
+          this.mediaRecorder = null;
           resolve({ blobUrl, duration, blob });
         };
-        this.mediaRecorder.stop();
+        recorder.stop();
       });
     }
 
-    // Fallback generate realistic audio tone / speech synthesis wav blob
-    const fallbackBlob = createSyntheticAudioBlob(duration, fallbackText);
-    const blobUrl = URL.createObjectURL(fallbackBlob);
-    return { blobUrl, duration, blob: fallbackBlob };
+    // Never substitute a synthetic tone for the user's real voice.
+    throw new Error('No active recording to stop.');
   }
 
   cancelRecording(): void {
     if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+      this.mediaRecorder.onstop = null;
       this.mediaRecorder.stop();
     }
+    this.mediaRecorder = null;
     if (this.stream) {
       this.stream.getTracks().forEach(track => track.stop());
       this.stream = null;

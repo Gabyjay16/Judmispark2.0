@@ -12,7 +12,7 @@ import { useTranslation } from '../utils/i18n';
 import { PresenceBadge } from './PresenceBadge';
 import { AudioPlayer } from './AudioPlayer';
 import { AudioRecorder } from './AudioRecorder';
-import { RecordedAudioData } from '../utils/audio';
+import { AudioRecordingService, RecordedAudioData, formatAudioDuration } from '../utils/audio';
 import { ChatReplyQuote } from '../types';
 import {
   ReplyComposerBanner,
@@ -81,6 +81,12 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const lastSeqRef = useRef(0);
+  const waRecorderRef = useRef<AudioRecordingService | null>(null);
+  const waTimerRef = useRef<number | null>(null);
+  const waStartRef = useRef({ x: 0, y: 0 });
+  const waStartingRef = useRef(false);
+  const waAbortRef = useRef(false);
+  const [waRecording, setWaRecording] = useState<{ elapsed: number; locked: boolean; cancelled: boolean } | null>(null);
 
   const roomId = `match_${currentConv.id}`;
   const presence = useUserPresence(otherUser.id, roomId, otherUser.lastSeenAt, currentUser.id);
@@ -176,15 +182,15 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     if (updated) setCurrentConv(updated);
   };
 
-  // Check 5-message voice restriction rule:
-  // Before sending 6th message (i.e. if user has sent 5 messages already), check if both users have sent voice notes!
+  // 5-message voice restriction is strictly per-user: once *I* have sent 5
+  // text messages, *my* texting pauses until *I* send a voice note. The other
+  // person's quota is entirely separate — they keep texting until their own 5.
   const myMessageCount = currentConv.userMessageCounts[currentUser.id] || 0;
   const myHasSentVoice = currentConv.userHasSentVoiceNote[currentUser.id] || false;
   const otherHasSentVoice = currentConv.userHasSentVoiceNote[otherUser.id] || false;
   const isBothVoiceCompleted = myHasSentVoice && otherHasSentVoice;
 
-  // Is conversation locked for me from sending text?
-  const isLockedForMe = myMessageCount >= 5 && !isBothVoiceCompleted;
+  const isLockedForMe = myMessageCount >= 5 && !myHasSentVoice;
   const messagesRemaining = Math.max(0, 5 - myMessageCount);
 
   // File upload handler
@@ -440,6 +446,82 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     });
   };
 
+  // WhatsApp-style voice recording: hold the mic button to record, release
+  // to send, slide left to cancel, slide up (or wait) to lock hands-free.
+  const startWhatsAppRecording = async () => {
+    if (waRecording || waStartingRef.current || isBlocked) return;
+    if (currentUser.registrationTier !== 'full') {
+      setInlineError(lang === 'fr' ? 'Terminez l’inscription complète pour discuter dans les matchs.' : 'Complete full registration to chat in Match.');
+      return;
+    }
+    setInlineError(null);
+    waStartingRef.current = true;
+    waAbortRef.current = false;
+    const svc = new AudioRecordingService();
+    waRecorderRef.current = svc;
+    const startedAt = Date.now();
+    const started = await svc.startRecording().catch(() => false);
+    waStartingRef.current = false;
+    if (!started) {
+      waRecorderRef.current = null;
+      setInlineError(lang === 'fr' ? 'Microphone indisponible. Autorisez l’accès au microphone.' : 'Microphone unavailable. Please allow microphone access.');
+      return;
+    }
+    if (waAbortRef.current) {
+      svc.cancelRecording();
+      waRecorderRef.current = null;
+      return;
+    }
+    setWaRecording({ elapsed: 0, locked: false, cancelled: false });
+    waTimerRef.current = window.setInterval(() => {
+      setWaRecording((prev) => (prev ? { ...prev, elapsed: (Date.now() - startedAt) / 1000 } : prev));
+    }, 100);
+  };
+
+  const finishWhatsAppRecording = async (send: boolean) => {
+    if (waTimerRef.current) {
+      clearInterval(waTimerRef.current);
+      waTimerRef.current = null;
+    }
+    const svc = waRecorderRef.current;
+    waRecorderRef.current = null;
+    setWaRecording(null);
+    if (!svc) return;
+    if (!send) {
+      svc.cancelRecording();
+      return;
+    }
+    try {
+      const data = await svc.stopRecording();
+      if (data.duration < 1) {
+        setInlineError(lang === 'fr' ? 'Note vocale trop courte — maintenez plus longtemps.' : 'Voice note too short — hold the mic longer.');
+        return;
+      }
+      void handleSendVoiceNote(data);
+    } catch {
+      setInlineError(lang === 'fr' ? 'Échec de l’enregistrement vocal.' : 'Voice recording failed.');
+    }
+  };
+
+  const handleWaPointerMove = (e: React.PointerEvent) => {
+    if (!waRecording || waRecording.locked) return;
+    const dx = e.clientX - waStartRef.current.x;
+    const dy = e.clientY - waStartRef.current.y;
+    if (dy < -60) {
+      setWaRecording((prev) => (prev ? { ...prev, locked: true, cancelled: false } : prev));
+      return;
+    }
+    setWaRecording((prev) => (prev ? { ...prev, cancelled: dx < -70 } : prev));
+  };
+
+  useEffect(() => {
+    return () => {
+      if (waTimerRef.current) clearInterval(waTimerRef.current);
+      waRecorderRef.current?.cancelRecording();
+      waRecorderRef.current = null;
+    };
+  }, []);
+
   const SAMPLE_PHOTO_PRESETS = [
     { title: 'Sunset Vibes', url: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800&auto=format&fit=crop&q=80' },
     { title: 'Coffee Chill', url: 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?w=800&auto=format&fit=crop&q=80' },
@@ -580,8 +662,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           </div>
         )}
 
-        {/* 5-MESSAGE WARNING & VOICE REQUIREMENT BANNER */}
-        {!isBothVoiceCompleted && (
+        {/* 5-MESSAGE WARNING & VOICE REQUIREMENT BANNER (per-user) */}
+        {!myHasSentVoice && (
           <div className={`px-3 py-2.5 text-xs border-b flex flex-wrap items-center justify-between gap-2 shrink-0 ${
             isLockedForMe 
               ? 'bg-rose-50 border-rose-200 text-rose-700' 
@@ -603,8 +685,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 )}{' '}
                 {isLockedForMe 
                   ? lang === 'fr'
-                    ? 'Les deux utilisateurs doivent envoyer une note vocale pour débloquer le chat illimité.'
-                    : 'Both users must send a voice note to unlock unlimited chat.'
+                    ? 'Envoyez une note vocale pour continuer à écrire. (L’autre utilisateur n’est pas bloqué.)'
+                    : 'Send a voice note to continue texting. (The other person is not blocked.)'
                   : lang === 'fr'
                   ? `${messagesRemaining} message${messagesRemaining === 1 ? '' : 's'} restant${messagesRemaining === 1 ? '' : 's'} avant la vérification vocale.`
                   : `${messagesRemaining} message${messagesRemaining === 1 ? '' : 's'} left before voice check.`
@@ -846,7 +928,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           ) : isLockedForMe ? (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-2xl text-center space-y-2">
               <p className="text-xs font-semibold text-rose-700">
-                Messaging locked. Exchange voice notes to continue!
+                {lang === 'fr' ? 'Vous avez envoyé 5 messages. Envoyez une note vocale pour continuer à écrire.' : 'You have sent 5 messages. Send a voice note to continue texting.'}
               </p>
               <button
                 type="button"
@@ -887,16 +969,65 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 <Camera size={17} />
               </button>
 
-              {/* Voice note button */}
+              {/* Voice note button — hold to record, release to send (WhatsApp-style) */}
               <button
                 type="button"
-                onClick={() => setIsRecordingModalOpen(true)}
-                title="Send Voice Note"
-                className="w-10 h-10 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#FF4A70] border border-[#E5D7CE] flex items-center justify-center shrink-0 transition cursor-pointer"
+                title={lang === 'fr' ? 'Maintenir pour enregistrer une note vocale' : 'Hold to record a voice note'}
+                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition border touch-none select-none ${
+                  waRecording
+                    ? 'bg-[#FF4A70] text-white border-[#FF4A70] scale-110 shadow-lg'
+                    : 'bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#FF4A70] border-[#E5D7CE] cursor-pointer'
+                }`}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  waStartRef.current = { x: e.clientX, y: e.clientY };
+                  try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* noop */ }
+                  void startWhatsAppRecording();
+                }}
+                onPointerMove={handleWaPointerMove}
+                onPointerUp={() => {
+                  if (waRecording && !waRecording.locked) {
+                    void finishWhatsAppRecording(!waRecording.cancelled);
+                  } else if (waStartingRef.current) {
+                    waAbortRef.current = true;
+                  }
+                }}
+                onPointerCancel={() => {
+                  if (waRecording && !waRecording.locked) void finishWhatsAppRecording(false);
+                }}
+                onContextMenu={(e) => e.preventDefault()}
               >
                 <Mic size={18} />
               </button>
 
+              {/* Recording bar (replaces the input while recording) */}
+              {waRecording ? (
+                waRecording.locked ? (
+                  <div className="flex-1 flex items-center gap-2 bg-[#FFF0F2] border border-[#FF4A70]/40 rounded-full py-1.5 px-3">
+                    <button type="button" aria-label={lang === 'fr' ? 'Annuler l’enregistrement' : 'Delete recording'} onClick={() => void finishWhatsAppRecording(false)} className="text-rose-600 cursor-pointer shrink-0">
+                      <Trash2 size={17} />
+                    </button>
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#FF4A70] animate-pulse shrink-0" />
+                    <span className="text-xs font-bold text-[#FF4A70] tabular-nums">{formatAudioDuration(waRecording.elapsed)}</span>
+                    <span className="flex-1 text-[11px] text-[#8A767E] truncate">{lang === 'fr' ? 'Enregistrement…' : 'Recording…'}</span>
+                    <button type="button" aria-label={lang === 'fr' ? 'Envoyer la note vocale' : 'Send voice note'} onClick={() => void finishWhatsAppRecording(true)} className="w-9 h-9 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white flex items-center justify-center shrink-0 cursor-pointer shadow-md">
+                      <Send size={15} />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex-1 flex items-center gap-2 bg-[#FFF0F2] border border-[#FF4A70]/40 rounded-full py-2.5 px-4">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#FF4A70] animate-pulse shrink-0" />
+                    <span className="text-xs font-bold text-[#FF4A70] tabular-nums">{formatAudioDuration(waRecording.elapsed)}</span>
+                    <span className={`flex-1 text-[11px] font-semibold truncate ${waRecording.cancelled ? 'text-rose-600' : 'text-[#8A767E]'}`}>
+                      {waRecording.cancelled
+                        ? lang === 'fr' ? 'Relâchez pour annuler' : 'Release to cancel'
+                        : lang === 'fr' ? 'Glissez vers le haut pour verrouiller • vers la gauche pour annuler' : 'Slide up to lock • left to cancel'}
+                    </span>
+                    {waRecording.elapsed > 1.5 && <Lock size={13} className="text-[#FF4A70] shrink-0" />}
+                  </div>
+                )
+              ) : (
+                <>
               {/* Text input */}
               <input
                 type="text"
@@ -926,6 +1057,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               >
                 <Send size={16} />
               </button>
+                </>
+              )}
             </form>
           )}
         </div>
