@@ -158,6 +158,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
   // Public Escrow Start Modal
   const [escrowService, setEscrowService] = useState<WorkerServiceProfile | null>(null);
+  const escrowRequestIdRef = React.useRef('');
   const [escrowTitle, setEscrowTitle] = useState('');
   const [escrowAmountLocal, setEscrowAmountLocal] = useState('');
   const [escrowPlanChoice, setEscrowPlanChoice] = useState<EscrowPlan>('full_hold');
@@ -700,6 +701,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     if (!requireSimpleAccess()) return;
     const defaultCfa = svc.priceCfa ?? (svc.priceSparks ? svc.priceSparks * 500 : 5000);
     setEscrowService(svc);
+    escrowRequestIdRef.current = crypto.randomUUID();
     setEscrowTitle(`${svc.jobTitle} (${svc.workerName})`);
     setEscrowAmountLocal(String(cfaToLocalAmount(defaultCfa, currentUser)));
     setEscrowPlanChoice(svc.preferredEscrowPlan || 'full_hold');
@@ -722,7 +724,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     setPendingServiceEscrowConfirm(true);
   };
 
-  const handleConfirmServiceEscrow = () => {
+  const handleConfirmServiceEscrow = async () => {
     if (!escrowService) return;
     const worker = storage.getUsers().find((u) => u.id === escrowService.workerId);
     if (!worker) {
@@ -732,10 +734,44 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     }
     const localVal = Number(escrowAmountLocal) || 0;
     const cfaVal = localToCfaAmount(localVal, currentUser);
+    const title = escrowTitle.trim() || escrowService.jobTitle;
+
+    let serverError: string | null = null;
+    try {
+      const response = await fetch('/api/escrow/create', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workerId: escrowService.workerId,
+          title,
+          amountCfa: cfaVal,
+          plan: escrowPlanChoice,
+          requestId: escrowRequestIdRef.current || crypto.randomUUID()
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) {
+        setPendingServiceEscrowConfirm(false);
+        setFeedback(txText('Escrow funded securely on the server!', 'Séquestre financé en toute sécurité sur le serveur !'));
+        setEscrowService(null);
+        onRefreshUser?.();
+        return;
+      }
+      serverError = data?.error || 'Could not create this escrow on the server.';
+    } catch {
+      serverError = null;
+    }
+    if (serverError) {
+      setPendingServiceEscrowConfirm(false);
+      setFeedback(serverError);
+      return;
+    }
+
     const res = storage.createEscrowContract({
       client: currentUser,
       worker,
-      title: escrowTitle.trim() || escrowService.jobTitle,
+      title,
       totalCfa: cfaVal,
       plan: escrowPlanChoice
     });

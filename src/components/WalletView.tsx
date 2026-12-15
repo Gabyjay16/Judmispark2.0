@@ -493,7 +493,41 @@ export const WalletView: React.FC<WalletViewProps> = ({
     title: string;
     totalCfa: number;
     plan: EscrowPlan;
+    requestId: string;
   } | null>(null);
+  const [serverEscrows, setServerEscrows] = useState<EscrowContract[]>([]);
+  const [serverEscrowIds, setServerEscrowIds] = useState<string[]>([]);
+
+  const refreshServerEscrows = async () => {
+    try {
+      const response = await fetch('/api/escrow', { credentials: 'same-origin', cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !Array.isArray(data?.contracts)) return;
+      const mapped: EscrowContract[] = data.contracts.map((c: any) => ({
+        id: c.id,
+        clientId: c.clientId,
+        clientName: c.clientName,
+        workerId: c.workerId,
+        workerName: c.workerName,
+        workerWalletId: c.workerWalletId,
+        title: c.title,
+        totalSparks: Math.round((c.totalCfa || 0) / 500),
+        releasedSparks: Math.round((c.releasedCfa || 0) / 500),
+        lockedSparks: Math.round((c.lockedCfa || 0) / 500),
+        totalCfa: c.totalCfa,
+        releasedCfa: c.releasedCfa,
+        lockedCfa: c.lockedCfa,
+        plan: c.plan,
+        status: c.status === 'released' ? 'completed' : c.status,
+        createdAt: c.createdAt,
+        updatedAt: c.updatedAt
+      }));
+      setServerEscrows(mapped);
+      setServerEscrowIds(mapped.map((c) => c.id));
+    } catch {
+      // Keep local escrows when the server list is unavailable.
+    }
+  };
   const [partialReleaseStrById, setPartialReleaseStrById] = useState<Record<string, string>>({});
   const [disputingEscrow, setDisputingEscrow] = useState<EscrowContract | null>(null);
   const [escrowDisputeReason, setEscrowDisputeReason] = useState('');
@@ -599,9 +633,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
     ...localUserTransactions
   ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
-  const escrows = storage
+  const localEscrows = storage
     .getEscrows()
     .filter((e) => e.clientId === currentUser.id || e.workerId === currentUser.id);
+  const escrows = [
+    ...serverEscrows,
+    ...localEscrows.filter((e) => !serverEscrowIds.includes(e.id))
+  ];
   const personalVaults = storage
     .getSavingsVaults()
     .filter((v) => v.userId === currentUser.id);
@@ -771,6 +809,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
         }
         setWalletAuthSession(session);
         void refreshPayoutHistory();
+        void refreshServerEscrows();
         const [pendingResponse, summaryResponse] = await Promise.all([
           fetch('/api/fapshi/orders/pending', {
             credentials: 'same-origin',
@@ -1435,14 +1474,53 @@ export const WalletView: React.FC<WalletViewProps> = ({
       worker,
       title: escrowForm.title.trim(),
       totalCfa,
-      plan: escrowForm.plan
+      plan: escrowForm.plan,
+      requestId: crypto.randomUUID()
     });
   };
 
-  const handleConfirmCreateEscrow = () => {
+  const handleConfirmCreateEscrow = async () => {
     if (!pendingEscrowConfirm) return;
-    const { worker, title, totalCfa, plan } = pendingEscrowConfirm;
+    const { worker, title, totalCfa, plan, requestId } = pendingEscrowConfirm;
     setPendingEscrowConfirm(null);
+
+    let serverError: string | null = null;
+    try {
+      const response = await fetch('/api/escrow/create', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workerId: worker.id, title, amountCfa: totalCfa, plan, requestId })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) {
+        setFeedback({
+          type: 'success',
+          message: lang === 'fr'
+            ? 'Séquestre financé en toute sécurité sur le serveur !'
+            : 'Escrow funded securely on the server!'
+        });
+        setEscrowForm({
+          workerQuery: '',
+          title: '',
+          localAmountStr: String(cfaToLocalAmount(5000, currentUser)),
+          plan: 'full_hold'
+        });
+        await Promise.allSettled([
+          refreshServerEscrows(),
+          refreshServerWalletSummary().catch(() => undefined)
+        ]);
+        onRefreshUser();
+        return;
+      }
+      serverError = data?.error || 'Could not create this escrow on the server.';
+    } catch {
+      serverError = null; // Network unavailable: fall back to the on-device contract below.
+    }
+    if (serverError) {
+      setFeedback({ type: 'error', message: serverError });
+      return;
+    }
 
     const res = storage.createEscrowContract({
       client: currentUser,
@@ -1463,11 +1541,71 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
   };
 
-  const handleReleaseEscrow = (contractId: string, localAmt: number, completeAll: boolean) => {
+  const handleReleaseEscrow = async (contractId: string, localAmt: number, completeAll: boolean) => {
     const cfaAmt = localToCfaAmount(localAmt, currentUser);
+    if (serverEscrowIds.includes(contractId)) {
+      try {
+        const response = await fetch('/api/escrow/release', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contractId,
+            amountCfa: completeAll ? undefined : cfaAmt,
+            completeAll,
+            requestId: crypto.randomUUID()
+          })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data?.error || 'Could not release these escrow funds.');
+        setFeedback({
+          type: 'success',
+          message: lang === 'fr' ? 'Fonds libérés depuis le séquestre !' : 'Funds released from escrow!'
+        });
+        await Promise.allSettled([
+          refreshServerEscrows(),
+          refreshServerWalletSummary().catch(() => undefined)
+        ]);
+        onRefreshUser();
+        return;
+      } catch (error) {
+        setFeedback({
+          type: 'error',
+          message: error instanceof Error ? error.message : 'Could not release these escrow funds.'
+        });
+        return;
+      }
+    }
     const res = storage.releaseEscrowCfa(contractId, cfaAmt, completeAll);
     setFeedback({ type: res.success ? 'success' : 'error', message: res.message });
     onRefreshUser();
+  };
+
+  const handleCancelServerEscrow = async (contractId: string) => {
+    try {
+      const response = await fetch('/api/escrow/cancel', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contractId })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data?.error || 'Could not cancel this escrow.');
+      setFeedback({
+        type: 'success',
+        message: lang === 'fr' ? 'Séquestre annulé. Les fonds sont revenus dans votre portefeuille.' : 'Escrow canceled. Funds returned to your wallet.'
+      });
+      await Promise.allSettled([
+        refreshServerEscrows(),
+        refreshServerWalletSummary().catch(() => undefined)
+      ]);
+      onRefreshUser();
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        message: error instanceof Error ? error.message : 'Could not cancel this escrow.'
+      });
+    }
   };
 
   const handleSubmitEscrowDispute = (e: React.FormEvent) => {
@@ -2959,6 +3097,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
                           {lang === 'fr' ? 'Valider & Libérer tout' : 'Mark Complete & Unlock'}
                         </button>
                       </>
+                    )}
+                    {isClient && releasedCfa === 0 && esc.status === 'active' && serverEscrowIds.includes(esc.id) && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCancelServerEscrow(esc.id)}
+                        className="py-1.5 px-3 rounded-full bg-white border border-[#E5D7CE] text-[#8A767E] text-[11px] font-bold cursor-pointer"
+                      >
+                        {lang === 'fr' ? 'Annuler le séquestre' : 'Cancel Escrow'}
+                      </button>
                     )}
                     <button
                       type="button"

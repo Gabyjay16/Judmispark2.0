@@ -125,9 +125,32 @@ export async function onRequestGet({ request, env }) {
       // Keep the summary available when the payouts table has not been migrated yet.
     }
 
+    let escrowCreditsCfa = 0;
+    let escrowLockedCfa = 0;
+    let escrowHeldCfa = 0;
+    try {
+      const [creditTotals, heldTotals] = await Promise.all([
+        env.DB.prepare(
+          `SELECT COALESCE(SUM(CASE WHEN kind = 'release' THEN amount_cfa ELSE 0 END), 0) AS credits_cfa,
+                  COALESCE(SUM(CASE WHEN kind = 'locked' THEN amount_cfa ELSE 0 END), 0) AS locked_cfa
+             FROM escrow_credits WHERE account_id = ?`
+        ).bind(session.account_id).first(),
+        env.DB.prepare(
+          `SELECT COALESCE(SUM(total_cfa - released_cfa), 0) AS held_cfa
+             FROM escrow_contracts
+            WHERE client_account_id = ? AND status IN ('active', 'partially_released')`
+        ).bind(session.account_id).first()
+      ]);
+      escrowCreditsCfa = Number(creditTotals?.credits_cfa || 0);
+      escrowLockedCfa = Number(creditTotals?.locked_cfa || 0);
+      escrowHeldCfa = Number(heldTotals?.held_cfa || 0);
+    } catch {
+      // Keep the summary available when escrow tables have not been migrated yet.
+    }
+
     const balanceCfa = Math.max(
       0,
-      confirmedTopupsCfa + receivedTransfersCfa - sentTransfersCfa - withdrawnCfa
+      confirmedTopupsCfa + escrowCreditsCfa + receivedTransfersCfa - sentTransfersCfa - withdrawnCfa - escrowHeldCfa
     );
 
     return json({
@@ -138,6 +161,9 @@ export async function onRequestGet({ request, env }) {
       sentTransfersCfa,
       withdrawnCfa,
       withdrawnTodayCfa,
+      escrowCreditsCfa,
+      escrowLockedCfa,
+      escrowHeldCfa,
       balanceCfa,
       payouts,
       ledger: (rows?.results || []).map((row) => ({

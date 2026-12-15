@@ -84,10 +84,30 @@ async function computeBalanceCfa(env, accountId) {
     // Keep transfers working when the payouts table has not been migrated yet.
   }
 
+  let escrowCredits = 0;
+  let escrowHeld = 0;
+  try {
+    const [creditTotals, heldTotals] = await Promise.all([
+      env.DB.prepare(
+        `SELECT COALESCE(SUM(amount_cfa), 0) AS credits_cfa
+           FROM escrow_credits WHERE account_id = ? AND kind = 'release'`
+      ).bind(accountId).first(),
+      env.DB.prepare(
+        `SELECT COALESCE(SUM(total_cfa - released_cfa), 0) AS held_cfa
+           FROM escrow_contracts
+          WHERE client_account_id = ? AND status IN ('active', 'partially_released')`
+      ).bind(accountId).first()
+    ]);
+    escrowCredits = Number(creditTotals?.credits_cfa || 0);
+    escrowHeld = Number(heldTotals?.held_cfa || 0);
+  } catch {
+    // Keep transfers working when escrow tables have not been migrated yet.
+  }
+
   const topups = Number(ledgerTotals?.topups_cfa || 0);
   const received = Number(transferTotals?.received_cfa || 0);
   const sent = Number(transferTotals?.sent_cfa || 0);
-  return Math.max(0, topups + received - sent - payoutHeld);
+  return Math.max(0, topups + escrowCredits + received - sent - payoutHeld - escrowHeld);
 }
 
 export async function onRequestPost({ request, env }) {
@@ -159,9 +179,11 @@ export async function onRequestPost({ request, env }) {
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
        WHERE (
          COALESCE((SELECT SUM(amount_cfa) FROM wallet_ledger WHERE account_id = ? AND entry_type = 'TOPUP'), 0)
+         + COALESCE((SELECT SUM(amount_cfa) FROM escrow_credits WHERE account_id = ? AND kind = 'release'), 0)
          + COALESCE((SELECT SUM(amount_cfa) FROM wallet_transfers WHERE recipient_account_id = ?), 0)
          - COALESCE((SELECT SUM(amount_cfa) FROM wallet_transfers WHERE sender_account_id = ?), 0)
          - COALESCE((SELECT SUM(amount_cfa) FROM fapshi_payouts WHERE account_id = ? AND status NOT IN ('FAILED', 'CREATE_FAILED')), 0)
+         - COALESCE((SELECT SUM(total_cfa - released_cfa) FROM escrow_contracts WHERE client_account_id = ? AND status IN ('active', 'partially_released')), 0)
        ) >= ?`
     ).bind(
       transferId,
@@ -176,6 +198,8 @@ export async function onRequestPost({ request, env }) {
       requestId,
       note,
       now,
+      session.account_id,
+      session.account_id,
       session.account_id,
       session.account_id,
       session.account_id,
