@@ -9,9 +9,12 @@ const SDP = { type: 'offer', sdp: 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\n' }
 
 function makeDb({ recipient = null, signals = [] } = {}) {
   const executed = [];
+  const prepared = [];
   return {
     executed,
+    prepared,
     prepare(sql) {
+      prepared.push(sql);
       return {
         sql,
         values: [],
@@ -96,6 +99,35 @@ test('offer is stored for the recipient with the sender taken from the session',
   assert.equal(insert.values[3], 'usr_2');
 });
 
+test('offer push is sent even when the recipient heartbeat looks online', async () => {
+  const onlineRecipient = {
+    app_user_id: 'usr_2',
+    profile_json: JSON.stringify({ id: 'usr_2', displayName: 'Callee', lastSeenAt: new Date().toISOString() })
+  };
+  const db = makeDb({ recipient: onlineRecipient });
+  const response = await postSignal({
+    request: post({ type: 'call:offer', callId: CALL_ID, toUserId: 'usr_2', callType: 'audio', sdp: SDP }),
+    env: { DB: db }
+  });
+  assert.equal(response.status, 201);
+  assert.ok(db.executed.some(({ sql }) => sql.includes('INSERT INTO push_notifications')));
+});
+
+test('hanging up deletes the still-undelivered offer for that call', async () => {
+  const db = makeDb({ recipient: recipientRow });
+  const response = await postSignal({
+    request: post({ type: 'call:end', callId: CALL_ID, toUserId: 'usr_2' }),
+    env: { DB: db }
+  });
+  assert.equal(response.status, 201);
+  const deletion = db.executed.find(
+    ({ sql }) => sql.includes('DELETE FROM call_signals') && sql.includes("type NOT IN ('end', 'reject')")
+  );
+  assert.ok(deletion);
+  assert.equal(deletion.values[0], CALL_ID);
+  assert.equal(deletion.values[1], 'usr_2');
+});
+
 test('polling returns signals addressed to the signed-in user', async () => {
   const signals = [{
     id: 7,
@@ -106,11 +138,14 @@ test('polling returns signals addressed to the signed-in user', async () => {
     payload_json: JSON.stringify({ callType: 'audio', conversationId: 'conv_1', sdp: SDP }),
     created_at: '2026-12-15T10:00:00.000Z'
   }];
+  const db = makeDb({ signals });
   const response = await getSignals({
     request: get('/api/calls/signals?after=3'),
-    env: { DB: makeDb({ signals }) }
+    env: { DB: db }
   });
   assert.equal(response.status, 200);
+  // Offers superseded by a later end/reject for the same call are filtered out.
+  assert.ok(db.prepared.some((sql) => sql.includes('NOT EXISTS') && sql.includes('term')));
   const body = await response.json();
   assert.equal(body.latestId, 7);
   assert.equal(body.signals[0].type, 'offer');

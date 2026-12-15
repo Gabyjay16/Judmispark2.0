@@ -322,7 +322,17 @@ class RealtimeClient {
       if (!response.ok) return;
       const data = await response.json().catch(() => ({}));
       const signals: any[] = Array.isArray(data?.signals) ? data.signals : [];
+      // If a hang-up/reject for the same call arrived in this batch, drop its
+      // offer/answer/ICE — e.g. the caller hung up before this phone opened
+      // the app, so the call must not start ringing now.
+      const terminatedCallIds = new Set(
+        signals.filter((row) => row.type === 'end' || row.type === 'reject').map((row) => row.callId)
+      );
       for (const row of signals) {
+        if (terminatedCallIds.has(row.callId) && row.type !== 'end' && row.type !== 'reject') {
+          if (typeof row.id === 'number' && row.id > this.callCursor) this.callCursor = row.id;
+          continue;
+        }
         const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
         const signal = {
           ...payload,

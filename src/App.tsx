@@ -495,6 +495,18 @@ export default function App() {
         if (createdAt && Date.now() - new Date(createdAt).getTime() > 90_000) return;
         const caller = storage.getUsers().find((u) => u.id === signal.fromUserId);
         if (!caller) return;
+        // Dismiss the system push ring for this call now that the in-app
+        // incoming-call screen is taking over.
+        if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+          void navigator.serviceWorker.ready
+            .then((registration: any) =>
+              typeof registration.getNotifications === 'function'
+                ? registration.getNotifications({ tag: `call-${signal.callId}` })
+                : []
+            )
+            .then((notifications: any[]) => notifications.forEach((n) => n.close()))
+            .catch(() => undefined);
+        }
         setActiveCall((prev) => {
           if (prev && prev.callId !== signal.callId) {
             void realtime.sendCallSignal({

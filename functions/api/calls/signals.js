@@ -25,10 +25,17 @@ export async function onRequestGet({ request, env }) {
 
   try {
     const result = await env.DB.prepare(
-      `SELECT id, call_id, type, from_app_user_id, to_app_user_id, payload_json, created_at
-         FROM call_signals
-        WHERE to_app_user_id = ? AND id > ? AND created_at >= ?
-        ORDER BY id ASC
+      `SELECT s.id, s.call_id, s.type, s.from_app_user_id, s.to_app_user_id, s.payload_json, s.created_at
+         FROM call_signals s
+        WHERE s.to_app_user_id = ? AND s.id > ? AND s.created_at >= ?
+          AND (s.type IN ('end', 'reject')
+               OR NOT EXISTS (
+                 SELECT 1 FROM call_signals term
+                  WHERE term.call_id = s.call_id
+                    AND term.type IN ('end', 'reject')
+                    AND term.id > s.id
+               ))
+        ORDER BY s.id ASC
         LIMIT 100`
     ).bind(session.app_user_id, after, retentionCutoff()).all();
 
@@ -49,8 +56,10 @@ export async function onRequestGet({ request, env }) {
 }
 
 // POST /api/calls/signals — store one signal for the other party. The sender
-// is taken from the server session; offers also trigger a Web Push ring when
-// the recipient does not appear to have the app open.
+// is taken from the server session; offers always trigger a Web Push ring
+// (a recipient can look "online" by heartbeat while their app is backgrounded
+// and unable to poll), and end/reject signals delete any still-undelivered
+// offer/answer/ICE rows for that call so a hung-up call cannot ring later.
 export async function onRequestPost({ request, env }) {
   if (!request.headers.get('Origin') || !isSameOrigin(request)) {
     return json({ error: 'Cross-origin request rejected.' }, 403);
@@ -89,33 +98,30 @@ export async function onRequestPost({ request, env }) {
 
     void pruneOldSignals(env);
 
+    if (type === 'end' || type === 'reject') {
+      await env.DB.prepare(
+        `DELETE FROM call_signals
+          WHERE call_id = ? AND to_app_user_id = ? AND type NOT IN ('end', 'reject')`
+      ).bind(callId, toUserId).run().catch(() => undefined);
+    }
+
     if (type === 'offer') {
-      let recipientProfile = {};
-      try {
-        recipientProfile = JSON.parse(recipient.profile_json || '{}');
-      } catch {
-        recipientProfile = {};
-      }
-      const lastSeenMs = recipientProfile.lastSeenAt ? new Date(recipientProfile.lastSeenAt).getTime() : NaN;
-      const recipientOnline = Number.isFinite(lastSeenMs) && Date.now() - lastSeenMs < 90_000;
-      if (!recipientOnline) {
-        const senderName = session.user?.displayName || 'JudmiSpark Member';
-        await notifyUser(env, toUserId, {
-          title: senderName,
-          senderName,
-          preview: payload.callType === 'video'
-            ? 'is calling you on video. Open JudmiSpark to answer.'
-            : 'is calling you. Open JudmiSpark to answer.',
-          body: payload.callType === 'video'
-            ? 'is calling you on video. Open JudmiSpark to answer.'
-            : 'is calling you. Open JudmiSpark to answer.',
-          fullBody: `${senderName} started a ${payload.callType} call with you.`,
-          conversationId: payload.conversationId || callId,
-          tag: `call-${callId}`,
-          type: 'call',
-          url: '/?tab=match'
-        }).catch(() => undefined);
-      }
+      const senderName = session.user?.displayName || 'JudmiSpark Member';
+      await notifyUser(env, toUserId, {
+        title: senderName,
+        senderName,
+        preview: payload.callType === 'video'
+          ? 'is calling you on video. Open JudmiSpark to answer.'
+          : 'is calling you. Open JudmiSpark to answer.',
+        body: payload.callType === 'video'
+          ? 'is calling you on video. Open JudmiSpark to answer.'
+          : 'is calling you. Open JudmiSpark to answer.',
+        fullBody: `${senderName} started a ${payload.callType} call with you.`,
+        conversationId: payload.conversationId || callId,
+        tag: `call-${callId}`,
+        type: 'call',
+        url: '/?tab=match'
+      }).catch(() => undefined);
     }
 
     return json({ ok: true }, 201);

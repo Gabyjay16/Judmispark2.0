@@ -299,6 +299,23 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
     return () => clearInterval(timer);
   }, [status]);
 
+  // An unanswered incoming call dismisses itself after 60s (e.g. the caller
+  // closed their app without hanging up) instead of ringing forever.
+  useEffect(() => {
+    if (mode !== 'incoming' || status !== 'ringing') return;
+    const timer = setTimeout(() => {
+      void realtime.sendCallSignal({
+        type: 'call:end',
+        callId,
+        fromUserId: currentUser.id,
+        toUserId: peerUser.id
+      });
+      cleanupMediaAndPc();
+      onClose();
+    }, 60_000);
+    return () => clearTimeout(timer);
+  }, [mode, status, callId]);
+
   // Cleanup on unmount
   useEffect(() => {
     return () => {
