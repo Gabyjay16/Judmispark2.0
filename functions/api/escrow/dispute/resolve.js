@@ -1,5 +1,5 @@
-import { getWalletSession, isSameOrigin, json, readJson } from '../wallet/auth/_shared.js';
-import { notifyUser } from '../push/_webpush.js';
+import { getWalletSession, isSameOrigin, json, readJson } from '../../wallet/auth/_shared.js';
+import { notifyUser } from '../../push/_webpush.js';
 
 export async function onRequestPost({ request, env }) {
   if (!request.headers.get('Origin') || !isSameOrigin(request)) {
