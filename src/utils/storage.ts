@@ -809,7 +809,13 @@ class StorageManager {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ conversationId: conv.id, withUserId: other, matchSource: conv.matchSource || 'match' })
+        body: JSON.stringify({
+          conversationId: conv.id,
+          withUserId: other,
+          matchSource: conv.matchSource || 'match',
+          lastMessageText: conv.lastMessageText || '',
+          lastMessageSenderId: conv.lastMessageSenderId || ''
+        })
       }).catch(() => undefined);
     }
   }

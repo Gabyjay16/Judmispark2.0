@@ -124,6 +124,14 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             for (const msg of incoming) byId.set(msg.id, msg);
             return [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
           });
+          const localById = new Map(storage.getMessages().map((m) => [m.id, m]));
+          for (const msg of incoming) localById.set(msg.id, msg);
+          storage.setMessages([...localById.values()]);
+          syncConvCountsFromMessages(
+            [...localById.values()]
+              .filter((m) => m.conversationId === conversation.id)
+              .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+          );
           void fetch('/api/match/messages', {
             method: 'POST',
             credentials: 'same-origin',
@@ -150,6 +158,45 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
+  // Keep the stored conversation's per-user counts/last-message in step with
+  // the messages on screen, so Match categorization (Awaiting vs Active)
+  // updates the moment a reply is sent or received.
+  const syncConvCountsFromMessages = (msgs: ChatMessage[]) => {
+    const counts: Record<string, number> = {};
+    const voices: Record<string, boolean> = {};
+    for (const m of msgs) {
+      counts[m.senderId] = (counts[m.senderId] || 0) + 1;
+      if (m.isVoiceNote) voices[m.senderId] = true;
+    }
+    const latest = msgs[msgs.length - 1];
+    const updated = storage.getMatches().map((m) => {
+      if (m.id !== conversation.id) return m;
+      const mergedCounts = { ...m.userMessageCounts };
+      for (const [senderId, count] of Object.entries(counts)) {
+        mergedCounts[senderId] = Math.max(mergedCounts[senderId] || 0, count);
+      }
+      const mergedVoices = { ...m.userHasSentVoiceNote, ...voices };
+      return {
+        ...m,
+        userMessageCounts: mergedCounts,
+        userHasSentVoiceNote: mergedVoices,
+        isVoiceVerified: Boolean(mergedVoices[currentUser.id] && mergedVoices[otherUser.id]),
+        lastMessageAt: latest ? latest.createdAt : m.lastMessageAt,
+        lastMessageSenderId: latest ? latest.senderId : m.lastMessageSenderId,
+        lastMessageText: latest
+          ? latest.isVoiceNote
+            ? '🎙️ Voice note'
+            : latest.imageUrl
+              ? latest.text ? `📷 ${latest.text}` : '📷 Photo'
+              : latest.text || m.lastMessageText
+          : m.lastMessageText
+      };
+    });
+    storage.setMatches(updated);
+    const upd = updated.find((m) => m.id === conversation.id);
+    if (upd) setCurrentConv(upd);
+  };
+
   const loadMessages = async () => {
     const local = storage.getMessages().filter(m => m.conversationId === conversation.id);
     try {
@@ -163,7 +210,9 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         if (typeof data?.latestSeq === 'number') lastSeqRef.current = data.latestSeq;
         const serverIds = new Set(serverMessages.map(m => m.id));
         const localOnlyMine = local.filter(m => !serverIds.has(m.id) && m.senderId === currentUser.id);
-        setMessages([...serverMessages, ...localOnlyMine].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+        const mergedMessages = [...serverMessages, ...localOnlyMine].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        setMessages(mergedMessages);
+        syncConvCountsFromMessages(mergedMessages);
         void fetch('/api/match/messages', {
           method: 'POST',
           credentials: 'same-origin',
@@ -178,6 +227,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       // Fall through to the on-device copy when the server is unreachable.
     }
     setMessages(local);
+    syncConvCountsFromMessages(local);
     const updated = storage.getMatches().find(m => m.id === conversation.id);
     if (updated) setCurrentConv(updated);
   };
@@ -274,6 +324,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         const saved = (data?.message || newMsg) as ChatMessage;
         storage.setMessages([...storage.getMessages(), saved]);
         setMessages((prev) => [...prev.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+        syncConvCountsFromMessages([...messages.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
         setInputText('');
         setSelectedPhotoUrl(null);
         setReplyingTo(null);
@@ -392,6 +443,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         const saved = (data?.message || newMsg) as ChatMessage;
         storage.setMessages([...storage.getMessages(), saved]);
         setMessages((prev) => [...prev.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+        syncConvCountsFromMessages([...messages.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
         setIsRecordingModalOpen(false);
         setReplyingTo(null);
         void storage.hydrateMatchChat();

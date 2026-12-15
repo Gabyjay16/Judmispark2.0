@@ -93,6 +93,14 @@ export const MatchView: React.FC<MatchViewProps> = ({
     reloadMatches();
   }, [currentUser]);
 
+  // Reload immediately when server hydration updates conversations (e.g. the
+  // other user replied and this thread should move Awaiting -> Active).
+  useEffect(() => {
+    const handleHydrated = () => reloadMatches();
+    window.addEventListener('judmispark_storage_hydrated', handleHydrated);
+    return () => window.removeEventListener('judmispark_storage_hydrated', handleHydrated);
+  }, [currentUser.id]);
+
   // Auto-dismiss toast
   useEffect(() => {
     if (toastMessage) {
@@ -109,13 +117,15 @@ export const MatchView: React.FC<MatchViewProps> = ({
     const otherId = m.participants.find(p => p !== currentUser.id) || '';
     const myCount = m.userMessageCounts[currentUser.id] || 0;
     const otherCount = otherId ? m.userMessageCounts[otherId] || 0 : 0;
-    const isLastFromOther = m.lastMessageSenderId !== currentUser.id;
-    // Incoming message/match with 0 reply from me
-    if (isLastFromOther && myCount === 0) return true;
-    // Outgoing double-tap greeting (or one-sided first message) awaiting recipient's reply
-    if (myCount > 0 && otherCount === 0) return true;
-    if (m.matchSource === 'double_tap_greeting' && (myCount === 0 || otherCount === 0)) return true;
-    return false;
+    // Awaiting = the conversation is still one-sided: only one side has sent
+    // a message so far. The moment the other side replies (both counts > 0)
+    // it is an active conversation.
+    if (myCount === 0 && otherCount === 0) {
+      // No messages yet (e.g. a like): awaiting only if the other side made
+      // the first move and I haven't responded.
+      return Boolean(m.lastMessageSenderId) && m.lastMessageSenderId !== currentUser.id;
+    }
+    return (myCount > 0) !== (otherCount > 0);
   };
 
   // Awaiting Messages - Sorted with the most recent at the top

@@ -82,14 +82,24 @@ export async function onRequestPost({ request, env }) {
       ? requestedId
       : `match_${crypto.randomUUID()}`;
     const now = new Date().toISOString();
+    const lastSenderId = typeof body.lastMessageSenderId === 'string' && body.lastMessageSenderId === session.app_user_id
+      ? session.app_user_id
+      : matchSource === 'like' ? session.app_user_id : null;
+    const lastMessageText = typeof body.lastMessageText === 'string' && body.lastMessageText
+      ? body.lastMessageText.slice(0, 200)
+      : matchSource === 'like' ? 'Liked profile ❤️' : '';
 
     const inserted = await env.DB.prepare(
       `INSERT INTO match_conversations
-       (id, user_a_app_user_id, user_b_app_user_id, match_source, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'active', ?, ?)
+       (id, user_a_app_user_id, user_b_app_user_id, match_source, status,
+        last_message_at, last_message_text, last_message_sender_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)
        ON CONFLICT(user_a_app_user_id, user_b_app_user_id) DO NOTHING
        RETURNING *`
-    ).bind(conversationId, userA, userB, matchSource, now, now).first();
+    ).bind(
+      conversationId, userA, userB, matchSource,
+      lastSenderId ? now : null, lastMessageText, lastSenderId, now, now
+    ).first();
 
     const row = inserted || await getConversationByPair(env, userA, userB);
     if (!row) return json({ error: 'Could not create this conversation.' }, 503);
