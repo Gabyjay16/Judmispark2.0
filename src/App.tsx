@@ -491,11 +491,13 @@ export default function App() {
     realtime.connect(currentUser.id);
     const unsubCall = realtime.subscribeCallSignals((signal) => {
       if (signal.type === 'call:offer' && signal.toUserId === currentUser.id) {
+        const createdAt = (signal as any).createdAt as string | undefined;
+        if (createdAt && Date.now() - new Date(createdAt).getTime() > 90_000) return;
         const caller = storage.getUsers().find((u) => u.id === signal.fromUserId);
         if (!caller) return;
         setActiveCall((prev) => {
           if (prev && prev.callId !== signal.callId) {
-            realtime.sendCallSignal({
+            void realtime.sendCallSignal({
               type: 'call:reject',
               callId: signal.callId,
               fromUserId: currentUser.id,

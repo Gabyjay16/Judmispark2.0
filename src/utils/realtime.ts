@@ -65,6 +65,10 @@ class RealtimeClient {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private realtimeAvailable: boolean | null = null;
   private typingSendTimers: Record<string, ReturnType<typeof setTimeout>> = {};
+  private callPollTimer: ReturnType<typeof setInterval> | null = null;
+  private callPollUserId: string | null = null;
+  private callCursor = 0;
+  private callPollInFlight = false;
   private emitChange() {
     this.listeners.forEach((cb) => {
       try {
@@ -81,6 +85,7 @@ class RealtimeClient {
     this.currentUserId = userId;
     this.onlineUserIds.add(userId);
     this.lastSeenByUser[userId] = new Date().toISOString();
+    this.startCallPolling(userId, !isSameUser);
 
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       if (!isSameUser) {
@@ -103,6 +108,7 @@ class RealtimeClient {
       this.onlineUserIds.delete(this.currentUserId);
       }
     this.currentUserId = null;
+    this.stopCallPolling();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -268,12 +274,84 @@ class RealtimeClient {
     }
   }
 
-  sendCallSignal(signal: CallSignalMessage) {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(signal));
-      return true;
+  // Cloudflare Pages cannot host WebSockets, so call signaling runs over
+  // authenticated HTTP requests: signals are stored in D1 and the other
+  // party polls for them (see functions/api/calls/signals.js). The old
+  // WebSocket path above is retained for presence/typing only.
+  async sendCallSignal(signal: CallSignalMessage): Promise<boolean> {
+    try {
+      const response = await fetch('/api/calls/signals', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(signal)
+      });
+      return response.ok;
+    } catch {
+      return false;
     }
-    return false;
+  }
+
+  private startCallPolling(userId: string, resetCursor: boolean) {
+    if (resetCursor) this.callCursor = 0;
+    if (this.callPollUserId === userId && this.callPollTimer) return;
+    this.stopCallPolling();
+    this.callPollUserId = userId;
+    void this.pollCallSignals();
+    this.callPollTimer = setInterval(() => {
+      void this.pollCallSignals();
+    }, 1000);
+  }
+
+  private stopCallPolling() {
+    if (this.callPollTimer) {
+      clearInterval(this.callPollTimer);
+      this.callPollTimer = null;
+    }
+    this.callPollUserId = null;
+  }
+
+  private async pollCallSignals() {
+    if (this.callPollInFlight || !this.callPollUserId) return;
+    this.callPollInFlight = true;
+    try {
+      const response = await fetch(`/api/calls/signals?after=${this.callCursor}`, {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+      if (!response.ok) return;
+      const data = await response.json().catch(() => ({}));
+      const signals: any[] = Array.isArray(data?.signals) ? data.signals : [];
+      for (const row of signals) {
+        const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+        const signal = {
+          ...payload,
+          type: `call:${row.type}`,
+          callId: row.callId,
+          conversationId: payload.conversationId || '',
+          fromUserId: row.fromUserId,
+          fromUserName: payload.fromUserName || '',
+          fromUserPhoto: payload.fromUserPhoto || '',
+          toUserId: row.toUserId,
+          createdAt: row.createdAt
+        } as CallSignalMessage;
+        if (typeof row.id === 'number' && row.id > this.callCursor) this.callCursor = row.id;
+        this.callListeners.forEach((cb) => {
+          try {
+            cb(signal);
+          } catch {
+            // Ignore listener errors
+          }
+        });
+      }
+      if (typeof data?.latestId === 'number' && data.latestId > this.callCursor) {
+        this.callCursor = data.latestId;
+      }
+    } catch {
+      // Poll again on the next tick; transient network failures are expected.
+    } finally {
+      this.callPollInFlight = false;
+    }
   }
 
   isUserOnline(userId?: string): boolean {

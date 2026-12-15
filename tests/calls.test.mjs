@@ -1,0 +1,161 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { onRequestGet as getSignals, onRequestPost as postSignal } from '../functions/api/calls/signals.js';
+import { onRequestGet as getIce } from '../functions/api/calls/ice.js';
+
+const TOKEN = 'test-session-token';
+const CALL_ID = 'call_1730000000000_abc12';
+const SDP = { type: 'offer', sdp: 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\n' };
+
+function makeDb({ recipient = null, signals = [] } = {}) {
+  const executed = [];
+  return {
+    executed,
+    prepare(sql) {
+      return {
+        sql,
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        async first() {
+          if (sql.includes('FROM wallet_sessions')) {
+            return {
+              account_id: 'account-1',
+              app_user_id: 'usr_1',
+              wallet_id: 'WLT-1',
+              email: 'caller@example.test',
+              profile_json: JSON.stringify({ id: 'usr_1', displayName: 'Caller' })
+            };
+          }
+          if (sql.includes('FROM wallet_auth_users')) return recipient;
+          return null;
+        },
+        async all() {
+          if (sql.includes('FROM call_signals')) return { results: signals };
+          if (sql.includes('FROM push_subscriptions')) return { results: [] };
+          return { results: [] };
+        },
+        async run() {
+          executed.push({ sql, values: this.values });
+          return { success: true, meta: { changes: 1 } };
+        }
+      };
+    }
+  };
+}
+
+function post(body) {
+  return new Request('https://judmispark.example/api/calls/signals', {
+    method: 'POST',
+    headers: {
+      Origin: 'https://judmispark.example',
+      'Content-Type': 'application/json',
+      Cookie: `__Host-judmi_wallet_session=${TOKEN}`
+    },
+    body: JSON.stringify(body)
+  });
+}
+
+function get(url) {
+  return new Request(`https://judmispark.example${url}`, {
+    headers: { Cookie: `__Host-judmi_wallet_session=${TOKEN}` }
+  });
+}
+
+const recipientRow = {
+  app_user_id: 'usr_2',
+  profile_json: JSON.stringify({ id: 'usr_2', displayName: 'Callee', lastSeenAt: '2026-12-14T10:00:00.000Z' })
+};
+
+test('call signals require sign-in', async () => {
+  const response = await getSignals({
+    request: new Request('https://judmispark.example/api/calls/signals?after=0'),
+    env: { DB: makeDb({ recipient: recipientRow }) }
+  });
+  assert.equal(response.status, 401);
+});
+
+test('offer is stored for the recipient with the sender taken from the session', async () => {
+  const db = makeDb({ recipient: recipientRow });
+  const response = await postSignal({
+    request: post({
+      type: 'call:offer',
+      callId: CALL_ID,
+      conversationId: 'conv_1',
+      fromUserId: 'usr_spoofed',
+      toUserId: 'usr_2',
+      callType: 'video',
+      sdp: SDP
+    }),
+    env: { DB: db }
+  });
+  // Client sends "call:offer"; server type set uses "offer" — see next test for wire type.
+  assert.equal(response.status, 201);
+  const insert = db.executed.find(({ sql }) => sql.includes('INSERT INTO call_signals'));
+  assert.ok(insert);
+  assert.equal(insert.values[2], 'usr_1'); // from = signed-in caller, not the spoofed body value
+  assert.equal(insert.values[3], 'usr_2');
+});
+
+test('polling returns signals addressed to the signed-in user', async () => {
+  const signals = [{
+    id: 7,
+    call_id: CALL_ID,
+    type: 'offer',
+    from_app_user_id: 'usr_2',
+    to_app_user_id: 'usr_1',
+    payload_json: JSON.stringify({ callType: 'audio', conversationId: 'conv_1', sdp: SDP }),
+    created_at: '2026-12-15T10:00:00.000Z'
+  }];
+  const response = await getSignals({
+    request: get('/api/calls/signals?after=3'),
+    env: { DB: makeDb({ signals }) }
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.latestId, 7);
+  assert.equal(body.signals[0].type, 'offer');
+  assert.equal(body.signals[0].fromUserId, 'usr_2');
+  assert.equal(body.signals[0].payload.callType, 'audio');
+});
+
+test('self-calls and unknown recipients are rejected', async () => {
+  const self = await postSignal({
+    request: post({ type: 'call:offer', callId: CALL_ID, toUserId: 'usr_1', callType: 'audio', sdp: SDP }),
+    env: { DB: makeDb({ recipient: recipientRow }) }
+  });
+  assert.equal(self.status, 400);
+
+  const unknown = await postSignal({
+    request: post({ type: 'call:offer', callId: CALL_ID, toUserId: 'usr_missing', callType: 'audio', sdp: SDP }),
+    env: { DB: makeDb({ recipient: null }) }
+  });
+  assert.equal(unknown.status, 404);
+});
+
+test('invalid signal types and SDP are rejected', async () => {
+  const badType = await postSignal({
+    request: post({ type: 'call:hack', callId: CALL_ID, toUserId: 'usr_2' }),
+    env: { DB: makeDb({ recipient: recipientRow }) }
+  });
+  assert.equal(badType.status, 400);
+
+  const badSdp = await postSignal({
+    request: post({ type: 'call:offer', callId: CALL_ID, toUserId: 'usr_2', callType: 'audio', sdp: { type: 'offer', sdp: '' } }),
+    env: { DB: makeDb({ recipient: recipientRow }) }
+  });
+  assert.equal(badSdp.status, 400);
+});
+
+test('ICE endpoint returns STUN by default and TURN when configured', async () => {
+  const plain = await getIce({ request: get('/api/calls/ice'), env: { DB: makeDb() } });
+  assert.equal(plain.status, 200);
+  const plainBody = await plain.json();
+  assert.ok(plainBody.iceServers.some((s) => String(s.urls).startsWith('stun:')));
+
+  const turned = await getIce({
+    request: get('/api/calls/ice'),
+    env: { DB: makeDb(), TURN_URLS: 'turn:turn.example.test:3478', TURN_USERNAME: 'user', TURN_CREDENTIAL: 'secret' }
+  });
+  const turnedBody = await turned.json();
+  assert.ok(turnedBody.iceServers.some((s) => Array.isArray(s.urls) && s.urls[0].startsWith('turn:')));
+});

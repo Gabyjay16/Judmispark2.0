@@ -45,6 +45,10 @@ The button returns a Google ID token to `POST /api/auth/google`. The server veri
 
 Jobs and events are stored in the browser (localStorage/IndexedDB), not in D1. Jobs older than 7 days are automatically marked inactive when the list loads, and their owner can set them active again. General job alerts cost 500 CFA, match keywords against new job titles/categories/descriptions, and create in-app notifications. Because job data is local to each browser, these notifications cannot be delivered to other devices or to a user whose app is closed; real background push would require moving jobs/alerts to a server with Web Push subscriptions and a VAPID key.
 
+## Match chat calls (audio/video)
+
+Calls use WebRTC peer-to-peer media with HTTP polling signaling (Pages Functions cannot host WebSockets): `POST /api/calls/signals` stores an offer/answer/ICE/end/reject signal in the `call_signals` D1 table (migration `0014_call_signals.sql`, 10-minute retention) addressed to the other signed-in user, who polls `GET /api/calls/signals?after=<id>` about once a second while the app is open. The sender is always derived from the server session. An offer also sends a Web Push ring when the recipient's last-seen heartbeat is older than 90 seconds; opening the app polls up the stored offer (offers older than 90 seconds are ignored). `GET /api/calls/ice` returns ICE servers: public STUN by default. STUN alone fails for many mobile/CGNAT peer pairs, so for reliable calls set Pages secrets `TURN_URLS` (comma-separated), `TURN_USERNAME`, and `TURN_CREDENTIAL` (e.g. Cloudflare Calls TURN or Metered) — no code change needed.
+
 ## Cloudflare references
 
 - [Pages Git integration](https://developers.cloudflare.com/pages/get-started/git-integration/) — connected repository pushes trigger builds and deployments.

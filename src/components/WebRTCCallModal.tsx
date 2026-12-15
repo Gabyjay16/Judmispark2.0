@@ -25,12 +25,32 @@ interface WebRTCCallModalProps {
   onClose: () => void;
 }
 
-const ICE_SERVERS: RTCConfiguration = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' }
-  ]
-};
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' }
+];
+
+let iceServersPromise: Promise<RTCIceServer[]> | null = null;
+
+// Prefer server-configured ICE servers (STUN + TURN when TURN_* secrets are
+// set) so mobile/CGNAT peers can connect; fall back to public STUN.
+async function fetchIceServers(): Promise<RTCIceServer[]> {
+  if (!iceServersPromise) {
+    iceServersPromise = (async () => {
+      try {
+        const response = await fetch('/api/calls/ice', { credentials: 'same-origin', cache: 'no-store' });
+        if (response.ok) {
+          const data = await response.json().catch(() => ({}));
+          if (Array.isArray(data?.iceServers) && data.iceServers.length) return data.iceServers;
+        }
+      } catch {
+        // Fall back to default STUN below.
+      }
+      return DEFAULT_ICE_SERVERS;
+    })();
+  }
+  return iceServersPromise;
+}
 
 export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   currentUser,
@@ -90,15 +110,16 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
     }
   };
 
-  const createPeerConnection = (stream: MediaStream) => {
-    const pc = new RTCPeerConnection(ICE_SERVERS);
+  const createPeerConnection = async (stream: MediaStream) => {
+    const iceServers = await fetchIceServers();
+    const pc = new RTCPeerConnection({ iceServers });
     pcRef.current = pc;
 
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
     pc.onicecandidate = (event) => {
       if (event.candidate) {
-        realtime.sendCallSignal({
+        void realtime.sendCallSignal({
           type: 'call:ice',
           callId,
           fromUserId: currentUser.id,
@@ -147,6 +168,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   useEffect(() => {
     if (mode !== 'outgoing') return;
     let cancelled = false;
+    let ringTimer: ReturnType<typeof setTimeout> | null = null;
 
     const startOutgoing = async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -166,11 +188,12 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
         localStreamRef.current = stream;
         attachLocalPreview(stream);
 
-        const pc = createPeerConnection(stream);
+        const pc = await createPeerConnection(stream);
+        if (cancelled) return;
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
 
-        const sent = realtime.sendCallSignal({
+        const sent = await realtime.sendCallSignal({
           type: 'call:offer',
           callId,
           conversationId,
@@ -184,11 +207,24 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
 
         if (!sent) {
           setStatus('error');
-          setStatusNote(txText('Realtime server connection unavailable. Please wait a moment and retry.', 'Connexion temps réel indisponible. Réessayez dans un instant.'));
+          setStatusNote(txText('Could not reach the call server. Please check your connection and retry.', 'Impossible de joindre le serveur d’appel. Vérifiez votre connexion.'));
           return;
         }
         setStatus('ringing');
         setStatusNote(txText(`Ringing ${peerUser.displayName}...`, `Sonnerie chez ${peerUser.displayName}...`));
+        ringTimer = setTimeout(() => {
+          if (cancelled || !pcRef.current || pcRef.current.connectionState === 'connected') return;
+          void realtime.sendCallSignal({
+            type: 'call:end',
+            callId,
+            fromUserId: currentUser.id,
+            toUserId: peerUser.id
+          });
+          setStatus('ended');
+          setStatusNote(txText(`No answer from ${peerUser.displayName}.`, `Sans réponse de ${peerUser.displayName}.`));
+          cleanupMediaAndPc();
+          setTimeout(onClose, 1600);
+        }, 45_000);
       } catch (err: any) {
         setStatus('error');
         setStatusNote(
@@ -203,6 +239,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
 
     return () => {
       cancelled = true;
+      if (ringTimer) clearTimeout(ringTimer);
     };
   }, [mode, callId]);
 
@@ -286,14 +323,14 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
       localStreamRef.current = stream;
       attachLocalPreview(stream);
 
-      const pc = createPeerConnection(stream);
+      const pc = await createPeerConnection(stream);
       await pc.setRemoteDescription(new RTCSessionDescription(initialOffer));
       await flushPendingIce(pc);
 
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
 
-      realtime.sendCallSignal({
+      await realtime.sendCallSignal({
         type: 'call:answer',
         callId,
         fromUserId: currentUser.id,
@@ -313,7 +350,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   };
 
   const handleRejectIncoming = () => {
-    realtime.sendCallSignal({
+    void realtime.sendCallSignal({
       type: 'call:reject',
       callId,
       fromUserId: currentUser.id,
@@ -324,7 +361,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   };
 
   const handleHangUp = () => {
-    realtime.sendCallSignal({
+    void realtime.sendCallSignal({
       type: 'call:end',
       callId,
       fromUserId: currentUser.id,

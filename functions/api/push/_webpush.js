@@ -159,7 +159,7 @@ export function sourceLabelFor(type, conversationId) {
   if (rel.startsWith('ride_') || String(type || '').startsWith('travel')) return 'Travel';
   if (rel.startsWith('event_') || type === 'event_join') return 'Event';
   if (type === 'job_inquiry' || type === 'job_alert' || type === 'saved_listing_alert') return 'Job';
-  if (type === 'message' || type === 'match') return 'Match';
+  if (type === 'message' || type === 'match' || type === 'call') return 'Match';
   if (String(type || '').startsWith('wallet') || type === 'spark_received' || type === 'spark_gift') return 'Wallet';
   if (type === 'page_message') return 'Community';
   if (type === 'kyc_status') return 'KYC';
