@@ -137,8 +137,8 @@ class NotificationService {
 
     const notifOptions: NotificationOptions = {
       body,
-      icon: options.icon || '/icon.svg',
-      badge: '/icon.svg',
+      icon: options.icon || '/pwa-192x192.png',
+      badge: '/pwa-192x192.png',
       tag: options.tag || `judmispark-${Date.now()}`,
       data: options.data || { url: '/' },
       ...((('vibrate' in Notification.prototype) ? { vibrate: [200, 100, 200] } : {}) as Record<string, unknown>)
