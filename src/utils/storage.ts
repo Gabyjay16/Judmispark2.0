@@ -4787,6 +4787,15 @@ class StorageManager {
       if (Date.now() - prevSeen > 20000) {
         users[uIdx] = { ...users[uIdx], lastSeenAt: now };
         this.setItem(STORAGE_KEYS.USERS, users);
+        // Persist server-side too so other devices show the exact last-seen time.
+        if (typeof fetch !== 'undefined' && this.getCurrentUser().id === userId) {
+          void fetch('/api/presence', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}'
+          }).catch(() => undefined);
+        }
         const curr = this.getCurrentUser();
         if (curr.id === userId) {
           this.setItem(STORAGE_KEYS.CURRENT_USER, { ...curr, lastSeenAt: now });

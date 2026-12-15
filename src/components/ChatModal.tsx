@@ -300,7 +300,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         />
 
         {/* CHAT HEADER */}
-        <div className="p-3.5 sm:p-4 border-b border-[#EFE3DB] bg-white flex items-center justify-between gap-2 shrink-0">
+        <div className="p-3.5 sm:p-4 border-b border-[#EFE3DB] bg-gradient-to-r from-white to-[#FFF7F3] flex items-center justify-between gap-2 shrink-0">
           <div 
             onClick={() => onOpenProfile && onOpenProfile(otherUser)}
             className="flex items-center gap-2.5 min-w-0 cursor-pointer group"
@@ -311,17 +311,10 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 alt={otherUser.displayName} 
                 className="w-11 h-11 rounded-full object-cover border-2 border-[#FF4A70] group-hover:opacity-90 transition"
               />
-              {presence.isOnline && (
-                <span
-                  title="Online now"
-                  className="absolute top-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white shadow-xs"
-                />
-              )}
-              {isBothVoiceCompleted && (
-                <span title="Voice Verified Match" className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px]">
-                  ✓
-                </span>
-              )}
+              <span
+                title={presence.isOnline ? 'Online now' : presence.statusText}
+                className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-white shadow-xs ${presence.isOnline ? 'bg-emerald-500' : 'bg-[#C8B7AD]'}`}
+              />
             </div>
 
             <div className="min-w-0 flex-1">
@@ -329,9 +322,9 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 <h3 className="text-sm font-bold text-[#2D151E] break-words leading-snug group-hover:text-[#FF4A70] transition">
                   {otherUser.fullName || otherUser.displayName}
                 </h3>
-                <span className="text-[11px] text-[#8A767E] shrink-0">
-                  {otherUser.age ? `${otherUser.age} • ` : ''}{otherUser.town}
-                </span>
+                {isBothVoiceCompleted && (
+                  <ShieldCheck size={14} className="text-emerald-600 shrink-0" />
+                )}
               </div>
               <div className="flex items-center gap-2 text-[11px] flex-wrap mt-0.5">
                 <PresenceBadge
@@ -340,6 +333,9 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                   fallbackLastSeen={otherUser.lastSeenAt}
                   currentUserId={currentUser.id}
                 />
+                <span className="text-[11px] text-[#8A767E]">
+                  {otherUser.age ? `${otherUser.age} • ` : ''}{otherUser.town}
+                </span>
                 {isBothVoiceCompleted ? (
                   <span className="text-emerald-700 flex items-center gap-0.5 font-medium text-[10px]">
                     <ShieldCheck size={10} /> {lang === 'fr' ? 'Vérifié' : 'Verified'}
@@ -379,7 +375,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               type="button"
               onClick={() => onGiftSpark(otherUser)}
               title="Send Money Gift"
-              className="p-2 rounded-full bg-[#FAF4F0] text-[#FF4A70] border border-[#E5D7CE] hover:bg-[#F2E7DF] text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+              className="w-9 h-9 rounded-full bg-[#FAF4F0] text-[#FF4A70] border border-[#E5D7CE] hover:bg-[#F2E7DF] flex items-center justify-center transition cursor-pointer shrink-0"
             >
               <Gift size={14} />
             </button>
@@ -388,7 +384,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               type="button"
               onClick={() => setShowSafetyDrawer(true)}
               title="Block or Report User"
-              className="p-2 rounded-full text-[#8A767E] hover:text-rose-600 hover:bg-rose-50 border border-[#E5D7CE] text-xs flex items-center gap-1 transition cursor-pointer"
+              className="w-9 h-9 rounded-full text-[#8A767E] hover:text-rose-600 hover:bg-rose-50 border border-[#E5D7CE] flex items-center justify-center transition cursor-pointer shrink-0"
             >
               <Ban size={14} />
             </button>
@@ -397,7 +393,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               type="button"
               onClick={() => onReportVoiceIdentity(currentConv, otherUser)}
               title="Report Voice Identity"
-              className="p-2 rounded-full text-[#8A767E] hover:text-[#2D151E] hover:bg-[#FAF4F0] border border-[#E5D7CE] text-xs flex items-center gap-1 transition cursor-pointer hidden sm:flex"
+              className="w-9 h-9 rounded-full text-[#8A767E] hover:text-[#2D151E] hover:bg-[#FAF4F0] border border-[#E5D7CE] hidden sm:flex items-center justify-center transition cursor-pointer shrink-0"
             >
               <Flag size={14} />
             </button>

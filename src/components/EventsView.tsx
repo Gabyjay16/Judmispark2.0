@@ -42,7 +42,8 @@ import {
   Copy,
   Trash2,
   Building2,
-  Loader2
+  Loader2,
+  CalendarX
 } from 'lucide-react';
 
 interface EventsViewProps {
@@ -566,7 +567,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
       {/* Events List */}
       <div className="space-y-4">
         {filteredEvents.map((event) => {
-          const isJoined = event.joinedUserIds.includes(currentUser.id);
+          const isJoined = (event.joinedUserIds || []).includes(currentUser.id);
           const isReminded = remindedEventIds.includes(event.id);
           const myEventTicket = myTickets.find((t) => t.eventId === event.id);
           const isSpotlighted = Boolean(
@@ -581,7 +582,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
             >
               {/* Photo Gallery */}
               <div className="grid grid-cols-3 gap-1 h-44 bg-[#FAF4F0] p-1">
-                {event.photos.slice(0, 3).map((photo, pIdx) => (
+                {(event.photos || []).slice(0, 3).map((photo, pIdx) => (
                   <div key={pIdx} className="relative h-full overflow-hidden rounded-xl">
                     <img
                       src={photo}
@@ -750,6 +751,58 @@ export const EventsView: React.FC<EventsViewProps> = ({
             </div>
           );
         })}
+
+        {filteredEvents.length === 0 && (
+          <div className="bg-white border border-dashed border-[#E5D7CE] rounded-3xl p-8 text-center space-y-3">
+            <div className="w-16 h-16 rounded-full bg-[#FAF4F0] flex items-center justify-center mx-auto">
+              <CalendarX size={26} className="text-[#FF4A70]" />
+            </div>
+            <h3 className="text-sm font-extrabold text-[#2D151E]">
+              {selectedTown === 'All'
+                ? txText('No events yet', 'Aucun événement pour le moment')
+                : txText(`No events in ${selectedTown}`, `Aucun événement à ${selectedTown}`)}
+            </h3>
+            <p className="text-xs text-[#8A767E] leading-relaxed max-w-xs mx-auto">
+              {selectedTown === 'All'
+                ? txText(
+                    'New events from members and pages will appear here. Be the first to create one and invite people!',
+                    'Les nouveaux événements des membres et des pages apparaîtront ici. Soyez le premier à en créer un et à inviter des gens !'
+                  )
+                : txText(
+                    'There are no events in this town right now. Try another town, or create the first event here.',
+                    'Il n’y a aucun événement dans cette ville pour le moment. Essayez une autre ville ou créez le premier événement ici.'
+                  )}
+            </p>
+            <div className="flex items-center justify-center gap-2 flex-wrap pt-1">
+              {selectedTown !== 'All' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedTown('All')}
+                  className="px-4 py-2.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#5C454F] text-xs font-bold cursor-pointer"
+                >
+                  {txText('View all towns', 'Toutes les villes')}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsCreateModalOpen(true)}
+                disabled={dailyCreatedCount >= dailyLimit}
+                className="px-4 py-2.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-md shadow-rose-500/20 cursor-pointer disabled:opacity-50"
+              >
+                <Plus size={14} />
+                <span>{txText('Create Event', 'Créer un événement')}</span>
+              </button>
+            </div>
+            {dailyCreatedCount >= dailyLimit && (
+              <p className="text-[10px] text-[#8A767E]">
+                {txText(
+                  `Daily creation limit reached (${dailyLimit}/day). Try again tomorrow.`,
+                  `Limite quotidienne atteinte (${dailyLimit}/jour). Réessayez demain.`
+                )}
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {/* EVENT CHAT MODAL */}

@@ -316,11 +316,11 @@ export function formatLastSeenLabel(
 ): string {
   const isFr = lang === 'fr';
   if (!lastSeenIso) {
-    return isFr ? "Vu il y a 5 minutes" : 'Last seen 5 minutes ago';
+    return isFr ? 'Dernière vue indisponible' : 'Last seen unavailable';
   }
   const date = new Date(lastSeenIso);
   if (Number.isNaN(date.getTime())) {
-    return isFr ? "Vu il y a 5 minutes" : 'Last seen 5 minutes ago';
+    return isFr ? 'Dernière vue indisponible' : 'Last seen unavailable';
   }
   const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
   if (diffSec < 60) {
@@ -361,6 +361,7 @@ export function useUserPresence(
   const { lang } = useTranslation();
   const isFr = lang === 'fr';
   const [, setTick] = useState(0);
+  const [serverLastSeen, setServerLastSeen] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     const unsub = realtime.subscribe(() => setTick((n) => n + 1));
@@ -371,8 +372,36 @@ export function useUserPresence(
     };
   }, [targetUserId, roomId]);
 
-  const isOnline = realtime.isUserOnline(targetUserId);
-  const lastSeenAt = realtime.getLastSeen(targetUserId, fallbackLastSeen);
+  // Fetch the exact server-side last-seen time (cross-device accurate).
+  useEffect(() => {
+    if (!targetUserId) return;
+    let active = true;
+    fetch(`/api/presence?userId=${encodeURIComponent(targetUserId)}`, {
+      credentials: 'same-origin',
+      cache: 'no-store'
+    })
+      .then((response) => response.json().catch(() => ({})))
+      .then((data) => {
+        if (active && typeof data?.lastSeenAt === 'string') setServerLastSeen(data.lastSeenAt);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [targetUserId]);
+
+  const realtimeLastSeen = realtime.getLastSeen(targetUserId, fallbackLastSeen);
+  const candidates = [realtimeLastSeen, serverLastSeen, fallbackLastSeen]
+    .filter((value): value is string => Boolean(value))
+    .map((value) => new Date(value).getTime())
+    .filter((ms) => Number.isFinite(ms));
+  const lastSeenAt = candidates.length
+    ? new Date(Math.max(...candidates)).toISOString()
+    : realtimeLastSeen;
+  const serverOnline =
+    typeof serverLastSeen === 'string' &&
+    Date.now() - new Date(serverLastSeen).getTime() < 90_000;
+  const isOnline = realtime.isUserOnline(targetUserId) || serverOnline;
   const typingUsers = realtime.getTypingUsersInRoom(roomId, currentUserId);
   const isTargetTyping = targetUserId
     ? realtime.isUserTypingInRoom(roomId, targetUserId)

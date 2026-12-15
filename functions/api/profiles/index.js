@@ -1,9 +1,10 @@
 import { getWalletSession, json } from '../wallet/auth/_shared.js';
 
 const PUBLIC_PROFILE_FIELDS = [
-  'username', 'displayName', 'walletId', 'age', 'gender', 'countryCode', 'town',
+  'username', 'displayName', 'fullName', 'walletId', 'age', 'gender', 'countryCode', 'town',
   'profilePicture', 'photos', 'videos', 'bio', 'interests',
-  'relationshipIntention', 'relationshipIntentions', 'isPremium', 'status'
+  'relationshipIntention', 'relationshipIntentions', 'isPremium', 'status',
+  'lastSeenAt', 'registrationTier', 'kycStatus'
 ];
 
 function publicProfile(appUserId, walletId, rawProfile) {

@@ -1,10 +1,11 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { UserProfile } from '../types';
 import { storage } from '../utils/storage';
 import { useTranslation } from '../utils/i18n';
 import { AudioPlayer } from './AudioPlayer';
 import { MediaGallery } from './MediaGallery';
-import { MapPin, ShieldCheck, X, Heart, Gift, Flag, Lock, ArrowLeft, Crown } from 'lucide-react';
+import { PresenceBadge } from './PresenceBadge';
+import { MapPin, ShieldCheck, X, Heart, Gift, Flag, Lock, ArrowLeft, Crown, Play } from 'lucide-react';
 
 interface ProfileDetailModalProps {
   user: UserProfile;
@@ -24,6 +25,11 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
   const { lang } = useTranslation();
   const isFr = lang === 'fr';
   const txText = (en: string, fr: string) => (isFr ? fr : en);
+  const [viewingMomentMedia, setViewingMomentMedia] = useState<{
+    url: string;
+    type: 'image' | 'video';
+    caption?: string;
+  } | null>(null);
 
   useEffect(() => {
     const me = storage.getCurrentUser();
@@ -35,47 +41,55 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
   const isKycVerified = user.kycStatus === 'approved' || user.isVerified;
   const isVip = storage.hasVipAccess(user);
   const isGoldBadge = user.kycBadgeTier === 'gold' || isVip;
+  const me = storage.getCurrentUser();
+  const canLike = !me || me.id === user.id || me.registrationTier === 'full';
+  const isSimpleProfile = user.registrationTier !== 'full';
+  const userMoments = storage
+    .getMoments()
+    .filter((m) => m.userId === user.id && new Date(m.expiresAt).getTime() > Date.now())
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const heroMedia = user.photos?.[0] || user.profilePicture;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-md overflow-y-auto">
-      <div className="bg-white border border-[#EFE3DB] rounded-3xl w-full max-w-md my-6 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-        {/* Photo header */}
-        <div className="relative h-72 w-full bg-[#FAF4F0]">
-          <img src={user.profilePicture} alt={user.displayName} className="w-full h-full object-cover" />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/40" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md">
+      <div className="bg-white w-full max-w-md h-[94vh] sm:h-[92vh] rounded-[28px] shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200">
+        {/* TikTok-style hero media */}
+        <div className="relative h-[44vh] shrink-0 bg-black">
+          <img src={heroMedia} alt={user.displayName} className="w-full h-full object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-black/35" />
 
-          {/* Prominent Back Button */}
           <button
             type="button"
             id="profile-back-btn"
             onClick={onClose}
-            className="absolute top-4 left-4 px-3 py-1.5 rounded-full bg-black/60 hover:bg-black/80 backdrop-blur-md text-white flex items-center gap-1.5 border border-white/20 text-xs font-bold shadow-lg transition active:scale-95 group cursor-pointer"
+            className="absolute top-4 left-4 px-3 py-1.5 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white flex items-center gap-1.5 border border-white/20 text-xs font-bold shadow-lg transition active:scale-95 group cursor-pointer"
           >
             <ArrowLeft size={15} className="group-hover:-translate-x-0.5 transition-transform text-[#FF4A70]" />
             <span>{txText('Back', 'Retour')}</span>
           </button>
 
-          {/* Close Icon Button */}
           <button
             type="button"
             id="profile-close-btn"
             onClick={onClose}
-            className="absolute top-4 right-4 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition active:scale-95 cursor-pointer"
+            className="absolute top-4 right-4 w-8 h-8 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition active:scale-95 cursor-pointer"
             title={txText('Close', 'Fermer')}
           >
             <X size={16} />
           </button>
 
-          <div className="absolute bottom-4 left-4 right-4">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-2xl font-black text-white">{user.displayName}, {user.age}</h2>
+          {/* Identity overlay */}
+          <div className="absolute bottom-4 left-4 right-20">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <h2 className="text-2xl font-black text-white drop-shadow">
+                {user.displayName}
+                {user.age ? `, ${user.age}` : ''}
+              </h2>
               {isKycVerified && (
                 <span
                   title={isGoldBadge ? txText('Gold Verified KYC', 'KYC Vérifié Or') : txText('Blue Verified KYC', 'KYC Vérifié Bleu')}
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                    isGoldBadge
-                      ? 'bg-amber-400/95 text-[#2D151E]'
-                      : 'bg-sky-500/95 text-white'
+                    isGoldBadge ? 'bg-amber-400/95 text-[#2D151E]' : 'bg-sky-500/95 text-white'
                   }`}
                 >
                   <ShieldCheck size={12} />
@@ -90,18 +104,101 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
               )}
             </div>
             {user.username && (
-              <div className="text-[11px] font-bold text-white/80 mt-0.5">@{user.username}</div>
+              <div className="text-[11px] font-bold text-white/85 mt-0.5">@{user.username}</div>
             )}
             <div className="flex items-center gap-1 text-xs text-white/90 mt-1">
               <MapPin size={12} className="text-[#FF4A70]" />
               <span>{user.town}</span>
               {user.neighborhood && <span>· {user.neighborhood}</span>}
             </div>
+            <div className="mt-1 [&_span]:!text-white/85">
+              <PresenceBadge
+                userId={user.id}
+                fallbackLastSeen={user.lastSeenAt}
+                currentUserId={me?.id}
+              />
+            </div>
+            {isSimpleProfile && (
+              <span className="inline-flex items-center gap-1 mt-2 px-2.5 py-1 rounded-full bg-amber-400/95 text-[#2D151E] text-[10px] font-extrabold">
+                <Lock size={10} />
+                <span>{txText('Not fully registered yet', 'Pas encore inscrit complètement')}</span>
+              </span>
+            )}
+          </div>
+
+          {/* TikTok-style right action rail */}
+          <div className="absolute right-3 bottom-5 flex flex-col items-center gap-4">
+            {onLike && (
+              <div className="flex flex-col items-center gap-1">
+                <button
+                  type="button"
+                  onClick={onLike}
+                  title={canLike ? txText('Like Profile', 'Aimer le Profil') : txText('Full registration required to like', 'Inscription complète requise pour aimer')}
+                  className="relative w-12 h-12 rounded-full bg-black/45 backdrop-blur-md border border-white/25 text-white flex items-center justify-center hover:scale-105 active:scale-95 transition cursor-pointer"
+                >
+                  <Heart size={20} className={canLike ? 'fill-[#FF4A70] text-[#FF4A70]' : ''} />
+                  {!canLike && (
+                    <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-amber-400 text-[#2D151E] flex items-center justify-center">
+                      <Lock size={10} />
+                    </span>
+                  )}
+                </button>
+                <span className="text-[9px] font-bold text-white drop-shadow">
+                  {canLike ? txText('Like', 'J’aime') : txText('Full reg. req.', 'Inscr. compl. req.')}
+                </span>
+              </div>
+            )}
+            {onGift && (
+              <div className="flex flex-col items-center gap-1">
+                <button
+                  type="button"
+                  onClick={onGift}
+                  title={txText('Send Gift', 'Offrir un Cadeau')}
+                  className="w-12 h-12 rounded-full bg-black/45 backdrop-blur-md border border-white/25 text-white flex items-center justify-center hover:scale-105 active:scale-95 transition cursor-pointer"
+                >
+                  <Gift size={20} />
+                </button>
+                <span className="text-[9px] font-bold text-white drop-shadow">{txText('Gift', 'Cadeau')}</span>
+              </div>
+            )}
+            {onReport && (
+              <div className="flex flex-col items-center gap-1">
+                <button
+                  type="button"
+                  onClick={onReport}
+                  title={txText('Report User', 'Signaler')}
+                  className="w-12 h-12 rounded-full bg-black/45 backdrop-blur-md border border-white/25 text-white flex items-center justify-center hover:scale-105 active:scale-95 transition cursor-pointer"
+                >
+                  <Flag size={18} />
+                </button>
+                <span className="text-[9px] font-bold text-white drop-shadow">{txText('Report', 'Signaler')}</span>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Content Body */}
-        <div className="p-5 space-y-4">
+        {/* Scrollable body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {/* Stats */}
+          <div className="grid grid-cols-4 gap-1 rounded-2xl bg-[#FAF4F0] border border-[#EFE3DB] p-3 text-center">
+            <div>
+              <p className="text-sm font-black text-[#2D151E] tabular-nums">{user.photos?.length || 0}</p>
+              <p className="text-[9px] uppercase tracking-wider text-[#8A767E] font-bold">{txText('Photos', 'Photos')}</p>
+            </div>
+            <div>
+              <p className="text-sm font-black text-[#2D151E] tabular-nums">{user.videos?.length || 0}</p>
+              <p className="text-[9px] uppercase tracking-wider font-bold text-[#8A767E]">{txText('Videos', 'Vidéos')}</p>
+            </div>
+            <div>
+              <p className="text-sm font-black text-[#2D151E] tabular-nums">{userMoments.length}</p>
+              <p className="text-[9px] uppercase tracking-wider text-[#8A767E] font-bold">{txText('Moments', 'Moments')}</p>
+            </div>
+            <div>
+              <p className="text-sm font-black text-[#2D151E]">{isSimpleProfile ? txText('Simple', 'Simple') : txText('Full', 'Complet')}</p>
+              <p className="text-[9px] uppercase tracking-wider text-[#8A767E] font-bold">{txText('Profile', 'Profil')}</p>
+            </div>
+          </div>
+
           <div className="inline-flex items-center gap-1 bg-[#FAF4F0] border border-[#FF4A70]/20 text-[#FF4A70] text-xs font-semibold px-3 py-1 rounded-full">
             <span>{txText('Looking for:', 'Recherche :')} {user.relationshipIntention}</span>
           </div>
@@ -109,9 +206,58 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
           <div>
             <span className="text-xs font-bold text-[#8A767E] block mb-1">{txText('About', 'À propos')}</span>
             <p className="text-xs text-[#5C454F] leading-relaxed bg-[#FAF4F0] p-3 rounded-2xl border border-[#E5D7CE]">
-              {user.bio}
+              {user.bio ||
+                (isSimpleProfile
+                  ? txText(
+                      'This person has not completed full registration yet, so more details are not available.',
+                      'Cette personne n’a pas encore terminé son inscription complète, donc plus de détails ne sont pas disponibles.'
+                    )
+                  : txText('No bio yet.', 'Pas encore de biographie.'))}
             </p>
           </div>
+
+          {/* 24h Moments from Lifestyle */}
+          {userMoments.length > 0 && (
+            <div>
+              <span className="text-xs font-bold text-[#8A767E] block mb-1.5">
+                {txText('24h Moments', 'Moments 24h')} ({userMoments.length})
+              </span>
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {userMoments.map((moment) => (
+                  <button
+                    key={moment.id}
+                    type="button"
+                    onClick={() =>
+                      setViewingMomentMedia({
+                        url: moment.mediaUrl,
+                        type: moment.mediaType === 'video' || moment.mediaUrl.startsWith('data:video/') ? 'video' : 'image',
+                        caption: moment.caption
+                      })
+                    }
+                    className="relative shrink-0 w-20 h-28 rounded-2xl overflow-hidden border border-[#E5D7CE] cursor-pointer group"
+                  >
+                    {moment.mediaType === 'video' || moment.mediaUrl.startsWith('data:video/') ? (
+                      <>
+                        <video src={moment.mediaUrl} muted playsInline preload="metadata" className="w-full h-full object-cover" />
+                        <span className="absolute inset-0 flex items-center justify-center">
+                          <span className="w-8 h-8 rounded-full bg-black/50 text-white flex items-center justify-center">
+                            <Play size={14} className="fill-white" />
+                          </span>
+                        </span>
+                      </>
+                    ) : (
+                      <img src={moment.mediaUrl} alt="24h Moment" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                    )}
+                    {moment.caption && (
+                      <span className="absolute bottom-0 inset-x-0 px-1.5 py-1 text-[8px] font-semibold text-white bg-gradient-to-t from-black/75 to-transparent text-left line-clamp-2">
+                        {moment.caption}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Permanent Registration Voice Note */}
           <div className="space-y-1.5">
@@ -134,61 +280,64 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
           </div>
 
           {/* Interests */}
-          <div>
-            <span className="text-xs font-bold text-[#8A767E] block mb-1.5">{txText('Interests', 'Centres d’intérêt')}</span>
-            <div className="flex flex-wrap gap-1.5">
-              {user.interests.map(i => (
-                <span key={i} className="text-[11px] font-medium bg-[#FAF4F0] text-[#8A767E] px-3 py-1 rounded-full border border-[#E5D7CE]">
-                  {i}
-                </span>
-              ))}
+          {user.interests && user.interests.length > 0 && (
+            <div>
+              <span className="text-xs font-bold text-[#8A767E] block mb-1.5">{txText('Interests', 'Centres d’intérêt')}</span>
+              <div className="flex flex-wrap gap-1.5">
+                {user.interests.map(i => (
+                  <span key={i} className="text-[11px] font-medium bg-[#FAF4F0] text-[#8A767E] px-3 py-1 rounded-full border border-[#E5D7CE]">
+                    {i}
+                  </span>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Media Gallery (Photos & Videos) */}
-          <MediaGallery 
-            user={user} 
-            isEditable={false} 
-            onUpdateMedia={() => {}} 
+          <MediaGallery
+            user={user}
+            isEditable={false}
+            onUpdateMedia={() => {}}
           />
-
-          {/* Actions */}
-          <div className="flex items-center gap-2 pt-2 border-t border-[#EFE3DB]">
-            {onGift && (
-              <button
-                type="button"
-                onClick={onGift}
-                className="flex-1 py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[#FF4A70] font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-              >
-                <Gift size={14} />
-                <span>{txText('Send Gift', 'Offrir un Cadeau')}</span>
-              </button>
-            )}
-
-            {onReport && (
-              <button
-                type="button"
-                onClick={onReport}
-                className="p-2.5 rounded-full bg-[#FAF4F0] text-[#8A767E] hover:text-[#2D151E] border border-[#E5D7CE] transition cursor-pointer"
-                title={txText('Report User', 'Signaler')}
-              >
-                <Flag size={15} />
-              </button>
-            )}
-
-            {onLike && (
-              <button
-                type="button"
-                onClick={onLike}
-                className="flex-1 py-2.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-rose-500/20 transition cursor-pointer"
-              >
-                <Heart size={14} className="fill-current" />
-                <span>{txText('Like Profile', 'Aimer le Profil')}</span>
-              </button>
-            )}
-          </div>
         </div>
       </div>
+
+      {/* Full-screen 24h Moment viewer */}
+      {viewingMomentMedia && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/95 flex flex-col items-center justify-center p-4"
+          onClick={() => setViewingMomentMedia(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setViewingMomentMedia(null)}
+            aria-label={txText('Close', 'Fermer')}
+            className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/15 text-white flex items-center justify-center cursor-pointer z-10"
+          >
+            <X size={18} />
+          </button>
+          {viewingMomentMedia.type === 'video' ? (
+            <video
+              src={viewingMomentMedia.url}
+              controls
+              autoPlay
+              playsInline
+              className="max-w-full max-h-[82vh] rounded-2xl"
+              onClick={(e) => e.stopPropagation()}
+            />
+          ) : (
+            <img
+              src={viewingMomentMedia.url}
+              alt="24h Moment"
+              className="max-w-full max-h-[82vh] object-contain rounded-2xl"
+              onClick={(e) => e.stopPropagation()}
+            />
+          )}
+          {viewingMomentMedia.caption && (
+            <p className="mt-3 text-xs text-white/90 text-center max-w-sm">{viewingMomentMedia.caption}</p>
+          )}
+        </div>
+      )}
     </div>
   );
 };

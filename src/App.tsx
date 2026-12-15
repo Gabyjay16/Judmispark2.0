@@ -552,6 +552,67 @@ export default function App() {
     }
   };
 
+  // Liking a profile only records the like (and a like-match) — it never
+  // sends a chat message or opens the chat automatically.
+  const handleLikeFromProfile = (target: UserProfile) => {
+    if (target.id === currentUser.id) return;
+    if (currentUser.registrationTier !== 'full') {
+      showToast(
+        lang === 'fr'
+          ? 'Terminez l’inscription complète pour aimer des profils'
+          : 'Complete full registration to like profiles'
+      );
+      return;
+    }
+    storage.addLike(currentUser.id, target.id, 'single_tap_like');
+
+    const matches = storage.getMatches();
+    const existingMatch = matches.find(
+      (m) => m.participants.includes(currentUser.id) && m.participants.includes(target.id)
+    );
+    if (!existingMatch) {
+      const newMatch = {
+        id: `match_${currentUser.id}_${target.id}_${Date.now()}`,
+        participants: [currentUser.id, target.id] as [string, string],
+        matchedAt: new Date().toISOString(),
+        lastMessageAt: new Date().toISOString(),
+        lastMessageText: lang === 'fr' ? 'Profil aimé ❤️' : 'Liked profile ❤️',
+        lastMessageSenderId: currentUser.id,
+        userMessageCounts: { [currentUser.id]: 0, [target.id]: 0 },
+        userHasSentVoiceNote: { [currentUser.id]: false, [target.id]: false },
+        isVoiceVerified: false,
+        isIdentityRevealed: { [currentUser.id]: false, [target.id]: false },
+        unreadCountByUser: { [currentUser.id]: 0, [target.id]: 0 },
+        status: 'active' as const,
+        isLikedMatch: true,
+        matchSource: 'like' as const
+      };
+      storage.setMatches([newMatch, ...matches]);
+    } else {
+      existingMatch.isLikedMatch = true;
+      storage.setMatches(matches.map((m) => (m.id === existingMatch.id ? existingMatch : m)));
+    }
+
+    storage.addNotification({
+      id: `notif_like_${Date.now()}`,
+      userId: target.id,
+      title: currentUser.displayName,
+      message: lang === 'fr'
+        ? `${currentUser.displayName} a aimé votre profil ❤️`
+        : `${currentUser.displayName} liked your profile ❤️`,
+      type: 'match',
+      relatedId: currentUser.id,
+      read: false,
+      createdAt: new Date().toISOString()
+    });
+
+    setActiveProfileDetail(null);
+    showToast(
+      lang === 'fr' ? `Vous avez aimé le profil de ${target.displayName} ❤️` : `You liked ${target.displayName}'s profile ❤️`
+    );
+    refreshData();
+  };
+
   const handleStartChatWithUser = (targetUserId: string, initialMessage?: string) => {
     const allUsers = storage.getUsers();
     const otherUser = allUsers.find((u) => u.id === targetUserId);
@@ -1395,10 +1456,7 @@ export default function App() {
             setActiveProfileDetail(null);
             setActiveVoiceReport({ reportedUser: u });
           }}
-          onLike={() => {
-            setActiveProfileDetail(null);
-            handleStartChatWithUser(activeProfileDetail.id);
-          }}
+          onLike={() => handleLikeFromProfile(activeProfileDetail)}
         />
       )}
 
