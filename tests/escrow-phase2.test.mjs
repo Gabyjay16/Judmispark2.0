@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequestPost as submitProof } from '../functions/api/escrow/proof.js';
 import { onRequestPost as requestChanges } from '../functions/api/escrow/request-changes.js';
+import { onRequestPost as openDispute } from '../functions/api/escrow/dispute.js';
 import { sweepAutoEscrow } from '../functions/api/escrow/_shared.js';
 
 const TOKEN = 'test-session-token';
@@ -135,4 +136,20 @@ test('sweep does not auto-release fresh proofs or changes-requested contracts', 
   });
   await sweepAutoEscrow({ DB: db });
   assert.equal(db.executed.filter(({ sql }) => sql.includes("status = 'released'")).length, 0);
+});
+
+test('only the client who created the escrow can open a dispute', async () => {
+  const workerDb = makeDb({ contract: contractRow });
+  const workerAttempt = await openDispute({
+    request: post('/api/escrow/dispute', { contractId: 'esc-1', reason: 'Not delivered' }),
+    env: { DB: workerDb }
+  });
+  assert.equal(workerAttempt.status, 403);
+
+  const clientDb = makeDb({ accountId: 'account-client', appUserId: 'usr_client', contract: contractRow });
+  const clientAttempt = await openDispute({
+    request: post('/api/escrow/dispute', { contractId: 'esc-1', reason: 'Not delivered' }),
+    env: { DB: clientDb }
+  });
+  assert.equal(clientAttempt.status, 201);
 });

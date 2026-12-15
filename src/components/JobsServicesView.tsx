@@ -1049,7 +1049,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       </div>
 
       {feedback && (
-        <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center justify-between gap-2">
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[120] w-[92%] max-w-md shadow-xl p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center justify-between gap-2">
           <span className="flex items-center gap-1.5">
             <CheckCircle2 size={14} className="shrink-0" /> {feedback}
           </span>

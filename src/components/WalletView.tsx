@@ -1559,6 +1559,16 @@ export const WalletView: React.FC<WalletViewProps> = ({
   };
 
   const handleReleaseEscrow = async (contractId: string, localAmt: number, completeAll: boolean) => {
+    const target = escrows.find((e) => e.id === contractId);
+    if (target && target.clientId !== currentUser.id) {
+      setFeedback({
+        type: 'error',
+        message: lang === 'fr'
+          ? 'Seul le client qui a créé ce séquestre peut libérer les fonds.'
+          : 'Only the client who created this escrow can release its funds.'
+      });
+      return;
+    }
     const cfaAmt = localToCfaAmount(localAmt, currentUser);
     if (serverEscrowIds.includes(contractId)) {
       try {
@@ -1593,12 +1603,22 @@ export const WalletView: React.FC<WalletViewProps> = ({
         return;
       }
     }
-    const res = storage.releaseEscrowCfa(contractId, cfaAmt, completeAll);
+    const res = storage.releaseEscrowCfa(contractId, cfaAmt, completeAll, currentUser.id);
     setFeedback({ type: res.success ? 'success' : 'error', message: res.message });
     onRefreshUser();
   };
 
   const handleCancelServerEscrow = async (contractId: string) => {
+    const target = escrows.find((e) => e.id === contractId);
+    if (target && target.clientId !== currentUser.id) {
+      setFeedback({
+        type: 'error',
+        message: lang === 'fr'
+          ? 'Seul le client qui a créé ce séquestre peut l’annuler.'
+          : 'Only the client who created this escrow can cancel it.'
+      });
+      return;
+    }
     try {
       const response = await fetch('/api/escrow/cancel', {
         method: 'POST',
@@ -1640,6 +1660,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const handleSubmitEscrowProof = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!proofForEscrow) return;
+    if (proofForEscrow.workerId !== currentUser.id) {
+      setFeedback({ type: 'error', message: lang === 'fr' ? 'Seul le prestataire de ce séquestre peut envoyer une preuve de livraison.' : 'Only this escrow\'s provider can submit delivery proof.' });
+      return;
+    }
     try {
       const response = await fetch('/api/escrow/proof', {
         method: 'POST',
@@ -1672,6 +1696,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const handleSubmitChangesRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!changesEscrow || !changesNote.trim()) return;
+    if (changesEscrow.clientId !== currentUser.id) {
+      setFeedback({ type: 'error', message: lang === 'fr' ? 'Seul le client qui a créé ce séquestre peut demander des modifications.' : 'Only the client who created this escrow can request changes.' });
+      return;
+    }
     try {
       const response = await fetch('/api/escrow/request-changes', {
         method: 'POST',
@@ -1699,6 +1727,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const handleSubmitEscrowDispute = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!disputingEscrow || !escrowDisputeReason.trim()) return;
+    if (disputingEscrow.clientId !== currentUser.id) {
+      setFeedback({ type: 'error', message: lang === 'fr' ? 'Seul le client qui a créé ce séquestre peut ouvrir un litige.' : 'Only the client who created this escrow can open a dispute.' });
+      return;
+    }
 
     if (serverEscrowIds.includes(disputingEscrow.id)) {
       try {
@@ -1731,7 +1763,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
       }
     }
 
-    storage.disputeEscrow(disputingEscrow.id, escrowDisputeReason.trim());
+    storage.disputeEscrow(disputingEscrow.id, escrowDisputeReason.trim(), currentUser.id);
     setDisputingEscrow(null);
     setEscrowDisputeReason('');
     setFeedback({
@@ -2108,7 +2140,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
       {feedback && (
         <div
-          className={`p-3 rounded-2xl text-xs flex items-start justify-between gap-2 ${
+          className={`fixed top-16 left-1/2 -translate-x-1/2 z-[120] w-[92%] max-w-md shadow-xl p-3 rounded-2xl text-xs flex items-start justify-between gap-2 ${
             feedback.type === 'success'
               ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
               : 'bg-rose-50 border border-rose-200 text-rose-800'
@@ -3299,13 +3331,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
                         {lang === 'fr' ? 'Annuler le séquestre' : 'Cancel Escrow'}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setDisputingEscrow(esc)}
-                      className="py-1.5 px-3 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold cursor-pointer ml-auto"
-                    >
-                      {lang === 'fr' ? 'Signaler litige' : 'Dispute'}
-                    </button>
+                    {isClient && (
+                      <button
+                        type="button"
+                        onClick={() => setDisputingEscrow(esc)}
+                        className="py-1.5 px-3 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold cursor-pointer ml-auto"
+                      >
+                        {lang === 'fr' ? 'Signaler litige' : 'Dispute'}
+                      </button>
+                    )}
                   </div>
                 )}
 

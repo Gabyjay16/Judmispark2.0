@@ -572,7 +572,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         </div>
 
         {inlineError && (
-          <div className="px-4 py-2 bg-rose-50 border-b border-rose-200 text-rose-700 text-xs font-semibold flex items-center justify-between">
+          <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[120] w-[92%] max-w-md shadow-xl rounded-2xl px-4 py-2 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center justify-between">
             <span>{inlineError}</span>
             <button type="button" onClick={() => setInlineError(null)} className="text-rose-600 cursor-pointer">
               <X size={14} />

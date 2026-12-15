@@ -24,10 +24,9 @@ export async function onRequestPost({ request, env }) {
          FROM escrow_contracts WHERE id = ? LIMIT 1`
     ).bind(contractId).first();
     if (!contract) return json({ error: 'Escrow contract not found.' }, 404);
-    const isParty =
-      contract.client_account_id === session.account_id ||
-      contract.worker_account_id === session.account_id;
-    if (!isParty) return json({ error: 'Only the client or provider can dispute this escrow.' }, 403);
+    if (contract.client_account_id !== session.account_id) {
+      return json({ error: 'Only the client who created this escrow can dispute it.' }, 403);
+    }
     if (!['active', 'partially_released'].includes(contract.status)) {
       return json({ error: 'This escrow contract is already settled.' }, 409);
     }

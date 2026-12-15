@@ -1139,7 +1139,7 @@ export default function App() {
 
       {/* In-App Toast Banner */}
       {toastMessage && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-[#2D151E] text-white px-4 py-2.5 rounded-full shadow-xl text-xs font-bold flex items-center gap-2">
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[120] bg-[#2D151E] text-white px-4 py-2.5 rounded-full shadow-xl text-xs font-bold flex items-center gap-2">
           <CheckCircle2 size={14} className="text-emerald-400 shrink-0" />
           <span>{toastMessage}</span>
         </div>

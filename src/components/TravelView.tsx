@@ -1331,7 +1331,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
 
       {feedback && (
         <div
-          className={`p-3 rounded-2xl text-xs flex items-center justify-between gap-2 ${
+          className={`fixed top-16 left-1/2 -translate-x-1/2 z-[120] w-[92%] max-w-md shadow-xl p-3 rounded-2xl text-xs flex items-center justify-between gap-2 ${
             feedback.type === 'success'
               ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
               : 'bg-rose-50 border border-rose-200 text-rose-700'

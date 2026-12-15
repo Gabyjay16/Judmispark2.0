@@ -490,7 +490,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
     <div id="events-page-view" className="max-w-md mx-auto w-full px-4 py-3 space-y-4 pb-24 relative">
       {/* Reminder / Ticket Action Toast */}
       {reminderToast && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-neutral-900/95 border border-amber-500/40 text-neutral-100 text-xs font-semibold px-4 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2 backdrop-blur-md">
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[120] bg-neutral-900/95 border border-amber-500/40 text-neutral-100 text-xs font-semibold px-4 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2 backdrop-blur-md">
           <Bell className="w-4 h-4 text-amber-400 shrink-0" />
           <span>{reminderToast}</span>
         </div>

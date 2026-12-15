@@ -3187,11 +3187,14 @@ class StorageManager {
     return { success: true, message: 'Escrow contract created!', contract };
   }
 
-  releaseEscrowCfa(contractId: string, releaseCfaAmount: number, completeAll = false): { success: boolean; message: string } {
+  releaseEscrowCfa(contractId: string, releaseCfaAmount: number, completeAll = false, actorId?: string): { success: boolean; message: string } {
     const escrows = this.getEscrows();
     const idx = escrows.findIndex(e => e.id === contractId);
     if (idx < 0) return { success: false, message: 'Escrow not found.' };
     const esc = escrows[idx];
+    if (actorId && esc.clientId !== actorId) {
+      return { success: false, message: 'Only the client who created this escrow can release its funds.' };
+    }
     const now = new Date().toISOString();
 
     const currentLocked = esc.lockedCfa ?? (esc.lockedSparks || 0) * 500;
@@ -3240,12 +3243,16 @@ class StorageManager {
     return { success: true, message: esc.status === 'completed' ? 'Escrow completed!' : 'Partial release processed!' };
   }
 
-  releaseEscrowSparks(contractId: string, releaseSparks: number, completeAll = false): { success: boolean; message: string } {
-    return this.releaseEscrowCfa(contractId, releaseSparks * 500, completeAll);
+  releaseEscrowSparks(contractId: string, releaseSparks: number, completeAll = false, actorId?: string): { success: boolean; message: string } {
+    return this.releaseEscrowCfa(contractId, releaseSparks * 500, completeAll, actorId);
   }
 
-  disputeEscrow(contractId: string, reason: string): void {
+  disputeEscrow(contractId: string, reason: string, actorId?: string): void {
     const escrows = this.getEscrows();
+    if (actorId) {
+      const target = escrows.find(e => e.id === contractId);
+      if (!target || target.clientId !== actorId) return;
+    }
     const updated = escrows.map(e => e.id === contractId ? { ...e, status: 'disputed' as const, disputeReason: reason, updatedAt: new Date().toISOString() } : e);
     this.setEscrows(updated);
     this.notifyAdminsAndApprovers('⚖️ New Escrow Dispute', `Escrow ${contractId} flagged for admin arbitration: ${reason}`, contractId);
