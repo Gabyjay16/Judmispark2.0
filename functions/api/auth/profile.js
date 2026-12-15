@@ -127,7 +127,8 @@ export async function onRequestPut({ request, env }) {
       60,
       Math.max(0, Number(input.registrationVoiceDuration) || Number(oldProfile.registrationVoiceDuration) || 0)
     ),
-    registrationVoiceDate: new Date().toISOString()
+    registrationVoiceDate: new Date().toISOString(),
+    hasSeenDiscoverHints: input.hasSeenDiscoverHints === true ? true : oldProfile.hasSeenDiscoverHints
   };
 
   const now = new Date().toISOString();

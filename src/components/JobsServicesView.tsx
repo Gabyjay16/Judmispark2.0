@@ -59,7 +59,10 @@ import {
   Clock,
   BellRing,
   Building2,
-  Copy
+  Copy,
+  ChevronDown,
+  ChevronUp,
+  Calendar
 } from 'lucide-react';
 
 interface JobsServicesViewProps {
@@ -83,7 +86,7 @@ const ESCROW_LABELS: Record<EscrowPlan, { label: string; short: string; desc: st
   upfront_locked: {
     label: 'Upfront Milestone Lock',
     short: 'Escrow: Milestone Lock',
-    desc: 'Funds reserved in escrow and unlocked per verified work agreement.'
+    desc: "Send the full amount to service provider's wallet. He can see it but can't use the money till you approve."
   }
 };
 
@@ -140,7 +143,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   // Reviews Modal (Service)
   const [reviewService, setReviewService] = useState<WorkerServiceProfile | null>(null);
   const [deletingService, setDeletingService] = useState<WorkerServiceProfile | null>(null);
-  const [selectedService, setSelectedService] = useState<WorkerServiceProfile | null>(null);
+  const [expandedServiceId, setExpandedServiceId] = useState<string | null>(null);
   const [listingInbox, setListingInbox] = useState<{
     listingType: 'job' | 'service';
     listingId: string;
@@ -201,7 +204,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
         upfront_locked: {
           label: 'Verrouillage par Jalon',
           short: 'Séquestre : Par Jalon',
-          desc: 'Fonds réservés en séquestre et débloqués selon l’accord.'
+          desc: 'Envoyez le montant total au portefeuille du prestataire. Il peut le voir mais ne peut pas l’utiliser tant que vous ne l’approuvez pas.'
         }
       }
     : ESCROW_LABELS;
@@ -357,7 +360,6 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: targetId, service: updatedSvc })
       }).catch(() => undefined);
-      setSelectedService((prev) => (prev?.id === targetId ? updatedSvc : prev));
     }
     refreshAll();
     setFeedback(txText('Service updated!', 'Service mis à jour !'));
@@ -379,7 +381,6 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: targetId })
     }).catch(() => undefined);
-    setSelectedService((prev) => (prev?.id === targetId ? null : prev));
     refreshAll();
     setFeedback(txText(`Service "${title}" deleted.`, `Service « ${title} » supprimé.`));
   };
@@ -396,9 +397,6 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: listingId, status })
     }).catch(() => undefined);
-    if (type === 'service') {
-      setSelectedService((prev) => (prev?.id === listingId ? { ...prev, status } : prev));
-    }
     refreshAll();
     setFeedback(
       txText(
@@ -1280,10 +1278,12 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             return (
               <div
                 key={svc.id}
-                onClick={() => setSelectedService(svc)}
-                className="bg-white border border-[#EFE3DB] hover:border-[#FF4A70]/45 rounded-3xl p-4 shadow-sm transition cursor-pointer"
+                className="bg-white border border-[#EFE3DB] hover:border-[#FF4A70]/45 rounded-3xl p-4 shadow-sm transition"
               >
-                <div className="flex items-start justify-between gap-2.5">
+                <div
+                  className="flex items-start justify-between gap-2.5 cursor-pointer"
+                  onClick={() => setExpandedServiceId((prev) => (prev === svc.id ? null : svc.id))}
+                >
                   <div className="flex items-center gap-3 min-w-0">
                     <img
                       src={svc.workerPhoto}
@@ -1354,6 +1354,14 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                     className="flex items-center gap-1 shrink-0"
                     onClick={(e) => e.stopPropagation()}
                   >
+                    <button
+                      type="button"
+                      onClick={() => setExpandedServiceId((prev) => (prev === svc.id ? null : svc.id))}
+                      title={expandedServiceId === svc.id ? txText('Show less', 'Voir moins') : txText('View full service', 'Voir le service complet')}
+                      className="p-2 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
+                    >
+                      <ChevronDown size={14} className={`transition-transform ${expandedServiceId === svc.id ? 'rotate-180' : ''}`} />
+                    </button>
                     <button
                       type="button"
                       onClick={() =>
@@ -2813,273 +2821,6 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       })()}
 
       {/* MODAL: SERVICE DETAILS (PICTURES, VIDEOS, FULL INFO & ACTIONS) */}
-      {selectedService && (() => {
-        const svc = services.find((s) => s.id === selectedService.id) || selectedService;
-        const isOwner = !isGuest && svc.workerId === currentUser.id;
-        const serviceCfa = svc.priceCfa ?? (svc.priceSparks ? svc.priceSparks * 500 : undefined);
-        const rating = storage.getServiceRatingSummary(svc.id);
-        const skillsList = svc.skills.filter(
-          (sk) => sk.trim().toLowerCase() !== svc.jobTitle.trim().toLowerCase()
-        );
-
-        return (
-          <div
-            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={() => setSelectedService(null)}
-          >
-            <div
-              className="bg-white border border-[#EFE3DB] rounded-3xl max-w-lg w-full p-5 space-y-4 shadow-2xl max-h-[88vh] overflow-y-auto"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-start justify-between gap-3 border-b border-[#F2E7DF] pb-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <img
-                    src={svc.workerPhoto}
-                    alt={svc.workerName}
-                    className="w-12 h-12 rounded-2xl object-cover border border-[#E5D7CE] shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <h3 className="text-base font-black text-[#2D151E]">{svc.jobTitle}</h3>
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          svc.status === 'active'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-amber-50 text-amber-700 border border-amber-200'
-                        }`}
-                      >
-                        {svc.status === 'active'
-                          ? txText('active', 'actif')
-                          : svc.status === 'taken'
-                          ? txText('taken', 'réservé')
-                          : txText('inactive', 'inactif')}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#8A767E]">
-                      {svc.workerName} • {svc.town}
-                      {svc.quarter ? ` • ${svc.quarter}` : ''}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedService(null)}
-                  className="p-1.5 rounded-full hover:bg-[#FAF4F0] text-[#8A767E] hover:text-[#2D151E] cursor-pointer shrink-0"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 flex-wrap bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl px-3.5 py-2.5">
-                <div>
-                  <span className="text-[10px] font-bold uppercase text-[#8A767E] block">
-                    {txText('Rate', 'Tarif')}
-                  </span>
-                  <span className="text-sm font-black text-[#FF4A70]">
-                    {svc.pricingMode === 'fixed' && serviceCfa
-                      ? formatMoney(serviceCfa, currentUser)
-                      : txText('Per-Request Quote', 'Sur Devis')}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedService(null);
-                    handleOpenServiceReviews(svc);
-                  }}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 hover:underline cursor-pointer"
-                >
-                  <StarRatingDisplay rating={rating.average} count={rating.count} size={13} />
-                </button>
-              </div>
-
-              {svc.preferredEscrowPlan && (
-                <div className="flex items-center gap-2 text-xs font-bold px-3 py-2 rounded-2xl bg-emerald-50 text-emerald-800 border border-emerald-200">
-                  <ShieldCheck size={14} className="shrink-0" />
-                  <span>{ESCROW_LABELS_LOC[svc.preferredEscrowPlan].label}</span>
-                </div>
-              )}
-
-              <div>
-                <h4 className="text-xs font-extrabold text-[#2D151E] mb-1">
-                  {txText('About this service', 'À propos de ce service')}
-                </h4>
-                <p className="text-xs text-[#2D151E]/90 leading-relaxed whitespace-pre-line">
-                  {svc.description}
-                </p>
-              </div>
-
-              {skillsList.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {skillsList.map((sk) => (
-                    <span
-                      key={sk}
-                      className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E]"
-                    >
-                      {sk}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {(svc.portfolioPhotos.length > 0 || svc.portfolioVideos.length > 0) && (
-                <div className="space-y-2">
-                  <h4 className="text-xs font-extrabold text-[#2D151E]">
-                    {txText('Photos & Videos', 'Photos & Vidéos')} ({svc.portfolioPhotos.length + svc.portfolioVideos.length})
-                  </h4>
-                  {svc.portfolioPhotos.length > 0 && (
-                    <div className="grid grid-cols-3 gap-2">
-                      {svc.portfolioPhotos.map((p, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => setPreviewPhoto(p)}
-                          className="rounded-xl overflow-hidden border border-[#E5D7CE] cursor-pointer aspect-square"
-                        >
-                          <img
-                            src={p}
-                            alt={`Portfolio ${idx + 1}`}
-                            className="w-full h-full object-cover"
-                          />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {svc.portfolioVideos.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {svc.portfolioVideos.map((v, idx) => (
-                        <video
-                          key={`vid_${idx}`}
-                          src={v}
-                          controls
-                          className="w-full h-40 rounded-xl object-cover border border-[#E5D7CE] bg-black"
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#F2E7DF] flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedService(null);
-                    handleOpenServiceReviews(svc);
-                  }}
-                  className="py-1.5 px-3 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[11px] font-bold text-[#2D151E] inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Star size={12} className="text-amber-500" />
-                  <span>{txText('Reviews', 'Avis')} ({rating.count})</span>
-                </button>
-
-                <div className="flex items-center gap-1.5 ml-auto flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedService(null);
-                      handleOpenEscrowForService(svc);
-                    }}
-                    disabled={isOwner || svc.status !== 'active'}
-                    className="py-1.5 px-3 rounded-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <ShieldCheck size={12} />
-                    <span>{txText('Start Escrow', 'Démarrer Séquestre')}</span>
-                  </button>
-
-                  {isOwner ? (
-                    <>
-                      <select
-                        value={svc.status}
-                        onChange={(e) =>
-                          handleStatusChange(
-                            'service',
-                            svc.id,
-                            e.target.value as 'active' | 'inactive' | 'taken'
-                          )
-                        }
-                        className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-full px-2.5 py-1 text-[11px] font-bold text-[#2D151E]"
-                      >
-                        <option value="active">{txText('Active', 'Actif')}</option>
-                        <option value="taken">{txText('Booked / Taken', 'Réservé')}</option>
-                        <option value="inactive">{txText('Inactive', 'Inactif')}</option>
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedService(null);
-                          handleOpenListingChat('service', svc.id, svc.jobTitle, svc.workerId, svc.workerName);
-                        }}
-                        className="py-1.5 px-3 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/25 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <MessageSquare size={12} />
-                        <span>
-                          {txText('Chat', 'Discussion')} ({threads.filter((t) => t.listingId === svc.id).length})
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedService(null);
-                          handleOpenMediaEdit(svc);
-                        }}
-                        className="py-1.5 px-3 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[11px] font-bold text-[#2D151E] inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <ImageIcon size={12} className="text-[#FF4A70]" />
-                        <span>{txText('Edit service', 'Modifier')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedService(null);
-                          setDeletingService(svc);
-                        }}
-                        className="py-1.5 px-3 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Trash2 size={12} />
-                        <span>{txText('Delete', 'Supprimer')}</span>
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        disabled={svc.status !== 'active'}
-                        onClick={() => {
-                          setSelectedService(null);
-                          handleOpenListingChat('service', svc.id, svc.jobTitle, svc.workerId, svc.workerName);
-                        }}
-                        className="py-1.5 px-3 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/25 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
-                      >
-                        <MessageSquare size={12} />
-                        <span>{txText('Chat', 'Discussion')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={svc.status !== 'active'}
-                        onClick={() => {
-                          setSelectedService(null);
-                          handleStartInquiry(
-                            'service',
-                            svc.id,
-                            svc.jobTitle,
-                            svc.workerId,
-                            svc.workerName
-                          );
-                        }}
-                        className="py-1.5 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
-                      >
-                        {txText('Hire / Inquire', 'Contacter / Engager')}
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
       {/* MODAL: INQUIRY VOICE RECORDER */}
       {isInquiryVoiceOpen && activeThread && (
         <div className="fixed inset-0 z-60 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">

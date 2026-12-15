@@ -196,6 +196,106 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   return (
     <div id="profile-page-view" className="max-w-md mx-auto w-full px-4 py-4 space-y-3.5 pb-28 text-[#2D151E]">
       
+      {/* HERO PROFILE HEADER */}
+      <div className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white shadow-lg shadow-rose-500/25">
+        <div className="absolute -right-8 -top-10 w-36 h-36 rounded-full bg-white/10" />
+        <div className="absolute right-20 top-20 w-14 h-14 rounded-full bg-white/10" />
+        <div className="relative p-5">
+          <div className="flex items-start justify-between gap-2">
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-black/20 text-[10px] font-black uppercase tracking-wider">
+              {currentUser.registrationTier === 'full'
+                ? txText('Full profile', 'Profil complet')
+                : txText('Simple profile', 'Profil simple')}
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsEditing(!isEditing)}
+              className="py-1.5 px-3 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-sm text-[11px] font-bold transition flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <Edit3 size={12} />
+              <span>{isEditing ? txText('Close', 'Fermer') : txText('Edit', 'Modifier')}</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-3.5 mt-4">
+            <img
+              src={currentUser.profilePicture}
+              alt={currentUser.displayName}
+              className="w-20 h-20 rounded-full object-cover ring-4 ring-white/70 shadow-lg shrink-0"
+            />
+            <div className="min-w-0">
+              <h2 className="text-xl font-black leading-tight flex items-center gap-1.5 flex-wrap">
+                <span className="truncate">
+                  {currentUser.displayName}
+                  {currentUser.age ? `, ${currentUser.age}` : ''}
+                </span>
+                {hasVip && (
+                  <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-400 text-[#2D151E] text-[10px] font-black shrink-0">
+                    <Crown size={10} /> VIP
+                  </span>
+                )}
+              </h2>
+              <p className="text-xs font-bold text-white/90 font-mono">@{currentUser.username || 'member'}</p>
+              <p className="text-[11px] text-white/85 flex items-center gap-1 mt-0.5">
+                <MapPin size={11} />
+                <span>{currentUser.neighborhood ? `${currentUser.neighborhood}, ` : ''}{currentUser.town} • {currentUser.nationality || 'Cameroon'}</span>
+              </p>
+              <div className="mt-1.5">
+                {currentUser.kycStatus === 'approved' ? (
+                  <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
+                    currentUser.kycBadgeTier === 'gold' || hasVip
+                      ? 'bg-amber-400 text-[#2D151E]'
+                      : 'bg-sky-500 text-white'
+                  }`}>
+                    <ShieldCheck size={11} />
+                    <span>
+                      {currentUser.kycBadgeTier === 'gold' || hasVip
+                        ? txText('Gold Verified', 'Vérifié Or')
+                        : txText('Blue Verified', 'Vérifié Bleu')}
+                    </span>
+                  </span>
+                ) : currentUser.kycStatus === 'pending' ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                    <Clock size={11} /> {txText('KYC Under Review', 'KYC en cours d’examen')}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onOpenKYC}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white text-[#F73B66] text-[10px] font-extrabold cursor-pointer hover:opacity-90"
+                  >
+                    <ShieldCheck size={11} /> {txText('Verify ID', 'Vérifier mon ID')}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {currentUser.bio && (
+            <p className="mt-3.5 text-xs leading-relaxed text-white/90">{currentUser.bio}</p>
+          )}
+
+          <div className="mt-4 grid grid-cols-4 gap-1 rounded-2xl bg-black/15 backdrop-blur-sm p-2.5 text-center">
+            <div>
+              <p className="text-sm font-black tabular-nums">{weeklyViews.length}</p>
+              <p className="text-[9px] uppercase tracking-wider text-white/70 font-bold">{txText('Views', 'Vues')}</p>
+            </div>
+            <div>
+              <p className="text-sm font-black tabular-nums">{currentUser.photos.length}</p>
+              <p className="text-[9px] uppercase tracking-wider text-white/70 font-bold">{txText('Photos', 'Photos')}</p>
+            </div>
+            <div>
+              <p className="text-sm font-black tabular-nums">{currentUser.videos?.length || 0}</p>
+              <p className="text-[9px] uppercase tracking-wider text-white/70 font-bold">{txText('Videos', 'Vidéos')}</p>
+            </div>
+            <div>
+              <p className="text-sm font-black tabular-nums">{referrals.length}</p>
+              <p className="text-[9px] uppercase tracking-wider text-white/70 font-bold">{txText('Referrals', 'Parrainages')}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* 1. TOP PROFILE VIEWS / PROMO BANNER */}
       <div 
         onClick={() => {
@@ -205,7 +305,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             onOpenReferralPromo?.();
           }
         }}
-        className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[24px] p-4 text-center cursor-pointer hover:bg-[#EBDED6] transition shadow-2xs"
+        className="bg-white border border-[#EFE3DB] rounded-[22px] p-3.5 text-center cursor-pointer hover:border-[#FFB3C2] transition shadow-sm"
       >
         <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E] block mb-1">
           {txText('PROFILE VIEWS THIS WEEK', 'VUES DU PROFIL CETTE SEMAINE')}
@@ -236,7 +336,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       {/* 2. USER DETAILS PILL ROWS */}
       <div className="space-y-2.5">
         {/* ROW 1: FULL NAME */}
-        <div className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[22px] px-5 py-3.5 flex items-center justify-between">
+        <div className="bg-white border border-[#EFE3DB] rounded-[22px] shadow-sm px-5 py-3.5 flex items-center justify-between">
           <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
             {txText('FULL NAME', 'NOM COMPLET')}
           </span>
@@ -251,7 +351,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         {/* ROW 1B: @USERNAME */}
-        <div className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[22px] px-5 py-3.5 flex items-center justify-between">
+        <div className="bg-white border border-[#EFE3DB] rounded-[22px] shadow-sm px-5 py-3.5 flex items-center justify-between">
           <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
             {txText('USERNAME', 'PSEUDO')}
           </span>
@@ -261,7 +361,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         {/* ROW 1C: KYC ID VERIFICATION STATUS */}
-        <div className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[22px] px-5 py-3 flex items-center justify-between">
+        <div className="bg-white border border-[#EFE3DB] rounded-[22px] shadow-sm px-5 py-3 flex items-center justify-between">
           <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
             {txText('ID VERIFICATION (KYC)', 'VÉRIFICATION ID (KYC)')}
           </span>
@@ -294,7 +394,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         {/* ROW 2: PHONE */}
-        <div className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[22px] px-5 py-3.5 flex items-center justify-between">
+        <div className="bg-white border border-[#EFE3DB] rounded-[22px] shadow-sm px-5 py-3.5 flex items-center justify-between">
           <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
             {txText('PHONE', 'TÉLÉPHONE')}
           </span>
@@ -304,7 +404,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         {/* ROW 3: I WANT TO MEET */}
-        <div className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[22px] px-5 py-3.5 flex items-center justify-between">
+        <div className="bg-white border border-[#EFE3DB] rounded-[22px] shadow-sm px-5 py-3.5 flex items-center justify-between">
           <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
             {txText('I WANT TO MEET', 'JE CHERCHE')}
           </span>
@@ -320,7 +420,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         {/* ROW 4: EMAIL */}
-        <div className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[22px] px-5 py-3.5 flex items-center justify-between">
+        <div className="bg-white border border-[#EFE3DB] rounded-[22px] shadow-sm px-5 py-3.5 flex items-center justify-between">
           <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
             EMAIL
           </span>
@@ -330,7 +430,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         {/* ROW 5: LANGUAGE / LANGUE PILL SWITCH */}
-        <div className="bg-[#F2E7DF] border border-[#E9DDD5] rounded-[22px] px-5 py-3 flex items-center justify-between">
+        <div className="bg-white border border-[#EFE3DB] rounded-[22px] shadow-sm px-5 py-3 flex items-center justify-between">
           <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
             {txText('LANGUAGE / LANGUE', 'LANGUE / LANGUAGE')}
           </span>
@@ -493,32 +593,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       {/* 4. EXPANDABLE PROFILE & MEDIA CONTROLS */}
       <div className="pt-2">
         <div className="bg-white/80 border border-[#E8DDD4] rounded-[26px] p-4 space-y-3 shadow-sm">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <img 
-                src={currentUser.profilePicture} 
-                alt={currentUser.displayName} 
-                className="w-12 h-12 rounded-2xl object-cover border border-[#E8DDD4]"
-              />
-              <div>
-                <h4 className="text-sm font-bold text-[#2D151E]">
-                  {currentUser.displayName}, {currentUser.age}
-                </h4>
-                <p className="text-[11px] text-[#8A767E]">
-                  📍 {currentUser.town} • {currentUser.photos.length}/7 photos • {currentUser.videos?.length || 0}/2 {txText('videos', 'vidéos')}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setIsEditing(!isEditing)}
-              className="py-1.5 px-3 rounded-xl bg-[#F2E7DF] hover:bg-[#EBDED6] text-[#2D151E] text-xs font-bold transition flex items-center gap-1 cursor-pointer"
-            >
-              <Edit3 size={13} />
-              <span>{isEditing ? txText('Close', 'Fermer') : txText('Edit', 'Modifier')}</span>
-            </button>
-          </div>
+          <h4 className="text-sm font-extrabold text-[#2D151E] flex items-center gap-1.5">
+            <Camera size={14} className="text-[#FF4A70]" />
+            <span>{txText('Voice & Media', 'Voix & Médias')}</span>
+          </h4>
 
           {/* Registration Voice Playback */}
           <div className="pt-2 border-t border-[#F0E2DA]">

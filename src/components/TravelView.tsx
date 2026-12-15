@@ -116,8 +116,8 @@ export const TravelView: React.FC<TravelViewProps> = ({
       short: lang === 'fr' ? 'Séquestre : Paliers' : 'Escrow: Milestone Lock',
       desc:
         lang === 'fr'
-          ? 'Tarif réservé sous séquestre et libéré selon l’avancement vérifié.'
-          : 'Fare reserved in escrow and released per verified trip milestones.'
+          ? 'Envoyez le montant total au portefeuille du prestataire. Il peut le voir mais ne peut pas l’utiliser tant que vous ne l’approuvez pas.'
+          : "Send the full amount to service provider's wallet. He can see it but can't use the money till you approve."
     }
   };
 

@@ -68,7 +68,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const [lastMatchedUser, setLastMatchedUser] = useState<UserProfile | null>(null);
   const [feedbackToast, setFeedbackToast] = useState<{ id: number; type: 'greeting' | 'like' | 'removed'; title: string; subtitle?: string } | null>(null);
   const [likedProfileIds, setLikedProfileIds] = useState<Set<string>>(new Set());
-  const [showOnboardingHints, setShowOnboardingHints] = useState<boolean>(() => !currentUser.hasSeenDiscoverHints);
+  const hintsSeenKey = `judmispark_discover_hints_seen_${currentUser.id}`;
+  const [showOnboardingHints, setShowOnboardingHints] = useState<boolean>(() => {
+    try {
+      return !currentUser.hasSeenDiscoverHints && localStorage.getItem(hintsSeenKey) !== '1';
+    } catch {
+      return !currentUser.hasSeenDiscoverHints;
+    }
+  });
 
   const clickTimerRef = useRef<NodeJS.Timeout | null>(null);
   const lastTapTimeRef = useRef<number>(0);
@@ -76,6 +83,11 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const dismissOnboardingHints = () => {
     if (!showOnboardingHints) return;
     setShowOnboardingHints(false);
+    try {
+      localStorage.setItem(hintsSeenKey, '1');
+    } catch {
+      // Ignore storage failures; the server-side flag still persists.
+    }
     if (!currentUser.hasSeenDiscoverHints) {
       const updated = { ...currentUser, hasSeenDiscoverHints: true };
       storage.updateUser(updated);

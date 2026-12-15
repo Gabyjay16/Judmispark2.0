@@ -2853,8 +2853,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       : '3. Upfront Credit (Locked Wallet)',
                   desc:
                     lang === 'fr'
-                      ? '100% affiché dans le portefeuille du prestataire mais bloqué jusqu’à validation.'
-                      : '100% credited to worker wallet immediately, locked until client approval.'
+                      ? 'Envoyez le montant total au portefeuille du prestataire. Il peut le voir mais ne peut pas l’utiliser tant que vous ne l’approuvez pas.'
+                      : "Send the full amount to service provider's wallet. He can see it but can't use the money till you approve."
                 }
               ].map((p) => (
                 <button
