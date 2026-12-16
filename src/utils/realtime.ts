@@ -48,6 +48,17 @@ export type CallSignalMessage =
       type: 'call:unavailable';
       callId: string;
       toUserId: string;
+    }
+  | {
+      // Mid-call invite: "also connect to this person" (mesh conferencing).
+      // callId is the original (group) call id.
+      type: 'call:add-peer';
+      callId: string;
+      fromUserId: string;
+      toUserId: string;
+      newPeerId: string;
+      newPeerName: string;
+      newPeerPhoto: string;
     };
 
 type Listener = () => void;

@@ -256,6 +256,35 @@ test('renegotiation offer for an existing call does not push-ring again', async 
   assert.ok(!db.executed.some(({ sql }) => sql.includes('INSERT INTO push_notifications')));
 });
 
+test('add-peer signal is stored for the existing participant without push-ringing', async () => {
+  const db = makeDb({ recipient: recipientRow });
+  const response = await postSignal({
+    request: post({
+      type: 'call:add-peer',
+      callId: CALL_ID,
+      toUserId: 'usr_2',
+      newPeerId: 'usr_3',
+      newPeerName: 'Third Person',
+      newPeerPhoto: 'https://example.test/p.jpg'
+    }),
+    env: { DB: db }
+  });
+  assert.equal(response.status, 201);
+  const insert = db.executed.find(({ sql }) => sql.includes('INSERT INTO call_signals'));
+  assert.ok(insert);
+  assert.equal(insert.values[1], 'add-peer');
+  const payload = JSON.parse(insert.values[4]);
+  assert.equal(payload.newPeerId, 'usr_3');
+  assert.equal(payload.newPeerName, 'Third Person');
+  assert.ok(!db.executed.some(({ sql }) => sql.includes('INSERT INTO push_notifications')));
+
+  const missingPeer = await postSignal({
+    request: post({ type: 'call:add-peer', callId: CALL_ID, toUserId: 'usr_2' }),
+    env: { DB: makeDb({ recipient: recipientRow }) }
+  });
+  assert.equal(missingPeer.status, 400);
+});
+
 test('offer creates a ringing call-history row from the authenticated caller', async () => {
   const db = makeDb({ recipient: recipientRow });
   const response = await postSignal({

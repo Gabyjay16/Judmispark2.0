@@ -1,4 +1,4 @@
-export const SIGNAL_TYPES = new Set(['offer', 'answer', 'ice', 'end', 'reject']);
+export const SIGNAL_TYPES = new Set(['offer', 'answer', 'ice', 'end', 'reject', 'add-peer']);
 export const SIGNAL_RETENTION_MS = 10 * 60 * 1000;
 
 const CALL_ID_PATTERN = /^call_[A-Za-z0-9_-]{8,80}$/;
@@ -66,6 +66,23 @@ export function sanitizeCallSignal(body) {
     const candidate = sanitizeCandidate(body.candidate);
     if (!candidate) return { error: 'Invalid ICE candidate.' };
     return { callId, toUserId, type, payload: { candidate } };
+  }
+
+  if (type === 'add-peer') {
+    // Mid-call "add someone": tells an existing participant which new person
+    // to also connect to (mesh). callId carries the group (original) call.
+    const newPeerId = typeof body.newPeerId === 'string' ? body.newPeerId.trim().slice(0, 200) : '';
+    if (!newPeerId) return { error: 'Choose who to add.' };
+    return {
+      callId,
+      toUserId,
+      type,
+      payload: {
+        newPeerId,
+        newPeerName: typeof body.newPeerName === 'string' ? body.newPeerName.slice(0, 100) : '',
+        newPeerPhoto: typeof body.newPeerPhoto === 'string' ? body.newPeerPhoto.slice(0, 500) : ''
+      }
+    };
   }
 
   return { callId, toUserId, type, payload: {} };

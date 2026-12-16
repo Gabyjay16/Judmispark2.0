@@ -556,12 +556,10 @@ export default function App() {
         }
         setActiveCall((prev) => {
           if (prev && prev.callId !== signal.callId) {
-            void realtime.sendCallSignal({
-              type: 'call:reject',
-              callId: signal.callId,
-              fromUserId: currentUser.id,
-              toUserId: signal.fromUserId
-            });
+            // Another call leg while one is on screen. Don't reject it as
+            // "busy": the call modal queues offers from people adding this
+            // user to an ongoing call and joins them once answered. A truly
+            // separate caller simply times out unanswered.
             return prev;
           }
           if (prev && prev.callId === signal.callId) {

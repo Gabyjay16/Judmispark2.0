@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { UserProfile } from '../types';
-import { realtime } from '../utils/realtime';
+import { realtime, CallSignalMessage } from '../utils/realtime';
 import { ringtones } from '../utils/ringtones';
+import { storage } from '../utils/storage';
 import { useTranslation } from '../utils/i18n';
 import {
   Mic,
@@ -11,6 +12,7 @@ import {
   Video,
   VideoOff,
   Volume2,
+  UserPlus,
   X,
   AlertCircle
 } from 'lucide-react';
@@ -25,6 +27,26 @@ interface WebRTCCallModalProps {
   initialOffer?: RTCSessionDescriptionInit;
   onClose: () => void;
 }
+
+interface PeerInfo {
+  userId: string;
+  displayName: string;
+  profilePicture: string;
+  status: 'ringing' | 'connecting' | 'connected' | 'failed';
+}
+
+interface PeerSession {
+  userId: string;
+  pairCallId: string;
+  displayName: string;
+  profilePicture: string;
+  isPrimary: boolean;
+  pc: RTCPeerConnection | null;
+  pendingIce: RTCIceCandidateInit[];
+  connectTimer: ReturnType<typeof setTimeout> | null;
+}
+
+type OfferSignal = Extract<CallSignalMessage, { type: 'call:offer' }>;
 
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
@@ -62,6 +84,10 @@ async function fetchIceServers(): Promise<RTCIceServer[]> {
   return iceServersPromise;
 }
 
+function newPairCallId() {
+  return `call_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
 export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   currentUser,
   peerUser,
@@ -76,9 +102,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   const isFr = lang === 'fr';
   const txText = (en: string, fr: string) => (isFr ? fr : en);
 
-  const [status, setStatus] = useState<'ringing' | 'connecting' | 'connected' | 'ended' | 'error'>(
-    mode === 'incoming' ? 'ringing' : 'ringing'
-  );
+  const [status, setStatus] = useState<'ringing' | 'connecting' | 'connected' | 'ended' | 'error'>('ringing');
   const [statusNote, setStatusNote] = useState<string>(
     mode === 'incoming'
       ? txText(
@@ -90,14 +114,20 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   const [isMuted, setIsMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(callType === 'audio');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  // Effective media type can upgrade mid-call (audio -> video switch).
+  const [effectiveCallType, setEffectiveCallType] = useState<'audio' | 'video'>(callType);
+  const [isSpeakerOn, setIsSpeakerOn] = useState(false);
+  const [showAddPicker, setShowAddPicker] = useState(false);
+  const [primaryLeft, setPrimaryLeft] = useState(false);
+  const [peers, setPeers] = useState<PeerInfo[]>([
+    { userId: peerUser.id, displayName: peerUser.displayName, profilePicture: peerUser.profilePicture, status: 'ringing' }
+  ]);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
-  const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
-  const remoteStreamRef = useRef<MediaStream | null>(null);
   const cleanedUpRef = useRef(false);
   // True once the callee has answered. The no-answer timer and the media
   // watchdog need this to tell "never picked up" apart from "picked up but
@@ -106,6 +136,21 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   const iceRestartAttemptedRef = useRef(false);
   const mediaWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Multi-peer (mesh) bookkeeping. Each pair of participants has its own
+  // RTCPeerConnection + pair call id; the primary (original) peer keeps the
+  // prop callId and the classic single-peer UI path.
+  const sessionsRef = useRef(new Map<string, PeerSession>());
+  const sessionsByCallRef = useRef(new Map<string, PeerSession>());
+  const peersRef = useRef<PeerInfo[]>(peers);
+  const peerStreamsRef = useRef(new Map<string, MediaStream>());
+  const tileVideoRefs = useRef(new Map<string, HTMLVideoElement | null>());
+  const tileAudioRefs = useRef(new Map<string, HTMLAudioElement | null>());
+  const queuedJoinOffersRef = useRef<OfferSignal[]>([]);
+  const orphanIceRef = useRef(new Map<string, RTCIceCandidateInit[]>());
+  const effectiveCallTypeRef = useRef<'audio' | 'video'>(callType);
+  const isSpeakerRef = useRef(false);
+  const showGridRef = useRef(false);
+
   const clearMediaWatchdog = () => {
     if (mediaWatchdogRef.current) {
       clearTimeout(mediaWatchdogRef.current);
@@ -113,16 +158,84 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
     }
   };
 
+  const setPeersBoth = (updater: (prev: PeerInfo[]) => PeerInfo[]) => {
+    setPeers((prev) => {
+      const next = updater(prev);
+      peersRef.current = next;
+      return next;
+    });
+  };
+
+  const upsertPeer = (info: PeerInfo) => {
+    setPeersBoth((prev) => {
+      const existing = prev.find((p) => p.userId === info.userId);
+      if (!existing) return [...prev, info];
+      return prev.map((p) => (p.userId === info.userId ? { ...p, ...info } : p));
+    });
+  };
+
+  const updatePeerStatus = (userId: string, status: PeerInfo['status']) => {
+    setPeersBoth((prev) => prev.map((p) => (p.userId === userId ? { ...p, status } : p)));
+  };
+
+  const removePeer = (userId: string) => {
+    setPeersBoth((prev) => prev.filter((p) => p.userId !== userId));
+  };
+
+  const getOrCreateSession = (info: { userId: string; displayName: string; profilePicture: string }, pairCallId: string, isPrimary: boolean): PeerSession => {
+    const existing = sessionsRef.current.get(info.userId);
+    if (existing) return existing;
+    const orphaned = orphanIceRef.current.get(pairCallId) || [];
+    orphanIceRef.current.delete(pairCallId);
+    const session: PeerSession = {
+      userId: info.userId,
+      pairCallId,
+      displayName: info.displayName,
+      profilePicture: info.profilePicture,
+      isPrimary,
+      pc: null,
+      pendingIce: [...orphaned],
+      connectTimer: null
+    };
+    sessionsRef.current.set(info.userId, session);
+    sessionsByCallRef.current.set(pairCallId, session);
+    return session;
+  };
+
+  const primarySession = () =>
+    getOrCreateSession(
+      { userId: peerUser.id, displayName: peerUser.displayName, profilePicture: peerUser.profilePicture },
+      callId,
+      true
+    );
+
+  const closeSessionPc = (session: PeerSession) => {
+    if (session.connectTimer) {
+      clearTimeout(session.connectTimer);
+      session.connectTimer = null;
+    }
+    try {
+      session.pc?.close();
+    } catch {
+      // Ignore
+    }
+    session.pc = null;
+    if (session.isPrimary) pcRef.current = null;
+    sessionsRef.current.delete(session.userId);
+    sessionsByCallRef.current.delete(session.pairCallId);
+    peerStreamsRef.current.delete(session.userId);
+  };
+
   const cleanupMediaAndPc = () => {
     ringtones.stop();
     clearMediaWatchdog();
     if (cleanedUpRef.current) return;
     cleanedUpRef.current = true;
-    try {
-      pcRef.current?.close();
-    } catch {
-      // Ignore
+    for (const session of Array.from(sessionsRef.current.values())) {
+      closeSessionPc(session);
     }
+    sessionsRef.current.clear();
+    sessionsByCallRef.current.clear();
     pcRef.current = null;
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((track) => track.stop());
@@ -136,46 +249,111 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
     }
   };
 
-  // Some browsers (notably mobile Safari/Chrome with unified-plan) can fire
-  // ontrack with an empty event.streams array. The previous code returned
-  // early in that case, so the remote audio track was never attached to any
-  // element and the call looked connected but was silent. Always build a
-  // stream from the track itself and explicitly play it.
-  const playRemoteAudio = () => {
-    const el = remoteAudioRef.current;
+  // --- Speaker routing (best effort via setSinkId) -------------------------
+  // Default is the earpiece. Some browsers expose a named "speaker" output;
+  // where they don't, setSinkId('') leaves the platform default routing.
+  const applySinkToEl = async (el: HTMLAudioElement | HTMLVideoElement | null | undefined, deviceId: string) => {
+    if (!el) return;
+    const anyEl = el as unknown as { setSinkId?: (id: string) => Promise<void> };
+    if (typeof anyEl.setSinkId !== 'function') return;
+    try {
+      await anyEl.setSinkId(deviceId);
+    } catch {
+      // Routing control is best-effort across browsers.
+    }
+  };
+
+  const applySpeaker = async (on: boolean) => {
+    let deviceId = '';
+    if (on) {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const outputs = devices.filter((d) => d.kind === 'audiooutput');
+        const speaker = outputs.find((d) => /speaker/i.test(d.label || ''));
+        const chosen = speaker || outputs.find((d) => d.deviceId);
+        if (chosen) deviceId = chosen.deviceId;
+      } catch {
+        // Keep default routing.
+      }
+    }
+    const els: Array<HTMLAudioElement | HTMLVideoElement | null | undefined> = [
+      remoteAudioRef.current,
+      ...Array.from(tileAudioRefs.current.values())
+    ];
+    for (const el of els) void applySinkToEl(el, deviceId);
+  };
+
+  const playEl = (el: HTMLMediaElement | null | undefined) => {
     if (!el) return;
     el.muted = false;
-    el.volume = 1;
+    if ('volume' in el) (el as HTMLAudioElement).volume = 1;
     void el.play().catch(() => {
       // Retried on the next track / when the connection completes.
     });
   };
 
-  const attachRemoteTrack = (track: MediaStreamTrack) => {
-    if (!remoteStreamRef.current) remoteStreamRef.current = new MediaStream();
-    const stream = remoteStreamRef.current;
-    if (!stream.getTracks().includes(track)) stream.addTrack(track);
-
-    track.onunmute = () => playRemoteAudio();
-
-    if (track.kind === 'video' && remoteVideoRef.current) {
-      remoteVideoRef.current.srcObject = stream;
-      void remoteVideoRef.current.play().catch(() => undefined);
-    }
-    if (track.kind === 'audio') {
-      // Real media is arriving — any ringing must be over.
-      ringtones.stop();
-      // Attach the accumulated stream (not just this event's stream) so both
-      // audio and video tracks end up on the right elements.
-      if (remoteAudioRef.current) remoteAudioRef.current.srcObject = stream;
-      if (callType === 'audio') playRemoteAudio();
+  const playPeerAudio = (userId: string) => {
+    if (showGridRef.current) {
+      playEl(tileAudioRefs.current.get(userId));
+    } else {
+      playEl(remoteAudioRef.current);
     }
   };
 
-  const createPeerConnection = async (stream: MediaStream) => {
+  const attachStreamToElements = (userId: string, stream: MediaStream) => {
+    if (showGridRef.current) {
+      const videoEl = tileVideoRefs.current.get(userId);
+      if (videoEl) {
+        videoEl.srcObject = stream;
+        void videoEl.play().catch(() => undefined);
+      }
+      const audioEl = tileAudioRefs.current.get(userId);
+      if (audioEl) {
+        audioEl.srcObject = stream;
+        playEl(audioEl);
+        void applySpeaker(isSpeakerRef.current);
+      }
+      return;
+    }
+    if (userId !== peerUser.id) return;
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.srcObject = stream;
+      void remoteVideoRef.current.play().catch(() => undefined);
+    }
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = stream;
+      playEl(remoteAudioRef.current);
+      void applySpeaker(isSpeakerRef.current);
+    }
+  };
+
+  // Some browsers (notably mobile Safari/Chrome with unified-plan) can fire
+  // ontrack with an empty event.streams array. The previous code returned
+  // early in that case, so the remote audio track was never attached to any
+  // element and the call looked connected but was silent. Always build a
+  // stream from the track itself and explicitly play it.
+  const attachRemoteTrack = (userId: string, track: MediaStreamTrack) => {
+    let stream = peerStreamsRef.current.get(userId);
+    if (!stream) {
+      stream = new MediaStream();
+      peerStreamsRef.current.set(userId, stream);
+    }
+    if (!stream.getTracks().includes(track)) stream.addTrack(track);
+
+    track.onunmute = () => playPeerAudio(userId);
+
+    if (track.kind === 'audio') {
+      // Real media is arriving — any ringing must be over.
+      ringtones.stop();
+    }
+    attachStreamToElements(userId, stream);
+  };
+
+  const createPcForSession = async (session: PeerSession, stream: MediaStream) => {
     const iceServers = await fetchIceServers();
     const pc = new RTCPeerConnection({ iceServers });
-    pcRef.current = pc;
+    session.pc = pc;
+    if (session.isPrimary) pcRef.current = pc;
 
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
@@ -183,9 +361,9 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
       if (event.candidate) {
         void realtime.sendCallSignal({
           type: 'call:ice',
-          callId,
+          callId: session.pairCallId,
           fromUserId: currentUser.id,
-          toUserId: peerUser.id,
+          toUserId: session.userId,
           candidate: event.candidate.toJSON()
         });
       }
@@ -195,29 +373,41 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
       // Prefer the event stream when present, but never drop the track.
       const eventStream = event.streams && event.streams[0];
       if (eventStream && event.track) {
-        if (!remoteStreamRef.current) remoteStreamRef.current = eventStream;
-        else if (!remoteStreamRef.current.getTracks().includes(event.track)) {
-          remoteStreamRef.current.addTrack(event.track);
-        }
+        const existing = peerStreamsRef.current.get(session.userId);
+        if (!existing) peerStreamsRef.current.set(session.userId, eventStream);
+        else if (!existing.getTracks().includes(event.track)) existing.addTrack(event.track);
       }
-      attachRemoteTrack(event.track);
+      attachRemoteTrack(session.userId, event.track);
     };
 
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'connected') {
-        clearMediaWatchdog();
+        if (session.connectTimer) {
+          clearTimeout(session.connectTimer);
+          session.connectTimer = null;
+        }
+        updatePeerStatus(session.userId, 'connected');
         ringtones.stop();
-        playRemoteAudio();
-        setStatus('connected');
-        setStatusNote(txText('Connected', 'Connecté'));
+        playPeerAudio(session.userId);
+        if (session.isPrimary) {
+          clearMediaWatchdog();
+          setStatus('connected');
+          setStatusNote(txText('Connected', 'Connecté'));
+        }
       } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
-        setStatusNote(txText('Connection lost', 'Connexion perdue'));
+        updatePeerStatus(session.userId, 'failed');
+        if (session.isPrimary) {
+          setStatusNote(txText('Connection lost', 'Connexion perdue'));
+        }
+      } else if (pc.connectionState === 'connecting') {
+        updatePeerStatus(session.userId, 'connecting');
       }
     };
 
     pc.oniceconnectionstatechange = () => {
-      // Surface a dead network path instead of a silent "connected" screen.
-      // Answer alone is not proof of audio: if ICE fails, no media flows.
+      // Surface a dead network path instead of a silent "connected" screen
+      // (primary peer only — added peers show their own tile status).
+      if (!session.isPrimary) return;
       if (pc.iceConnectionState === 'failed') {
         setStatusNote(
           txText(
@@ -226,16 +416,20 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
           )
         );
       } else if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
-        playRemoteAudio();
+        playPeerAudio(session.userId);
       }
     };
 
     return pc;
   };
 
-  const flushPendingIce = async (pc: RTCPeerConnection) => {
-    while (pendingIceRef.current.length > 0) {
-      const candidate = pendingIceRef.current.shift();
+  const createPeerConnection = async (stream: MediaStream) => createPcForSession(primarySession(), stream);
+
+  const flushSessionIce = async (session: PeerSession) => {
+    const pc = session.pc;
+    if (!pc) return;
+    while (session.pendingIce.length > 0) {
+      const candidate = session.pendingIce.shift();
       if (candidate) {
         try {
           await pc.addIceCandidate(new RTCIceCandidate(candidate));
@@ -246,18 +440,87 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
     }
   };
 
+  const flushPendingIce = async (pc: RTCPeerConnection) => {
+    const session = primarySession();
+    session.pc = pc;
+    await flushSessionIce(session);
+  };
+
+  const sendOfferTo = async (session: PeerSession, offerCallType: 'audio' | 'video') => {
+    const pc = session.pc;
+    if (!pc) return false;
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    return realtime.sendCallSignal({
+      type: 'call:offer',
+      callId: session.pairCallId,
+      conversationId,
+      fromUserId: currentUser.id,
+      fromUserName: currentUser.displayName,
+      fromUserPhoto: currentUser.profilePicture,
+      toUserId: session.userId,
+      callType: offerCallType,
+      sdp: offer
+    });
+  };
+
+  const startJoinConnectTimer = (session: PeerSession) => {
+    if (session.connectTimer) clearTimeout(session.connectTimer);
+    session.connectTimer = setTimeout(() => {
+      session.connectTimer = null;
+      const pc = session.pc;
+      if (!pc || pc.connectionState === 'connected' || pc.connectionState === 'closed') return;
+      setStatusNote(txText(`${session.displayName} couldn't join (network).`, `${session.displayName} n’a pas pu rejoindre (réseau).`));
+      closeSessionPc(session);
+      removePeer(session.userId);
+    }, 45_000);
+  };
+
+  const ensureCameraTrack = async (): Promise<boolean> => {
+    const stream = localStreamRef.current;
+    if (!stream) return false;
+    if (stream.getVideoTracks().length > 0) return true;
+    try {
+      const camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+      const track = camStream.getVideoTracks()[0];
+      if (!track) return false;
+      stream.addTrack(track);
+      for (const session of sessionsRef.current.values()) {
+        if (session.pc && !session.pc.getSenders().some((s) => s.track === track)) {
+          try {
+            session.pc.addTrack(track, stream);
+          } catch {
+            // PC may be closed; renegotiation will surface it.
+          }
+        }
+      }
+      attachLocalPreview(stream);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const setVideoMode = () => {
+    effectiveCallTypeRef.current = 'video';
+    setEffectiveCallType('video');
+    setIsCameraOff(false);
+  };
+
   // If the call was answered but no media path forms (no 'connected' state),
   // the caller tries ONE ICE restart (fresh candidates, e.g. via TURN relay)
   // and otherwise ends the call with an honest network message instead of
   // the old behavior: fake "connected" UI, then a "No answer" kill at 45s.
   const giveUpConnecting = () => {
     clearMediaWatchdog();
-    void realtime.sendCallSignal({
-      type: 'call:end',
-      callId,
-      fromUserId: currentUser.id,
-      toUserId: peerUser.id
-    });
+    for (const session of Array.from(sessionsRef.current.values())) {
+      void realtime.sendCallSignal({
+        type: 'call:end',
+        callId: session.pairCallId,
+        fromUserId: currentUser.id,
+        toUserId: session.userId
+      });
+    }
     setStatus('ended');
     setStatusNote(
       txText(
@@ -270,7 +533,8 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   };
 
   const restartIceAsCaller = async () => {
-    const pc = pcRef.current;
+    const session = primarySession();
+    const pc = session.pc;
     if (!pc || pc.signalingState === 'closed') return;
     try {
       pc.restartIce();
@@ -278,13 +542,13 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
       await pc.setLocalDescription(offer);
       await realtime.sendCallSignal({
         type: 'call:offer',
-        callId,
+        callId: session.pairCallId,
         conversationId,
         fromUserId: currentUser.id,
         fromUserName: currentUser.displayName,
         fromUserPhoto: currentUser.profilePicture,
-        toUserId: peerUser.id,
-        callType,
+        toUserId: session.userId,
+        callType: effectiveCallTypeRef.current,
         sdp: offer
       });
     } catch {
@@ -306,6 +570,208 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
       }
       giveUpConnecting();
     }, delayMs);
+  };
+
+  const findUser = (userId: string, fallbackName = '', fallbackPhoto = ''): UserProfile => {
+    const found = storage.getUsers().find((u) => u.id === userId);
+    if (found) return found;
+    return {
+      id: userId,
+      displayName: fallbackName || 'Member',
+      profilePicture: fallbackPhoto || ''
+    } as UserProfile;
+  };
+
+  // Renegotiate an existing pair connection: an ICE-restart offer, or a
+  // switch-to-video offer (the receiver adds its camera before answering).
+  const renegotiateSession = async (session: PeerSession, signal: OfferSignal) => {
+    const pc = session.pc;
+    if (!pc || pc.signalingState === 'closed') return;
+    try {
+      if (signal.callType === 'video' && effectiveCallTypeRef.current !== 'video') {
+        const haveCamera = await ensureCameraTrack();
+        if (haveCamera) setVideoMode();
+      }
+      await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await realtime.sendCallSignal({
+        type: 'call:answer',
+        callId: session.pairCallId,
+        fromUserId: currentUser.id,
+        toUserId: session.userId,
+        sdp: answer
+      });
+      await flushSessionIce(session);
+      if (session.isPrimary && pc.connectionState !== 'connected') {
+        updatePeerStatus(session.userId, 'connecting');
+      }
+    } catch {
+      // Keep the existing connection attempt; the watchdog decides.
+    }
+  };
+
+  // A new participant joining this (already answered) call sends us their
+  // offer directly: create our pair leg to them and answer automatically —
+  // consent was given when this call was accepted.
+  const joinFromOffer = async (signal: OfferSignal) => {
+    const stream = localStreamRef.current;
+    if (!stream) return;
+    if (sessionsRef.current.has(signal.fromUserId)) {
+      // Already connected to this person on another pair leg — a duplicate
+      // offer must not renegotiate over the live connection.
+      return;
+    }
+    const person = findUser(signal.fromUserId, signal.fromUserName, signal.fromUserPhoto);
+    const session = getOrCreateSession(
+      { userId: person.id, displayName: person.displayName, profilePicture: person.profilePicture },
+      signal.callId,
+      false
+    );
+    upsertPeer({ userId: person.id, displayName: person.displayName, profilePicture: person.profilePicture, status: 'connecting' });
+    try {
+      const pc = await createPcForSession(session, stream);
+      if (signal.callType === 'video' && effectiveCallTypeRef.current !== 'video') {
+        const haveCamera = await ensureCameraTrack();
+        if (haveCamera) setVideoMode();
+      }
+      await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await realtime.sendCallSignal({
+        type: 'call:answer',
+        callId: session.pairCallId,
+        fromUserId: currentUser.id,
+        toUserId: session.userId,
+        sdp: answer
+      });
+      await flushSessionIce(session);
+      startJoinConnectTimer(session);
+    } catch {
+      // The join timer cleans the tile up if media never forms.
+    }
+  };
+
+  // Another participant added someone new: connect to them as well (mesh).
+  const handleAddPeerSignal = async (signal: Extract<CallSignalMessage, { type: 'call:add-peer' }>) => {
+    const stream = localStreamRef.current;
+    if (!stream || sessionsRef.current.has(signal.newPeerId)) return;
+    const person = findUser(signal.newPeerId, signal.newPeerName, signal.newPeerPhoto);
+    const session = getOrCreateSession(
+      { userId: person.id, displayName: person.displayName, profilePicture: person.profilePicture },
+      newPairCallId(),
+      false
+    );
+    upsertPeer({ userId: person.id, displayName: person.displayName, profilePicture: person.profilePicture, status: 'ringing' });
+    try {
+      await createPcForSession(session, stream);
+      await sendOfferTo(session, effectiveCallTypeRef.current);
+      startJoinConnectTimer(session);
+    } catch {
+      // The join timer cleans the tile up if they never answer.
+    }
+  };
+
+  const addParticipant = async (person: UserProfile) => {
+    setShowAddPicker(false);
+    const stream = localStreamRef.current;
+    if (!stream || sessionsRef.current.has(person.id)) return;
+    const others = peersRef.current.filter((p) => p.userId !== person.id);
+    const session = getOrCreateSession(
+      { userId: person.id, displayName: person.displayName, profilePicture: person.profilePicture },
+      newPairCallId(),
+      false
+    );
+    upsertPeer({ userId: person.id, displayName: person.displayName, profilePicture: person.profilePicture, status: 'ringing' });
+    try {
+      await createPcForSession(session, stream);
+      await sendOfferTo(session, effectiveCallTypeRef.current);
+      startJoinConnectTimer(session);
+    } catch {
+      // The join timer cleans the tile up if they never answer.
+    }
+    // Tell everyone already in the call to connect to the new person too.
+    for (const other of others) {
+      void realtime.sendCallSignal({
+        type: 'call:add-peer',
+        callId,
+        fromUserId: currentUser.id,
+        toUserId: other.userId,
+        newPeerId: person.id,
+        newPeerName: person.displayName,
+        newPeerPhoto: person.profilePicture || ''
+      });
+    }
+    setStatusNote(txText(`Adding ${person.displayName}…`, `Ajout de ${person.displayName}…`));
+  };
+
+  const switchToVideo = async () => {
+    if (effectiveCallTypeRef.current === 'video') return;
+    const haveCamera = await ensureCameraTrack();
+    if (!haveCamera) {
+      setStatusNote(
+        txText('Camera unavailable or permission denied.', 'Caméra indisponible ou autorisation refusée.')
+      );
+      return;
+    }
+    setVideoMode();
+    for (const session of Array.from(sessionsRef.current.values())) {
+      if (!session.pc) continue;
+      try {
+        const offer = await session.pc.createOffer();
+        await session.pc.setLocalDescription(offer);
+        void realtime.sendCallSignal({
+          type: 'call:offer',
+          callId: session.pairCallId,
+          conversationId,
+          fromUserId: currentUser.id,
+          fromUserName: currentUser.displayName,
+          fromUserPhoto: currentUser.profilePicture,
+          toUserId: session.userId,
+          callType: 'video',
+          sdp: offer
+        });
+      } catch {
+        // The other side keeps the audio leg if renegotiation fails.
+      }
+    }
+  };
+
+  const handlePeerGone = (session: PeerSession, kind: 'left' | 'declined') => {
+    const wasPrimary = session.isPrimary;
+    closeSessionPc(session);
+    removePeer(session.userId);
+    const remaining = peersRef.current;
+    if (wasPrimary) {
+      if (remaining.length > 0) {
+        setPrimaryLeft(true);
+        setStatusNote(
+          kind === 'declined'
+            ? txText(`${session.displayName} declined the call.`, `${session.displayName} a refusé l’appel.`)
+            : txText(`${session.displayName} left the call.`, `${session.displayName} a quitté l’appel.`)
+        );
+        return;
+      }
+      setStatus('ended');
+      setStatusNote(
+        kind === 'declined'
+          ? txText(`${session.displayName} declined the call.`, `${session.displayName} a refusé l’appel.`)
+          : txText('Call ended', 'Appel terminé')
+      );
+      cleanupMediaAndPc();
+      setTimeout(onClose, kind === 'declined' ? 1400 : 900);
+      return;
+    }
+    setStatusNote(
+      kind === 'declined'
+        ? txText(`${session.displayName} declined.`, `${session.displayName} a refusé.`)
+        : txText(`${session.displayName} left the call.`, `${session.displayName} a quitté l’appel.`)
+    );
+  };
+
+  const processQueuedJoinOffers = () => {
+    const queued = queuedJoinOffersRef.current.splice(0);
+    for (const offer of queued) void joinFromOffer(offer);
   };
 
   useEffect(() => {
@@ -331,22 +797,10 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
         localStreamRef.current = stream;
         attachLocalPreview(stream);
 
-        const pc = await createPeerConnection(stream);
+        const session = primarySession();
+        const pc = await createPcForSession(session, stream);
         if (cancelled) return;
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-
-        const sent = await realtime.sendCallSignal({
-          type: 'call:offer',
-          callId,
-          conversationId,
-          fromUserId: currentUser.id,
-          fromUserName: currentUser.displayName,
-          fromUserPhoto: currentUser.profilePicture,
-          toUserId: peerUser.id,
-          callType,
-          sdp: offer
-        });
+        const sent = await sendOfferTo(session, callType);
 
         if (!sent) {
           setStatus('error');
@@ -394,23 +848,76 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   }, [mode, callId]);
 
   useEffect(() => {
-    // Replay ICE/end/reject signals for this call that arrived in the same
-    // poll batch as the offer (before this modal mounted). Those candidates
-    // are the callee's only path back to the caller; dropping them was the
-    // main cause of "connected but silent" calls.
+    // Replay ICE/end/reject signals for the primary call that arrived in the
+    // same poll batch as the offer (before this modal mounted). Those
+    // candidates are the callee's only path back to the caller; dropping them
+    // was the main cause of "connected but silent" calls.
     const unsub = realtime.subscribeCallSignals(async (signal) => {
-      if (signal.callId !== callId) return;
+      if (signal.type === 'call:add-peer') {
+        if (signal.toUserId === currentUser.id) void handleAddPeerSignal(signal);
+        return;
+      }
+
+      if (signal.type === 'call:offer') {
+        const session = sessionsByCallRef.current.get(signal.callId);
+        if (session) {
+          void renegotiateSession(session, signal);
+        } else if (signal.callId === callId) {
+          // The primary offer itself (already handled via initialOffer /
+          // outgoing flow) — never treat it as a join offer.
+          return;
+        } else if (answeredRef.current) {
+          void joinFromOffer(signal);
+        } else {
+          // Offer for an additional pair leg that arrived before we answered
+          // our own incoming call (someone added us): answer it right after
+          // we accept, instead of rejecting it as "busy".
+          queuedJoinOffersRef.current.push(signal);
+        }
+        return;
+      }
+
+      const session = sessionsByCallRef.current.get(signal.callId);
+
+      if (signal.type === 'call:ice') {
+        if (session?.pc && session.pc.remoteDescription) {
+          try {
+            await session.pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
+          } catch {
+            // Ignore ICE error
+          }
+        } else if (session) {
+          session.pendingIce.push(signal.candidate);
+        } else {
+          const queued = orphanIceRef.current.get(signal.callId) || [];
+          queued.push(signal.candidate);
+          orphanIceRef.current.set(signal.callId, queued);
+        }
+        return;
+      }
+
+      if (!session) return;
 
       if (signal.type === 'call:answer') {
         // The other side picked up: ringback stops NOW, before negotiation,
         // so it can never keep playing over a connecting call.
         ringtones.stop();
+        if (!session.isPrimary) {
+          try {
+            await session.pc?.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+            await flushSessionIce(session);
+            updatePeerStatus(session.userId, 'connecting');
+          } catch {
+            // The join timer cleans the tile up.
+          }
+          return;
+        }
         answeredRef.current = true;
-        const pc = pcRef.current;
+        const pc = session.pc;
         if (pc && pc.signalingState !== 'closed') {
           try {
             await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
-            await flushPendingIce(pc);
+            await flushSessionIce(session);
             // Answered is not the same as connected: only the peer
             // connection reaching 'connected' proves audio can flow.
             if (pc.connectionState !== 'connected') {
@@ -423,48 +930,10 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
             setStatusNote(txText('Failed to negotiate WebRTC call.', 'Échec de connexion à l’appel.'));
           }
         }
-      } else if (signal.type === 'call:offer' && mode === 'incoming' && 'sdp' in signal) {
-        // Renegotiation offer (caller ICE restart) for the call on screen:
-        // answer it so fresh candidates can form a media path.
-        const pc = pcRef.current;
-        if (pc && pc.signalingState !== 'closed') {
-          try {
-            await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
-            const answer = await pc.createAnswer();
-            await pc.setLocalDescription(answer);
-            await realtime.sendCallSignal({
-              type: 'call:answer',
-              callId,
-              fromUserId: currentUser.id,
-              toUserId: peerUser.id,
-              sdp: answer
-            });
-            await flushPendingIce(pc);
-          } catch {
-            // Keep the existing connection attempt; the watchdog decides.
-          }
-        }
-      } else if (signal.type === 'call:ice') {
-        const pc = pcRef.current;
-        if (pc && pc.remoteDescription) {
-          try {
-            await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
-          } catch {
-            // Ignore ICE error
-          }
-        } else {
-          pendingIceRef.current.push(signal.candidate);
-        }
       } else if (signal.type === 'call:reject') {
-        setStatus('ended');
-        setStatusNote(txText(`${peerUser.displayName} declined the call.`, `${peerUser.displayName} a refusé l’appel.`));
-        cleanupMediaAndPc();
-        setTimeout(onClose, 1400);
+        handlePeerGone(session, 'declined');
       } else if (signal.type === 'call:end') {
-        setStatus('ended');
-        setStatusNote(txText('Call ended', 'Appel terminé'));
-        cleanupMediaAndPc();
-        setTimeout(onClose, 900);
+        handlePeerGone(session, 'left');
       } else if (signal.type === 'call:unavailable') {
         setStatus('error');
         setStatusNote(txText(`${peerUser.displayName} is currently offline / not connected to chat.`, `${peerUser.displayName} est actuellement hors ligne.`));
@@ -521,6 +990,31 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
     };
   }, []);
 
+  // Grid mode once more than one remote participant (or the original peer
+  // left and others remain). Re-attach streams when the layout flips.
+  const showGrid = peers.length > 1 || primaryLeft;
+  useEffect(() => {
+    showGridRef.current = showGrid;
+    if (localVideoRef.current && localStreamRef.current) {
+      localVideoRef.current.srcObject = localStreamRef.current;
+    }
+    for (const [userId, stream] of peerStreamsRef.current.entries()) {
+      attachStreamToElements(userId, stream);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showGrid, effectiveCallType]);
+
+  useEffect(() => {
+    const onDevicesChange = () => {
+      void applySpeaker(isSpeakerRef.current);
+    };
+    navigator.mediaDevices?.addEventListener?.('devicechange', onDevicesChange);
+    return () => {
+      navigator.mediaDevices?.removeEventListener?.('devicechange', onDevicesChange);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleAcceptIncoming = async () => {
     ringtones.stop();
     if (!initialOffer) return;
@@ -539,9 +1033,10 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
       localStreamRef.current = stream;
       attachLocalPreview(stream);
 
-      const pc = await createPeerConnection(stream);
+      const session = primarySession();
+      const pc = await createPcForSession(session, stream);
       await pc.setRemoteDescription(new RTCSessionDescription(initialOffer));
-      await flushPendingIce(pc);
+      await flushSessionIce(session);
 
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
@@ -550,7 +1045,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
         type: 'call:answer',
         callId,
         fromUserId: currentUser.id,
-        toUserId: peerUser.id,
+        toUserId: session.userId,
         sdp: answer
       });
       answeredRef.current = true;
@@ -562,6 +1057,9 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
         setStatusNote(txText('Connecting...', 'Connexion...'));
         scheduleMediaWatchdog(45_000);
       }
+      // Additional pair legs that arrived while we were ringing (we were
+      // added to an ongoing call): join them now that we've accepted.
+      processQueuedJoinOffers();
     } catch (err: any) {
       setStatus('error');
       setStatusNote(
@@ -584,12 +1082,15 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   };
 
   const handleHangUp = () => {
-    void realtime.sendCallSignal({
-      type: 'call:end',
-      callId,
-      fromUserId: currentUser.id,
-      toUserId: peerUser.id
-    });
+    for (const session of Array.from(sessionsRef.current.values())) {
+      void realtime.sendCallSignal({
+        type: 'call:end',
+        callId: session.pairCallId,
+        fromUserId: currentUser.id,
+        toUserId: session.userId
+      });
+    }
+    queuedJoinOffersRef.current = [];
     cleanupMediaAndPc();
     onClose();
   };
@@ -612,23 +1113,35 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
     setIsCameraOff(nextOff);
   };
 
+  const toggleSpeaker = () => {
+    const next = !isSpeakerOn;
+    setIsSpeakerOn(next);
+    isSpeakerRef.current = next;
+    void applySpeaker(next);
+  };
+
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60);
     const s = sec % 60;
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
+  const addCandidates = storage
+    .getUsers()
+    .filter((u) => u.id !== currentUser.id && !sessionsRef.current.has(u.id));
+
   return (
     <div className="fixed inset-0 z-80 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
-      <div className="bg-[#1D1016] text-white border border-white/10 rounded-3xl max-w-md w-full overflow-hidden shadow-2xl flex flex-col">
+      <div className="relative bg-[#1D1016] text-white border border-white/10 rounded-3xl max-w-md w-full overflow-hidden shadow-2xl flex flex-col">
         {/* Top Bar */}
         <div className="p-4 flex items-center justify-between border-b border-white/10">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
             <span className="text-xs font-extrabold uppercase tracking-wider text-white/80">
-              {callType === 'video'
+              {effectiveCallType === 'video'
                 ? txText('Match Video Call', 'Appel Vidéo Match')
                 : txText('Match Voice Call', 'Appel Audio Match')}
+              {peers.length > 1 && <span className="text-white/50 normal-case"> · {peers.length} {txText('people', 'personnes')}</span>}
             </span>
           </div>
           <button
@@ -645,7 +1158,68 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
         <div className="relative flex-1 min-h-[320px] flex flex-col items-center justify-center p-6 bg-gradient-to-b from-[#2D151E] to-[#170B10]">
           <audio ref={remoteAudioRef} autoPlay playsInline className="absolute w-px h-px opacity-0 pointer-events-none" />
 
-          {callType === 'video' ? (
+          {showGrid ? (
+            <div className="w-full grid grid-cols-2 gap-2">
+              {/* Self tile */}
+              <div className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-black/60 flex items-center justify-center">
+                <img src={currentUser.profilePicture} alt="" className="w-16 h-16 rounded-full object-cover opacity-90" />
+                <video
+                  ref={localVideoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  className={`absolute inset-0 w-full h-full object-cover ${effectiveCallType === 'video' && !isCameraOff ? 'opacity-100' : 'opacity-0'}`}
+                />
+                <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-full bg-black/60 text-[10px] font-bold">
+                  {txText('You', 'Vous')}{isMuted ? ' · 🔇' : ''}
+                </span>
+              </div>
+              {peers.map((peer) => (
+                <div key={peer.userId} className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-black/60 flex items-center justify-center">
+                  <img src={peer.profilePicture} alt={peer.displayName} className="w-16 h-16 rounded-full object-cover opacity-90" />
+                  <video
+                    ref={(el) => {
+                      tileVideoRefs.current.set(peer.userId, el);
+                      const stream = peerStreamsRef.current.get(peer.userId);
+                      if (el && stream) {
+                        el.srcObject = stream;
+                        void el.play().catch(() => undefined);
+                      }
+                    }}
+                    autoPlay
+                    playsInline
+                    className="absolute inset-0 w-full h-full object-cover"
+                  />
+                  <audio
+                    ref={(el) => {
+                      tileAudioRefs.current.set(peer.userId, el);
+                      const stream = peerStreamsRef.current.get(peer.userId);
+                      if (el && stream) {
+                        el.srcObject = stream;
+                        playEl(el);
+                        void applySpeaker(isSpeakerRef.current);
+                      }
+                    }}
+                    autoPlay
+                    playsInline
+                    className="absolute w-px h-px opacity-0 pointer-events-none"
+                  />
+                  <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-full bg-black/60 text-[10px] font-bold flex items-center gap-1">
+                    <span className={`w-1.5 h-1.5 rounded-full ${peer.status === 'connected' ? 'bg-emerald-400' : peer.status === 'failed' ? 'bg-rose-500' : 'bg-amber-400 animate-pulse'}`} />
+                    <span className="max-w-[90px] truncate">{peer.displayName}</span>
+                  </span>
+                </div>
+              ))}
+              <div className="col-span-2 text-center">
+                <span className="text-xs text-white/75">{statusNote}</span>
+                {status === 'connected' && (
+                  <span className="ml-2 px-2 py-0.5 rounded-full bg-black/50 text-[11px] font-mono font-bold text-emerald-300">
+                    {formatTimer(elapsedSeconds)}
+                  </span>
+                )}
+              </div>
+            </div>
+          ) : effectiveCallType === 'video' ? (
             <>
               <video
                 ref={remoteVideoRef}
@@ -715,7 +1289,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
             </div>
           )}
 
-          {status === 'connected' && callType === 'video' && (
+          {status === 'connected' && effectiveCallType === 'video' && !showGrid && (
             <span className="mt-2 px-3 py-1 rounded-full bg-black/50 text-[11px] font-mono font-bold text-emerald-300">
               {formatTimer(elapsedSeconds)}
             </span>
@@ -730,7 +1304,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
         </div>
 
         {/* Controls Footer */}
-        <div className="p-5 bg-[#160B10] border-t border-white/10 flex items-center justify-center gap-4">
+        <div className="p-5 bg-[#160B10] border-t border-white/10 flex flex-wrap items-center justify-center gap-3 sm:gap-4">
           {mode === 'incoming' && status === 'ringing' ? (
             <>
               <button
@@ -747,7 +1321,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
                 className="w-14 h-14 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white flex items-center justify-center shadow-lg cursor-pointer transition animate-bounce"
                 title={txText('Answer Call', 'Répondre à l’appel')}
               >
-                {callType === 'video' ? <Video size={22} /> : <Phone size={22} />}
+                {effectiveCallType === 'video' ? <Video size={22} /> : <Phone size={22} />}
               </button>
             </>
           ) : (
@@ -765,7 +1339,21 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
                 {isMuted ? <MicOff size={18} /> : <Mic size={18} />}
               </button>
 
-              {callType === 'video' && (
+              <button
+                type="button"
+                onClick={toggleSpeaker}
+                className={`w-12 h-12 rounded-full flex items-center justify-center border transition cursor-pointer ${
+                  isSpeakerOn
+                    ? 'bg-amber-500 text-white border-amber-400'
+                    : 'bg-white/10 hover:bg-white/20 text-white border-white/15'
+                }`}
+                title={isSpeakerOn ? txText('Loudspeaker on — tap for earpiece', 'Haut-parleur — touchez pour l’écouteur') : txText('Earpiece — tap for loudspeaker', 'Écouteur — touchez pour le haut-parleur')}
+                aria-label={txText('Toggle loudspeaker', 'Basculer le haut-parleur')}
+              >
+                <Volume2 size={18} />
+              </button>
+
+              {effectiveCallType === 'video' ? (
                 <button
                   type="button"
                   onClick={toggleCamera}
@@ -777,6 +1365,30 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
                   title={isCameraOff ? txText('Turn Camera On', 'Activer la caméra') : txText('Turn Camera Off', 'Couper la caméra')}
                 >
                   {isCameraOff ? <VideoOff size={18} /> : <Video size={18} />}
+                </button>
+              ) : (
+                status === 'connected' && (
+                  <button
+                    type="button"
+                    onClick={() => void switchToVideo()}
+                    className="h-12 px-4 rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    title={txText('Switch to video', 'Passer en vidéo')}
+                  >
+                    <Video size={18} />
+                    <span className="text-xs font-bold">{txText('Video', 'Vidéo')}</span>
+                  </button>
+                )
+              )}
+
+              {status === 'connected' && (
+                <button
+                  type="button"
+                  onClick={() => setShowAddPicker(true)}
+                  className="w-12 h-12 rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center justify-center transition cursor-pointer"
+                  title={txText('Add someone to the call', 'Ajouter quelqu’un à l’appel')}
+                  aria-label={txText('Add someone to the call', 'Ajouter quelqu’un à l’appel')}
+                >
+                  <UserPlus size={18} />
                 </button>
               )}
 
@@ -791,6 +1403,48 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
             </>
           )}
         </div>
+
+        {/* Add-participant picker */}
+        {showAddPicker && (
+          <div className="absolute inset-0 z-20 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
+            <div className="bg-white text-[#2D151E] border border-[#EFE3DB] rounded-3xl p-4 w-full max-w-sm max-h-[75vh] flex flex-col shadow-2xl">
+              <div className="flex items-center justify-between pb-3 border-b border-[#EFE3DB]">
+                <h3 className="text-sm font-black">{txText('Add to call', 'Ajouter à l’appel')}</h3>
+                <button
+                  type="button"
+                  onClick={() => setShowAddPicker(false)}
+                  className="p-1.5 rounded-full hover:bg-[#FAF4F0] text-[#8A767E] cursor-pointer"
+                  aria-label={txText('Close', 'Fermer')}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="overflow-y-auto py-2 space-y-1">
+                {addCandidates.length === 0 ? (
+                  <p className="text-xs text-[#8A767E] py-4 text-center">
+                    {txText('No one else to add right now.', 'Personne d’autre à ajouter pour le moment.')}
+                  </p>
+                ) : (
+                  addCandidates.map((person) => (
+                    <button
+                      key={person.id}
+                      type="button"
+                      onClick={() => void addParticipant(person)}
+                      className="w-full flex items-center gap-3 p-2 rounded-2xl hover:bg-[#FAF4F0] text-left cursor-pointer transition"
+                    >
+                      <img src={person.profilePicture} alt={person.displayName} className="w-10 h-10 rounded-full object-cover shrink-0" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-bold truncate">{person.displayName}</span>
+                        <span className="block text-[11px] text-[#8A767E] truncate">{person.town || ''}</span>
+                      </span>
+                      <UserPlus size={16} className="text-[#FF4A70] shrink-0" />
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

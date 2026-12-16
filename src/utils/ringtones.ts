@@ -47,7 +47,7 @@ class RingtoneService {
   private ensureMaster(ctx: AudioContext): GainNode {
     if (!this.master) {
       const master = ctx.createGain();
-      master.gain.value = 0.85;
+      master.gain.value = 1.0;
       master.connect(ctx.destination);
       this.master = master;
     }
@@ -94,8 +94,8 @@ class RingtoneService {
 
     if (kind === 'outgoing') {
       // Standard-style ringback: 440 Hz + 480 Hz for ~1.8 s, then silence.
-      this.scheduleTone(ctx, 440, now, 1.8, 0.035);
-      this.scheduleTone(ctx, 480, now, 1.8, 0.035);
+      this.scheduleTone(ctx, 440, now, 1.8, 0.055);
+      this.scheduleTone(ctx, 480, now, 1.8, 0.055);
       return;
     }
 
@@ -104,8 +104,8 @@ class RingtoneService {
     [0, 0.36].forEach((offset) => {
       notes.forEach((frequency, index) => {
         const at = now + offset + index * 0.11;
-        this.scheduleTone(ctx, frequency, at, 0.34, 0.05);
-        this.scheduleTone(ctx, frequency * 2, at, 0.28, 0.012, 'triangle');
+        this.scheduleTone(ctx, frequency, at, 0.34, 0.09);
+        this.scheduleTone(ctx, frequency * 2, at, 0.28, 0.02, 'triangle');
       });
     });
   }
