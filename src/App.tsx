@@ -7,6 +7,7 @@ import {
 } from './types';
 import { storage, playChimeSound, hasVipAccess } from './utils/storage';
 import { realtime } from './utils/realtime';
+import { pushNotifications } from './utils/pushNotifications';
 import { formatMoney } from './utils/currency';
 import { useTranslation } from './utils/i18n';
 import { DiscoverView } from './components/DiscoverView';
@@ -486,6 +487,23 @@ export default function App() {
     } else {
       storage.logoutUser();
     }
+  }, [isLoggedIn, currentUser.id]);
+
+  // Repair/refresh the background push registration on every login and when
+  // the app returns to the foreground. If the browser still holds a push
+  // subscription but the server row was never written or was pruned, this
+  // re-registers it so out-of-app notifications start working again.
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser.id) return;
+    const sync = () => {
+      void pushNotifications.ensureSubscribed();
+    };
+    sync();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') sync();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, [isLoggedIn, currentUser.id]);
 
   // Keep Match conversations/likes/notifications current across devices:

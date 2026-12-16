@@ -37,6 +37,18 @@ export const pushNotifications = {
     );
   },
 
+  // Make sure the service worker is registered before asking for a push
+  // subscription. `navigator.serviceWorker.ready` never resolves if nothing
+  // was ever registered, which silently broke subscriptions before.
+  async getRegistration(): Promise<ServiceWorkerRegistration> {
+    if (!('serviceWorker' in navigator)) throw new Error('Service workers are not supported.');
+    const existing = await navigator.serviceWorker.getRegistration('/');
+    if (!existing) {
+      await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    }
+    return navigator.serviceWorker.ready;
+  },
+
   async getConfig(): Promise<PushConfig> {
     try {
       const response = await fetch('/api/push/config', { credentials: 'same-origin', cache: 'no-store' });
@@ -50,8 +62,38 @@ export const pushNotifications = {
   async isEnabled(): Promise<boolean> {
     if (!this.isSupported()) return false;
     try {
-      const registration = await navigator.serviceWorker.ready;
+      const registration = await this.getRegistration();
       return Boolean(await registration.pushManager.getSubscription());
+    } catch {
+      return false;
+    }
+  },
+
+  // Silent recovery: if notification permission is already granted, make sure
+  // this device has a browser subscription AND that the server knows about
+  // it. This repairs the common case where the browser keeps its subscription
+  // but the server row was never written or was pruned.
+  async ensureSubscribed(): Promise<boolean> {
+    if (!this.isSupported()) return false;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
+    const config = await this.getConfig();
+    if (!config.enabled || !config.publicKey) return false;
+    try {
+      const registration = await this.getRegistration();
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(config.publicKey)
+        });
+      }
+      const response = await fetch('/api/push/subscribe', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subscription: subscription.toJSON() })
+      });
+      return response.ok;
     } catch {
       return false;
     }
@@ -70,7 +112,7 @@ export const pushNotifications = {
       if (permission !== 'granted') {
         return { success: false, message: 'Notification permission is required.' };
       }
-      const registration = await navigator.serviceWorker.ready;
+      const registration = await this.getRegistration();
       let subscription = await registration.pushManager.getSubscription();
       if (!subscription) {
         subscription = await registration.pushManager.subscribe({
@@ -95,7 +137,7 @@ export const pushNotifications = {
   async disable(): Promise<{ success: boolean; message: string }> {
     if (!this.isSupported()) return { success: false, message: 'Not supported in this browser.' };
     try {
-      const registration = await navigator.serviceWorker.ready;
+      const registration = await this.getRegistration();
       const subscription = await registration.pushManager.getSubscription();
       const endpoint = subscription?.endpoint;
       if (subscription) await subscription.unsubscribe();

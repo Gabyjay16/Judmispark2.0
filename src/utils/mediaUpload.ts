@@ -66,7 +66,8 @@ export function readFileAsDataUrl(file: File): Promise<string> {
 export async function uploadDataUrlToServer(
   dataUrl: string,
   filename?: string,
-  publicUpload = false
+  publicUpload = false,
+  strict = false
 ): Promise<string> {
   if (!publicUpload || !dataUrl || !dataUrl.startsWith('data:')) return dataUrl;
   try {
@@ -81,7 +82,12 @@ export async function uploadDataUrlToServer(
         return payload.url;
       }
     }
-  } catch {
+    if (strict) {
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      throw new Error(payload?.error || 'Upload failed. Please try again.');
+    }
+  } catch (err) {
+    if (strict) throw err;
     // Fall back to compressed/inline dataUrl if upload fails
   }
   return dataUrl;
@@ -89,12 +95,12 @@ export async function uploadDataUrlToServer(
 
 export async function processAndUploadMediaFile(
   file: File,
-  options?: { maxDim?: number; quality?: number; publicUpload?: boolean }
+  options?: { maxDim?: number; quality?: number; publicUpload?: boolean; strict?: boolean }
 ): Promise<string> {
   const maxDim = options?.maxDim ?? 1024;
   const quality = options?.quality ?? 0.78;
   const dataUrl = file.type.startsWith('image/')
     ? await compressImageToDataUrl(file, maxDim, quality)
     : await readFileAsDataUrl(file);
-  return uploadDataUrlToServer(dataUrl, file.name, options?.publicUpload === true);
+  return uploadDataUrlToServer(dataUrl, file.name, options?.publicUpload === true, options?.strict === true);
 }

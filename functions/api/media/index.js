@@ -7,10 +7,11 @@ const MAX_BYTES_PER_HOUR = 100 * 1024 * 1024;
 const PUBLIC_MEDIA_TYPES = new Set([
   'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif',
   'video/mp4', 'video/webm', 'video/quicktime', 'video/x-m4v',
-  'audio/webm', 'audio/wav', 'audio/x-wav', 'audio/mpeg', 'audio/mp3', 'audio/ogg', 'audio/mp4',
+  'audio/webm', 'audio/wav', 'audio/x-wav', 'audio/mpeg', 'audio/mp3', 'audio/ogg',
+  'audio/mp4', 'audio/m4a', 'audio/x-m4a', 'audio/aac', 'audio/3gpp', 'audio/amr',
   'application/pdf'
 ]);
-const INLINE_MEDIA_TYPE = /^(image\/(jpeg|png|webp|gif|avif)|video\/(mp4|webm|quicktime|x-m4v)|audio\/(webm|wav|x-wav|mpeg|mp3|ogg|mp4))$/i;
+const INLINE_MEDIA_TYPE = /^(image\/(jpeg|png|webp|gif|avif)|video\/(mp4|webm|quicktime|x-m4v)|audio\/(webm|wav|x-wav|mpeg|mp3|ogg|mp4|m4a|x-m4a|aac|3gpp|amr))$/i;
 
 async function makeRateKey(ip, windowStart) {
   const bytes = new TextEncoder().encode(`${ip}:${windowStart}`);
@@ -41,7 +42,9 @@ export async function onRequestPost({ request, env, waitUntil }) {
   if (!dataUrl || dataUrl.length > MAX_DATA_URL_CHARS) {
     return json({ error: 'Media request is empty or too large.' }, 413);
   }
-  const match = dataUrl.match(/^data:([^;,]+);base64,([A-Za-z0-9+/]+={0,2})$/);
+  // Data URLs from MediaRecorder can carry codec parameters, e.g.
+  // "data:audio/webm;codecs=opus;base64,...". Accept and normalise those.
+  const match = dataUrl.match(/^data:([^;,]+)(?:;[^;,]+)*;base64,([A-Za-z0-9+/]+={0,2})$/);
   if (!match) return json({ error: 'Invalid media data URL.' }, 400);
 
   const contentType = match[1].trim().toLowerCase();

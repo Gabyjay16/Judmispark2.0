@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequestPost as submitKyc } from '../functions/api/kyc/submissions.js';
+import { onRequestPost as uploadMedia } from '../functions/api/media/index.js';
 import { onRequestGet as getMedia } from '../functions/api/media/[id].js';
 
 const OWNER_ACCOUNT = 'account-owner';
@@ -191,4 +192,57 @@ test('private media is served to its authenticated owner with no-store caching',
   assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
   assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
   assert.equal(response.headers.get('Content-Disposition'), 'attachment');
+});
+
+test('public media upload accepts voice data URLs that carry codec parameters', async () => {
+  const stored = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async first() {
+          if (sql.includes('FROM wallet_sessions')) {
+            return {
+              account_id: OWNER_ACCOUNT,
+              app_user_id: USER_ID,
+              wallet_id: 'wallet-owner',
+              email: 'owner@example.test',
+              profile_json: JSON.stringify({ id: USER_ID })
+            };
+          }
+          if (sql.includes('media_upload_limits')) return { uploads: 1 };
+          return null;
+        },
+        async run() { return { success: true }; }
+      };
+    }
+  };
+  const env = {
+    DB: db,
+    MEDIA: {
+      async put(key, bytes, metadata) { stored.push({ key, bytes, metadata }); },
+      async delete() {}
+    }
+  };
+  const audioBytes = Buffer.from([0x1a, 0x45, 0xdf, 0xa3]);
+  const response = await uploadMedia({
+    request: new Request('https://judmispark.example/api/media', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://judmispark.example',
+        'Content-Type': 'application/json',
+        Cookie: sessionCookie()
+      },
+      body: JSON.stringify({
+        dataUrl: `data:audio/webm;codecs=opus;base64,${audioBytes.toString('base64')}`,
+        filename: 'voice-note.webm'
+      })
+    }),
+    env
+  });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.match(body.url, /^\/api\/media\//);
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].metadata.httpMetadata.contentType, 'audio/webm');
 });

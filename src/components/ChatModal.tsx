@@ -12,7 +12,7 @@ import { useTranslation } from '../utils/i18n';
 import { PresenceBadge } from './PresenceBadge';
 import { AudioPlayer } from './AudioPlayer';
 import { AudioRecorder } from './AudioRecorder';
-import { AudioRecordingService, RecordedAudioData, formatAudioDuration } from '../utils/audio';
+import { RecordedAudioData } from '../utils/audio';
 import { ChatReplyQuote } from '../types';
 import {
   ReplyComposerBanner,
@@ -81,12 +81,6 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const lastSeqRef = useRef(0);
-  const waRecorderRef = useRef<AudioRecordingService | null>(null);
-  const waTimerRef = useRef<number | null>(null);
-  const waStartRef = useRef({ x: 0, y: 0 });
-  const waStartingRef = useRef(false);
-  const waAbortRef = useRef(false);
-  const [waRecording, setWaRecording] = useState<{ elapsed: number; locked: boolean; cancelled: boolean } | null>(null);
 
   const roomId = `match_${currentConv.id}`;
   const presence = useUserPresence(otherUser.id, roomId, otherUser.lastSeenAt, currentUser.id);
@@ -393,18 +387,33 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     let voiceUrl = '';
     try {
       const blob = voiceData.blob || (voiceData.blobUrl ? await (await fetch(voiceData.blobUrl)).blob() : null);
-      if (blob) {
-        const uploaded = await processAndUploadMediaFile(
-          new File([blob], 'voice-note.webm', { type: blob.type || 'audio/webm' }),
-          { publicUpload: true }
-        );
-        if (uploaded.startsWith('/api/media/')) voiceUrl = uploaded;
+      if (!blob) throw new Error('No recording to send. Please record again.');
+      // MediaRecorder can report "audio/webm;codecs=opus" — keep only the
+      // base MIME type and match the filename extension to it.
+      const mime = (blob.type || 'audio/webm').split(';')[0].trim().toLowerCase();
+      const extension = mime.includes('mp4') || mime.includes('m4a') || mime.includes('aac')
+        ? 'm4a'
+        : mime.includes('ogg')
+          ? 'ogg'
+          : mime.includes('wav')
+            ? 'wav'
+            : 'webm';
+      const uploaded = await processAndUploadMediaFile(
+        new File([blob], `voice-note.${extension}`, { type: mime }),
+        { publicUpload: true, strict: true }
+      );
+      if (!uploaded.startsWith('/api/media/') && !uploaded.startsWith('https://')) {
+        throw new Error('Voice note upload did not return a media URL.');
       }
-    } catch {
-      voiceUrl = '';
-    }
-    if (!voiceUrl) {
-      setInlineError('Could not upload this voice note. Please check your connection and try again.');
+      voiceUrl = uploaded;
+    } catch (err) {
+      setInlineError(
+        err instanceof Error && err.message
+          ? err.message
+          : lang === 'fr'
+            ? 'Impossible d’envoyer cette note vocale. Vérifiez votre connexion et réessayez.'
+            : 'Could not upload this voice note. Please check your connection and try again.'
+      );
       return;
     }
 
@@ -498,81 +507,18 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     });
   };
 
-  // WhatsApp-style voice recording: hold the mic button to record, release
-  // to send, slide left to cancel, slide up (or wait) to lock hands-free.
-  const startWhatsAppRecording = async () => {
-    if (waRecording || waStartingRef.current || isBlocked) return;
+  // Tap the mic to open the recorder: tap to start, tap to stop, preview,
+  // then send. This is more reliable than hold-to-record across mobile
+  // browsers and keeps the recording on screen while it is reviewed.
+  const openVoiceRecorder = () => {
+    if (isBlocked) return;
     if (currentUser.registrationTier !== 'full') {
       setInlineError(lang === 'fr' ? 'Terminez l’inscription complète pour discuter dans les matchs.' : 'Complete full registration to chat in Match.');
       return;
     }
     setInlineError(null);
-    waStartingRef.current = true;
-    waAbortRef.current = false;
-    const svc = new AudioRecordingService();
-    waRecorderRef.current = svc;
-    const startedAt = Date.now();
-    const started = await svc.startRecording().catch(() => false);
-    waStartingRef.current = false;
-    if (!started) {
-      waRecorderRef.current = null;
-      setInlineError(lang === 'fr' ? 'Microphone indisponible. Autorisez l’accès au microphone.' : 'Microphone unavailable. Please allow microphone access.');
-      return;
-    }
-    if (waAbortRef.current) {
-      svc.cancelRecording();
-      waRecorderRef.current = null;
-      return;
-    }
-    setWaRecording({ elapsed: 0, locked: false, cancelled: false });
-    waTimerRef.current = window.setInterval(() => {
-      setWaRecording((prev) => (prev ? { ...prev, elapsed: (Date.now() - startedAt) / 1000 } : prev));
-    }, 100);
+    setIsRecordingModalOpen(true);
   };
-
-  const finishWhatsAppRecording = async (send: boolean) => {
-    if (waTimerRef.current) {
-      clearInterval(waTimerRef.current);
-      waTimerRef.current = null;
-    }
-    const svc = waRecorderRef.current;
-    waRecorderRef.current = null;
-    setWaRecording(null);
-    if (!svc) return;
-    if (!send) {
-      svc.cancelRecording();
-      return;
-    }
-    try {
-      const data = await svc.stopRecording();
-      if (data.duration < 1) {
-        setInlineError(lang === 'fr' ? 'Note vocale trop courte — maintenez plus longtemps.' : 'Voice note too short — hold the mic longer.');
-        return;
-      }
-      void handleSendVoiceNote(data);
-    } catch {
-      setInlineError(lang === 'fr' ? 'Échec de l’enregistrement vocal.' : 'Voice recording failed.');
-    }
-  };
-
-  const handleWaPointerMove = (e: React.PointerEvent) => {
-    if (!waRecording || waRecording.locked) return;
-    const dx = e.clientX - waStartRef.current.x;
-    const dy = e.clientY - waStartRef.current.y;
-    if (dy < -60) {
-      setWaRecording((prev) => (prev ? { ...prev, locked: true, cancelled: false } : prev));
-      return;
-    }
-    setWaRecording((prev) => (prev ? { ...prev, cancelled: dx < -70 } : prev));
-  };
-
-  useEffect(() => {
-    return () => {
-      if (waTimerRef.current) clearInterval(waTimerRef.current);
-      waRecorderRef.current?.cancelRecording();
-      waRecorderRef.current = null;
-    };
-  }, []);
 
   const SAMPLE_PHOTO_PRESETS = [
     { title: 'Sunset Vibes', url: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800&auto=format&fit=crop&q=80' },
@@ -749,7 +695,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             {!myHasSentVoice && (
               <button
                 type="button"
-                onClick={() => setIsRecordingModalOpen(true)}
+                onClick={openVoiceRecorder}
                 className="px-3 py-1 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-bold text-[11px] shrink-0 transition cursor-pointer shadow-xs"
               >
                 {lang === 'fr' ? 'Envoyer Note Vocale' : 'Send Voice Note'}
@@ -984,7 +930,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               </p>
               <button
                 type="button"
-                onClick={() => setIsRecordingModalOpen(true)}
+                onClick={openVoiceRecorder}
                 className="py-2.5 px-5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white text-xs font-bold flex items-center justify-center gap-1.5 mx-auto shadow-md shadow-rose-500/25 transition cursor-pointer"
               >
                 <Mic size={14} />
@@ -1021,65 +967,16 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 <Camera size={17} />
               </button>
 
-              {/* Voice note button — hold to record, release to send (WhatsApp-style) */}
+              {/* Voice note button — tap to record, tap to stop, preview, send */}
               <button
                 type="button"
-                title={lang === 'fr' ? 'Maintenir pour enregistrer une note vocale' : 'Hold to record a voice note'}
-                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition border touch-none select-none ${
-                  waRecording
-                    ? 'bg-[#FF4A70] text-white border-[#FF4A70] scale-110 shadow-lg'
-                    : 'bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#FF4A70] border-[#E5D7CE] cursor-pointer'
-                }`}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  waStartRef.current = { x: e.clientX, y: e.clientY };
-                  try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* noop */ }
-                  void startWhatsAppRecording();
-                }}
-                onPointerMove={handleWaPointerMove}
-                onPointerUp={() => {
-                  if (waRecording && !waRecording.locked) {
-                    void finishWhatsAppRecording(!waRecording.cancelled);
-                  } else if (waStartingRef.current) {
-                    waAbortRef.current = true;
-                  }
-                }}
-                onPointerCancel={() => {
-                  if (waRecording && !waRecording.locked) void finishWhatsAppRecording(false);
-                }}
-                onContextMenu={(e) => e.preventDefault()}
+                onClick={openVoiceRecorder}
+                title={lang === 'fr' ? 'Enregistrer une note vocale' : 'Record a voice note'}
+                className="w-10 h-10 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#FF4A70] border border-[#E5D7CE] flex items-center justify-center shrink-0 transition cursor-pointer"
               >
                 <Mic size={18} />
               </button>
 
-              {/* Recording bar (replaces the input while recording) */}
-              {waRecording ? (
-                waRecording.locked ? (
-                  <div className="flex-1 flex items-center gap-2 bg-[#FFF0F2] border border-[#FF4A70]/40 rounded-full py-1.5 px-3">
-                    <button type="button" aria-label={lang === 'fr' ? 'Annuler l’enregistrement' : 'Delete recording'} onClick={() => void finishWhatsAppRecording(false)} className="text-rose-600 cursor-pointer shrink-0">
-                      <Trash2 size={17} />
-                    </button>
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#FF4A70] animate-pulse shrink-0" />
-                    <span className="text-xs font-bold text-[#FF4A70] tabular-nums">{formatAudioDuration(waRecording.elapsed)}</span>
-                    <span className="flex-1 text-[11px] text-[#8A767E] truncate">{lang === 'fr' ? 'Enregistrement…' : 'Recording…'}</span>
-                    <button type="button" aria-label={lang === 'fr' ? 'Envoyer la note vocale' : 'Send voice note'} onClick={() => void finishWhatsAppRecording(true)} className="w-9 h-9 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white flex items-center justify-center shrink-0 cursor-pointer shadow-md">
-                      <Send size={15} />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex-1 flex items-center gap-2 bg-[#FFF0F2] border border-[#FF4A70]/40 rounded-full py-2.5 px-4">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#FF4A70] animate-pulse shrink-0" />
-                    <span className="text-xs font-bold text-[#FF4A70] tabular-nums">{formatAudioDuration(waRecording.elapsed)}</span>
-                    <span className={`flex-1 text-[11px] font-semibold truncate ${waRecording.cancelled ? 'text-rose-600' : 'text-[#8A767E]'}`}>
-                      {waRecording.cancelled
-                        ? lang === 'fr' ? 'Relâchez pour annuler' : 'Release to cancel'
-                        : lang === 'fr' ? 'Glissez vers le haut pour verrouiller • vers la gauche pour annuler' : 'Slide up to lock • left to cancel'}
-                    </span>
-                    {waRecording.elapsed > 1.5 && <Lock size={13} className="text-[#FF4A70] shrink-0" />}
-                  </div>
-                )
-              ) : (
-                <>
               {/* Text input */}
               <input
                 type="text"
@@ -1109,8 +1006,6 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               >
                 <Send size={16} />
               </button>
-                </>
-              )}
             </form>
           )}
         </div>
@@ -1209,6 +1104,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               userName={currentUser.displayName}
               onRecordingComplete={handleSendVoiceNote}
               onCancel={() => setIsRecordingModalOpen(false)}
+              confirmLabel={lang === 'fr' ? 'Envoyer la Note Vocale' : 'Send Voice Note'}
               title={lang === 'fr' ? 'Enregistrer une Note Vocale' : 'Record Voice Note'}
               description={
                 lang === 'fr'

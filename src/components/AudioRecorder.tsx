@@ -11,6 +11,7 @@ interface AudioRecorderProps {
   onCancel?: () => void;
   title?: string;
   description?: string;
+  confirmLabel?: string;
 }
 
 export const AudioRecorder: React.FC<AudioRecorderProps> = ({
@@ -19,7 +20,8 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
   onRecordingComplete,
   onCancel,
   title,
-  description
+  description,
+  confirmLabel
 }) => {
   const { lang } = useTranslation();
   const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
@@ -216,7 +218,7 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
               className="flex-1 py-3 px-4 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] hover:opacity-95 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-md shadow-rose-500/20 transition cursor-pointer"
             >
               <Check size={14} />
-              {txText('Confirm & Save', 'Confirmer et Enregistrer')}
+              {confirmLabel || txText('Confirm & Save', 'Confirmer et Enregistrer')}
             </button>
           </div>
         </div>

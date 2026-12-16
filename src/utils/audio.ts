@@ -54,7 +54,13 @@ export class AudioRecordingService {
       const recorder = this.mediaRecorder;
       return new Promise((resolve) => {
         recorder.onstop = () => {
-          const blob = new Blob(this.audioChunks, { type: recorder.mimeType || 'audio/webm' });
+          // MediaRecorder reports values like "audio/webm;codecs=opus". Strip
+          // the codec parameters: browsers cannot create a Blob/File with a
+          // parameterised type reliably, and the upload endpoint only accepts
+          // a plain MIME type. Without this the voice note upload fails.
+          const baseType = (recorder.mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+          const blob = new Blob(this.audioChunks, { type: baseType });
+          this.audioChunks = [];
           const blobUrl = URL.createObjectURL(blob);
           if (this.stream) {
             this.stream.getTracks().forEach(track => track.stop());
