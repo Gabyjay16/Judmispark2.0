@@ -69,6 +69,12 @@ class RealtimeClient {
   private callPollUserId: string | null = null;
   private callCursor = 0;
   private callPollInFlight = false;
+  // Recently delivered signals, replayed to a call modal that mounts a moment
+  // after the ring/offer is processed. Without this, the caller's ICE
+  // candidates (often arriving in the same poll batch as the offer) are
+  // consumed by the app-level listener before the call modal subscribes,
+  // leaving the callee without a network path back to the caller.
+  private callSignalBuffer: Array<{ signal: CallSignalMessage; at: number }> = [];
   private emitChange() {
     this.listeners.forEach((cb) => {
       try {
@@ -346,6 +352,8 @@ class RealtimeClient {
           createdAt: row.createdAt
         } as CallSignalMessage;
         if (typeof row.id === 'number' && row.id > this.callCursor) this.callCursor = row.id;
+        this.callSignalBuffer.push({ signal, at: Date.now() });
+        if (this.callSignalBuffer.length > 400) this.callSignalBuffer.shift();
         this.callListeners.forEach((cb) => {
           try {
             cb(signal);
@@ -357,10 +365,18 @@ class RealtimeClient {
       if (typeof data?.latestId === 'number' && data.latestId > this.callCursor) {
         this.callCursor = data.latestId;
       }
+      this.pruneCallSignalBuffer();
     } catch {
       // Poll again on the next tick; transient network failures are expected.
     } finally {
       this.callPollInFlight = false;
+    }
+  }
+
+  private pruneCallSignalBuffer() {
+    const cutoff = Date.now() - 2 * 60 * 1000;
+    while (this.callSignalBuffer.length && this.callSignalBuffer[0].at < cutoff) {
+      this.callSignalBuffer.shift();
     }
   }
 
@@ -390,8 +406,24 @@ class RealtimeClient {
     return () => this.listeners.delete(listener);
   }
 
-  subscribeCallSignals(listener: CallSignalListener): () => void {
+  subscribeCallSignals(listener: CallSignalListener, replayCallId?: string): () => void {
     this.callListeners.add(listener);
+    if (replayCallId) {
+      // Replay ICE/end/reject signals that were consumed between "offer
+      // received" and this modal mounting. Offer/answer are excluded to avoid
+      // negotiating the same SDP twice.
+      const cutoff = Date.now() - 2 * 60 * 1000;
+      for (const entry of this.callSignalBuffer) {
+        if (entry.at < cutoff) continue;
+        if (entry.signal.callId !== replayCallId) continue;
+        if (entry.signal.type === 'call:offer' || entry.signal.type === 'call:answer') continue;
+        try {
+          listener(entry.signal);
+        } catch {
+          // Ignore listener errors
+        }
+      }
+    }
     return () => this.callListeners.delete(listener);
   }
 }

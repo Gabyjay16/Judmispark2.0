@@ -5,7 +5,7 @@ import {
   InAppNotification,
   BroadcastAnnouncement
 } from './types';
-import { storage, playChimeSound, hasVipAccess } from './utils/storage';
+import { storage, hasVipAccess } from './utils/storage';
 import { realtime } from './utils/realtime';
 import { pushNotifications } from './utils/pushNotifications';
 import { formatMoney } from './utils/currency';
@@ -564,7 +564,7 @@ export default function App() {
             });
             return prev;
           }
-          playChimeSound();
+          // The call modal's looped ringtone starts when it mounts.
           return {
             mode: 'incoming',
             peerUser: caller,

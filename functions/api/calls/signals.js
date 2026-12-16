@@ -1,5 +1,6 @@
 import { getWalletSession, isSameOrigin, json, readJson } from '../wallet/auth/_shared.js';
 import { notifyUser } from '../push/_webpush.js';
+import { recordCallSignalHistory } from './_history.js';
 import { SIGNAL_RETENTION_MS, parsePayload, sanitizeCallSignal } from './_shared.js';
 
 function retentionCutoff() {
@@ -95,6 +96,17 @@ export async function onRequestPost({ request, env }) {
       `INSERT INTO call_signals (call_id, type, from_app_user_id, to_app_user_id, payload_json, created_at)
        VALUES (?, ?, ?, ?, ?, ?)`
     ).bind(callId, type, session.app_user_id, toUserId, JSON.stringify(storedPayload), now).run();
+
+    // Derive the shared call log from authenticated signal writes so both
+    // devices see the same outgoing/missed/declined history in the chat.
+    await recordCallSignalHistory(env, {
+      callId,
+      type,
+      fromUserId: session.app_user_id,
+      toUserId,
+      payload: storedPayload,
+      at: now
+    });
 
     void pruneOldSignals(env);
 

@@ -195,6 +195,12 @@ export interface ChatMessage {
   createdAt: string;
   read: boolean;
   isSystemMessage?: boolean;
+  // Call-log entries merged into the chat timeline (from /api/calls/history).
+  isCallLog?: boolean;
+  callType?: 'audio' | 'video';
+  callStatus?: 'ringing' | 'answered' | 'completed' | 'missed' | 'declined' | 'cancelled' | 'failed';
+  callDirection?: 'incoming' | 'outgoing';
+  callDurationSeconds?: number;
 }
 
 export interface LinkUpPost {

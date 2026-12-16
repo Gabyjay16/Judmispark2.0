@@ -38,6 +38,9 @@ import {
   Trash2,
   Reply,
   Phone,
+  PhoneIncoming,
+  PhoneOutgoing,
+  PhoneMissed,
   Video,
   ArrowLeft,
   MoreVertical,
@@ -75,6 +78,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 }) => {
   const { lang } = useTranslation();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [callLogs, setCallLogs] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [selectedPhotoUrl, setSelectedPhotoUrl] = useState<string | null>(null);
   const [previewLightboxUrl, setPreviewLightboxUrl] = useState<string | null>(null);
@@ -101,6 +105,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 
   useEffect(() => {
     void loadMessages();
+    void loadCallHistory();
     // Opening this conversation marks its push notifications as read everywhere.
     void fetch('/api/push/read', {
       method: 'POST',
@@ -124,7 +129,11 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           const data = await response.json().catch(() => ({}));
           const incoming: ChatMessage[] = Array.isArray(data?.messages) ? data.messages : [];
           if (typeof data?.latestSeq === 'number') lastSeqRef.current = data.latestSeq;
-          if (!incoming.length) return;
+          if (!incoming.length) {
+            // A call that just ended adds a history entry without a message.
+            void loadCallHistory();
+            return;
+          }
           setMessages((prev) => {
             const byId = new Map(prev.map((m) => [m.id, m]));
             for (const msg of incoming) byId.set(msg.id, msg);
@@ -145,6 +154,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             body: JSON.stringify({ action: 'read', conversationId: conversation.id })
           }).catch(() => undefined);
           void storage.hydrateMatchChat();
+          void loadCallHistory();
           onRefresh();
         } catch {
           // Retry on the next tick.
@@ -172,9 +182,10 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   useLayoutEffect(() => {
     const el = messagesScrollRef.current;
     if (!el) return;
+    const timelineCount = messages.length + callLogs.length;
     const previousCount = prevMessageCountRef.current;
-    prevMessageCountRef.current = messages.length;
-    if (messages.length === 0) return;
+    prevMessageCountRef.current = timelineCount;
+    if (timelineCount === 0) return;
 
     if (!initialScrollDoneRef.current) {
       const pin = () => {
@@ -188,13 +199,13 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       return;
     }
 
-    if (messages.length <= previousCount) return;
+    if (timelineCount <= previousCount) return;
     const last = messages[messages.length - 1];
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     if (last?.senderId === currentUser.id || distanceFromBottom < 160) {
       el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
     }
-  }, [messages, currentUser.id]);
+  }, [messages, callLogs, currentUser.id]);
 
   useEffect(() => {
     return () => {
@@ -245,6 +256,37 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     storage.setMatches(updated);
     const upd = updated.find((m) => m.id === conversation.id);
     if (upd) setCurrentConv(upd);
+  };
+
+  const loadCallHistory = async () => {
+    try {
+      const response = await fetch(
+        `/api/calls/history?conversationId=${encodeURIComponent(conversation.id)}`,
+        { credentials: 'same-origin', cache: 'no-store' }
+      );
+      if (!response.ok) return;
+      const data = await response.json().catch(() => ({}));
+      const calls: any[] = Array.isArray(data?.calls) ? data.calls : [];
+      setCallLogs(
+        calls.map((call) => ({
+          id: `calllog_${call.callId}`,
+          conversationId: conversation.id,
+          senderId: call.direction === 'outgoing' ? currentUser.id : otherUser.id,
+          receiverId: call.direction === 'outgoing' ? otherUser.id : currentUser.id,
+          isVoiceNote: false,
+          createdAt: call.startedAt,
+          read: true,
+          isSystemMessage: true,
+          isCallLog: true,
+          callType: call.callType === 'video' ? 'video' : 'audio',
+          callStatus: call.status,
+          callDirection: call.direction === 'outgoing' ? 'outgoing' : 'incoming',
+          callDurationSeconds: Number(call.durationSeconds || 0)
+        }))
+      );
+    } catch {
+      // History stays empty offline; the chat itself still works.
+    }
   };
 
   const loadMessages = async () => {
@@ -885,9 +927,69 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             )}
           </div>
 
-          {/* Conversation Messages */}
-          {messages.map((msg) => {
+          {/* Conversation Messages + call history, oldest first */}
+          {[...messages, ...callLogs]
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+            .map((msg) => {
             const isMe = msg.senderId === currentUser.id;
+
+            if (msg.isCallLog) {
+              const isVideo = msg.callType === 'video';
+              const status = msg.callStatus || 'ringing';
+              const isMissedLike = status === 'missed' || status === 'declined' || status === 'cancelled' || status === 'failed';
+              const kindLabel = isVideo
+                ? (lang === 'fr' ? 'appel vidéo' : 'video call')
+                : (lang === 'fr' ? 'appel vocal' : 'voice call');
+              const duration = Number(msg.callDurationSeconds || 0);
+              const durationLabel = duration >= 60
+                ? `${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, '0')}`
+                : `${duration}s`;
+              const label = status === 'missed'
+                ? msg.callDirection === 'outgoing'
+                  ? (lang === 'fr' ? `Sans réponse · ${kindLabel}` : `No answer · ${kindLabel}`)
+                  : (lang === 'fr' ? `Appel manqué · ${kindLabel}` : `Missed ${kindLabel}`)
+                : status === 'declined'
+                  ? (lang === 'fr' ? `Appel refusé · ${kindLabel}` : `Declined ${kindLabel}`)
+                  : status === 'cancelled'
+                    ? (lang === 'fr' ? `Appel annulé · ${kindLabel}` : `Cancelled ${kindLabel}`)
+                    : status === 'failed'
+                      ? (lang === 'fr' ? `Appel échoué · ${kindLabel}` : `Failed ${kindLabel}`)
+                      : status === 'ringing'
+                        ? (lang === 'fr' ? `Appel… · ${kindLabel}` : `Calling… · ${kindLabel}`)
+                        : duration > 0
+                          ? `${isVideo ? (lang === 'fr' ? 'Appel vidéo' : 'Video call') : (lang === 'fr' ? 'Appel vocal' : 'Voice call')} · ${durationLabel}`
+                          : (isVideo ? (lang === 'fr' ? 'Appel vidéo' : 'Video call') : (lang === 'fr' ? 'Appel vocal' : 'Voice call'));
+              const DirectionIcon = status === 'missed'
+                ? PhoneMissed
+                : msg.callDirection === 'outgoing'
+                  ? PhoneOutgoing
+                  : PhoneIncoming;
+              return (
+                <div key={msg.id} className="flex justify-center px-2">
+                  <div className={`flex items-center gap-2 rounded-full border pl-1.5 pr-2 py-1 shadow-2xs ${isMissedLike ? 'bg-rose-50 border-rose-200' : 'bg-white border-[#EFE3DB]'}`}>
+                    <span className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${isMissedLike ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'}`}>
+                      {isVideo ? <Video size={13} /> : <DirectionIcon size={13} />}
+                    </span>
+                    <span className="min-w-0">
+                      <span className={`block text-[11px] font-bold leading-tight ${isMissedLike ? 'text-rose-700' : 'text-[#2D151E]'}`}>{label}</span>
+                      <span className="block text-[10px] text-[#8A767E] leading-tight">
+                        {new Date(msg.createdAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </span>
+                    {onStartCall && !isBlocked && (
+                      <button
+                        type="button"
+                        onClick={() => onStartCall(isVideo ? 'video' : 'audio', otherUser, currentConv)}
+                        className="ml-1 px-2.5 py-1 rounded-full bg-[#FF4A70] hover:bg-[#F73B66] text-white text-[10px] font-extrabold cursor-pointer transition shrink-0"
+                      >
+                        {lang === 'fr' ? 'Rappeler' : 'Call back'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            }
+
             const quote: ChatReplyQuote = {
               messageId: msg.id,
               senderName: isMe ? currentUser.displayName : otherUser.displayName,

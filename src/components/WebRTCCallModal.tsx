@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { UserProfile } from '../types';
 import { realtime } from '../utils/realtime';
+import { ringtones } from '../utils/ringtones';
 import { useTranslation } from '../utils/i18n';
 import {
   Mic,
@@ -29,6 +30,15 @@ const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' }
 ];
+
+// Voice processing that makes phone mics usable in a browser call. Without
+// echo cancellation/noise suppression many Android devices feed back or sound
+// garbled, which reads as "the call connected but nothing can be heard".
+const AUDIO_CONSTRAINTS: MediaStreamConstraints['audio'] = {
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true
+};
 
 let iceServersPromise: Promise<RTCIceServer[]> | null = null;
 
@@ -87,9 +97,11 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
   const cleanedUpRef = useRef(false);
 
   const cleanupMediaAndPc = () => {
+    ringtones.stop();
     if (cleanedUpRef.current) return;
     cleanedUpRef.current = true;
     try {
@@ -107,6 +119,40 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   const attachLocalPreview = (stream: MediaStream) => {
     if (localVideoRef.current) {
       localVideoRef.current.srcObject = stream;
+    }
+  };
+
+  // Some browsers (notably mobile Safari/Chrome with unified-plan) can fire
+  // ontrack with an empty event.streams array. The previous code returned
+  // early in that case, so the remote audio track was never attached to any
+  // element and the call looked connected but was silent. Always build a
+  // stream from the track itself and explicitly play it.
+  const playRemoteAudio = () => {
+    const el = remoteAudioRef.current;
+    if (!el) return;
+    el.muted = false;
+    el.volume = 1;
+    void el.play().catch(() => {
+      // Retried on the next track / when the connection completes.
+    });
+  };
+
+  const attachRemoteTrack = (track: MediaStreamTrack) => {
+    if (!remoteStreamRef.current) remoteStreamRef.current = new MediaStream();
+    const stream = remoteStreamRef.current;
+    if (!stream.getTracks().includes(track)) stream.addTrack(track);
+
+    track.onunmute = () => playRemoteAudio();
+
+    if (track.kind === 'video' && remoteVideoRef.current) {
+      remoteVideoRef.current.srcObject = stream;
+      void remoteVideoRef.current.play().catch(() => undefined);
+    }
+    if (track.kind === 'audio') {
+      // Attach the accumulated stream (not just this event's stream) so both
+      // audio and video tracks end up on the right elements.
+      if (remoteAudioRef.current) remoteAudioRef.current.srcObject = stream;
+      if (callType === 'audio') playRemoteAudio();
     }
   };
 
@@ -130,22 +176,40 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
     };
 
     pc.ontrack = (event) => {
-      const [remoteStream] = event.streams;
-      if (!remoteStream) return;
-      if (callType === 'video' && remoteVideoRef.current) {
-        remoteVideoRef.current.srcObject = remoteStream;
+      // Prefer the event stream when present, but never drop the track.
+      const eventStream = event.streams && event.streams[0];
+      if (eventStream && event.track) {
+        if (!remoteStreamRef.current) remoteStreamRef.current = eventStream;
+        else if (!remoteStreamRef.current.getTracks().includes(event.track)) {
+          remoteStreamRef.current.addTrack(event.track);
+        }
       }
-      if (remoteAudioRef.current) {
-        remoteAudioRef.current.srcObject = remoteStream;
-      }
+      attachRemoteTrack(event.track);
     };
 
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'connected') {
+        ringtones.stop();
+        playRemoteAudio();
         setStatus('connected');
         setStatusNote(txText('Connected', 'Connecté'));
       } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
         setStatusNote(txText('Connection lost', 'Connexion perdue'));
+      }
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      // Surface a dead network path instead of a silent "connected" screen.
+      // Answer alone is not proof of audio: if ICE fails, no media flows.
+      if (pc.iceConnectionState === 'failed') {
+        setStatusNote(
+          txText(
+            'Network connection failed. Both phones need internet, then call again.',
+            'Échec de la connexion réseau. Les deux téléphones ont besoin d’Internet, puis rappelez.'
+          )
+        );
+      } else if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+        playRemoteAudio();
       }
     };
 
@@ -178,7 +242,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
       }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
+          audio: AUDIO_CONSTRAINTS,
           video: callType === 'video' ? { facingMode: 'user' } : false
         });
         if (cancelled) {
@@ -244,6 +308,10 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   }, [mode, callId]);
 
   useEffect(() => {
+    // Replay ICE/end/reject signals for this call that arrived in the same
+    // poll batch as the offer (before this modal mounted). Those candidates
+    // are the callee's only path back to the caller; dropping them was the
+    // main cause of "connected but silent" calls.
     const unsub = realtime.subscribeCallSignals(async (signal) => {
       if (signal.callId !== callId) return;
 
@@ -286,12 +354,22 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
         setStatusNote(txText(`${peerUser.displayName} is currently offline / not connected to chat.`, `${peerUser.displayName} est actuellement hors ligne.`));
         cleanupMediaAndPc();
       }
-    });
+    }, callId);
 
     return () => {
       unsub();
     };
   }, [callId, peerUser.displayName]);
+
+  // Ringtone lifecycle: loop while ringing, stop the moment anything else
+  // happens (answered, declined, ended, error).
+  useEffect(() => {
+    if (status === 'ringing') {
+      ringtones.start(mode === 'incoming' ? 'incoming' : 'outgoing');
+    } else {
+      ringtones.stop();
+    }
+  }, [status, mode]);
 
   useEffect(() => {
     if (status !== 'connected') return;
@@ -324,6 +402,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   }, []);
 
   const handleAcceptIncoming = async () => {
+    ringtones.stop();
     if (!initialOffer) return;
     if (!navigator.mediaDevices?.getUserMedia) {
       setStatus('error');
@@ -334,7 +413,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
     setStatusNote(txText('Connecting...', 'Connexion...'));
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
+        audio: AUDIO_CONSTRAINTS,
         video: callType === 'video' ? { facingMode: 'user' } : false
       });
       localStreamRef.current = stream;
@@ -437,7 +516,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
 
         {/* Media / Avatar Stage */}
         <div className="relative flex-1 min-h-[320px] flex flex-col items-center justify-center p-6 bg-gradient-to-b from-[#2D151E] to-[#170B10]">
-          <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+          <audio ref={remoteAudioRef} autoPlay playsInline className="absolute w-px h-px opacity-0 pointer-events-none" />
 
           {callType === 'video' ? (
             <>

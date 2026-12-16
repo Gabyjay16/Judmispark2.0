@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequestGet as getSignals, onRequestPost as postSignal } from '../functions/api/calls/signals.js';
 import { onRequestGet as getIce } from '../functions/api/calls/ice.js';
+import { onRequestGet as getCallHistory } from '../functions/api/calls/history.js';
 
 const TOKEN = 'test-session-token';
 const CALL_ID = 'call_1730000000000_abc12';
 const SDP = { type: 'offer', sdp: 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\n' };
 
-function makeDb({ recipient = null, signals = [] } = {}) {
+function makeDb({ recipient = null, signals = [], conversation = null, historyRows = [], sessionUserId = 'usr_1' } = {}) {
   const executed = [];
   const prepared = [];
   return {
@@ -23,17 +24,27 @@ function makeDb({ recipient = null, signals = [] } = {}) {
           if (sql.includes('FROM wallet_sessions')) {
             return {
               account_id: 'account-1',
-              app_user_id: 'usr_1',
+              app_user_id: sessionUserId,
               wallet_id: 'WLT-1',
               email: 'caller@example.test',
-              profile_json: JSON.stringify({ id: 'usr_1', displayName: 'Caller' })
+              profile_json: JSON.stringify({ id: sessionUserId, displayName: 'Caller' })
             };
           }
           if (sql.includes('FROM wallet_auth_users')) return recipient;
+          if (sql.includes('FROM match_conversations')) return conversation;
+          if (sql.includes('FROM call_history')) {
+            return historyRows[0] || {
+              conversation_id: 'conv_1',
+              call_type: 'audio',
+              status: 'completed',
+              duration_seconds: 65
+            };
+          }
           return null;
         },
         async all() {
           if (sql.includes('FROM call_signals')) return { results: signals };
+          if (sql.includes('FROM call_history')) return { results: historyRows };
           if (sql.includes('FROM push_subscriptions')) return { results: [] };
           return { results: [] };
         },
@@ -193,4 +204,97 @@ test('ICE endpoint returns STUN by default and TURN when configured', async () =
   });
   const turnedBody = await turned.json();
   assert.ok(turnedBody.iceServers.some((s) => Array.isArray(s.urls) && s.urls[0].startsWith('turn:')));
+});
+
+test('offer creates a ringing call-history row from the authenticated caller', async () => {
+  const db = makeDb({ recipient: recipientRow });
+  const response = await postSignal({
+    request: post({ type: 'call:offer', callId: CALL_ID, conversationId: 'conv_1', toUserId: 'usr_2', callType: 'audio', sdp: SDP }),
+    env: { DB: db }
+  });
+  assert.equal(response.status, 201);
+  const insert = db.executed.find(({ sql }) => sql.includes('INSERT INTO call_history'));
+  assert.ok(insert);
+  assert.equal(insert.values[0], CALL_ID);
+  assert.equal(insert.values[1], 'conv_1');
+  assert.equal(insert.values[2], 'usr_1'); // caller from session, not body
+  assert.equal(insert.values[3], 'usr_2');
+  assert.equal(insert.values[4], 'audio');
+  assert.ok(insert.sql.includes("'ringing'"));
+});
+
+test('answer and end signals finalize history and refresh the conversation preview', async () => {
+  const callerRow = { app_user_id: 'usr_1', profile_json: JSON.stringify({ id: 'usr_1', displayName: 'Caller' }) };
+  const calleeDb = makeDb({ recipient: callerRow, sessionUserId: 'usr_2' });
+  const answer = await postSignal({
+    request: post({ type: 'call:answer', callId: CALL_ID, fromUserId: 'usr_2', toUserId: 'usr_1', sdp: { type: 'answer', sdp: SDP.sdp } }),
+    env: { DB: calleeDb }
+  });
+  assert.equal(answer.status, 201);
+  assert.ok(calleeDb.executed.some(({ sql }) => sql.includes('UPDATE call_history') && sql.includes("'answered'") && sql.includes('answered_at')));
+
+  const db = makeDb({ recipient: recipientRow });
+  const end = await postSignal({
+    request: post({ type: 'call:end', callId: CALL_ID, toUserId: 'usr_2' }),
+    env: { DB: db }
+  });
+  assert.equal(end.status, 201);
+  assert.ok(db.executed.some(({ sql }) => sql.includes('UPDATE call_history') && sql.includes("'completed'")));
+  const preview = db.executed.find(({ sql }) => sql.includes('UPDATE match_conversations'));
+  assert.ok(preview);
+  assert.match(String(preview.values[1]), /video call|voice call/);
+});
+
+test('reject marks the call declined in history', async () => {
+  const callerRow = { app_user_id: 'usr_1', profile_json: JSON.stringify({ id: 'usr_1', displayName: 'Caller' }) };
+  const db = makeDb({ recipient: callerRow, sessionUserId: 'usr_2' });
+  const response = await postSignal({
+    request: post({ type: 'call:reject', callId: CALL_ID, toUserId: 'usr_1' }),
+    env: { DB: db }
+  });
+  assert.equal(response.status, 201);
+  assert.ok(db.executed.some(({ sql }) => sql.includes('UPDATE call_history') && sql.includes("'declined'")));
+});
+
+test('call history endpoint requires participation and maps direction', async () => {
+  const conversation = { id: 'conv_1', user_a_app_user_id: 'usr_1', user_b_app_user_id: 'usr_2' };
+  const historyRows = [{
+    call_id: CALL_ID,
+    conversation_id: 'conv_1',
+    caller_app_user_id: 'usr_1',
+    callee_app_user_id: 'usr_2',
+    call_type: 'video',
+    status: 'missed',
+    started_at: '2026-12-15T10:00:00.000Z',
+    answered_at: null,
+    ended_at: '2026-12-15T10:00:45.000Z',
+    duration_seconds: 0
+  }];
+  const db = makeDb({ conversation, historyRows });
+  const response = await getCallHistory({
+    request: get('/api/calls/history?conversationId=conv_1'),
+    env: { DB: db }
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.calls.length, 1);
+  assert.equal(body.calls[0].direction, 'outgoing');
+  assert.equal(body.calls[0].status, 'missed');
+  assert.equal(body.calls[0].callType, 'video');
+
+  const outsiderDb = makeDb({
+    conversation: { id: 'conv_9', user_a_app_user_id: 'usr_8', user_b_app_user_id: 'usr_9' },
+    historyRows
+  });
+  const outsider = await getCallHistory({
+    request: get('/api/calls/history?conversationId=conv_9'),
+    env: { DB: outsiderDb }
+  });
+  assert.equal(outsider.status, 403);
+
+  const anon = await getCallHistory({
+    request: new Request('https://judmispark.example/api/calls/history?conversationId=conv_1'),
+    env: { DB: makeDb({ conversation, historyRows }) }
+  });
+  assert.equal(anon.status, 401);
 });
