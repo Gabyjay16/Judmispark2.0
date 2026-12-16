@@ -16,9 +16,16 @@ export async function onRequestPost({ request, env }) {
     : '';
 
   try {
+    const action = typeof parsed.value?.action === 'string' ? parsed.value.action : '';
     const now = new Date().toISOString();
     let result;
-    if (conversationId) {
+    if (action === 'clear') {
+      // "Clear all": rows are deleted server-side so a later hydration can
+      // never resurrect them as unread again.
+      result = await env.DB.prepare(
+        'DELETE FROM push_notifications WHERE app_user_id = ?'
+      ).bind(session.app_user_id).run();
+    } else if (conversationId) {
       result = await env.DB.prepare(
         `UPDATE push_notifications SET read_at = ?
           WHERE app_user_id = ? AND conversation_id = ? AND read_at IS NULL`

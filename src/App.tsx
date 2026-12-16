@@ -1554,10 +1554,24 @@ export default function App() {
           onClose={() => setIsNotificationsOpen(false)}
           onClearAll={() => {
             storage.clearNotifications(currentUser.id);
+            // Persist the clear server-side too, otherwise hydration brings
+            // the same rows back as unread on the next sync.
+            void fetch('/api/push/read', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'clear' })
+            }).catch(() => undefined);
             refreshData();
           }}
           onMarkAllRead={() => {
             storage.markAllNotificationsAsRead(currentUser.id);
+            void fetch('/api/push/read', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({})
+            }).catch(() => undefined);
             refreshData();
           }}
           onSelectNotification={handleNotificationClick}

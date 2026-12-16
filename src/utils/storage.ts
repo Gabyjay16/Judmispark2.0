@@ -1009,7 +1009,22 @@ class StorageManager {
         createdAt: row.createdAt
       }));
       const local = this.getNotifications();
-      const merged = [...serverNotifs, ...local.filter((n) => n.userId !== me)];
+      // Merge, never blindly replace: server rows are the cross-device
+      // truth, BUT a locally read notification stays read (read on either
+      // side wins), locally generated items (notif_ ids) survive, and rows
+      // deleted server-side (clear-all) do not resurrect.
+      const localById = new Map(local.map((n) => [n.id, n]));
+      const serverIds = new Set(serverNotifs.map((n) => n.id));
+      const mergedMine = serverNotifs.map((serverNotif) => {
+        const localNotif = localById.get(serverNotif.id);
+        return localNotif && !serverNotif.read ? { ...serverNotif, read: localNotif.read } : serverNotif;
+      });
+      const localOnlyMine = local.filter(
+        (n) => n.userId === me && !serverIds.has(n.id) && String(n.id).startsWith('notif_')
+      );
+      const merged = [...mergedMine, ...localOnlyMine, ...local.filter((n) => n.userId !== me)].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
       if (JSON.stringify(merged) !== JSON.stringify(local)) {
         this.setItem(STORAGE_KEYS.NOTIFICATIONS, merged);
         window.dispatchEvent(new CustomEvent('judmispark_storage_hydrated'));
@@ -2170,6 +2185,18 @@ class StorageManager {
   markAllNotificationsAsRead(userId: string): void {
     const all = this.getNotifications();
     const updated = all.map(n => (n.userId === userId ? { ...n, read: true } : n));
+    this.setNotifications(updated);
+  }
+
+  // Opening a conversation clears its message notifications locally (the
+  // server rows are marked read by /api/push/read at the same time), so a
+  // message that has been seen never lingers as an unread notification.
+  markConversationNotificationsAsRead(userId: string, conversationId: string): void {
+    if (!conversationId) return;
+    const all = this.getNotifications();
+    const updated = all.map(n =>
+      n.userId === userId && n.relatedId === conversationId ? { ...n, read: true } : n
+    );
     this.setNotifications(updated);
   }
 

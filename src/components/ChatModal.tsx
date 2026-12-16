@@ -107,6 +107,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     void loadMessages();
     void loadCallHistory();
     // Opening this conversation marks its push notifications as read everywhere.
+    storage.markConversationNotificationsAsRead(currentUser.id, conversation.id);
+    onRefresh();
     void fetch('/api/push/read', {
       method: 'POST',
       credentials: 'same-origin',
@@ -153,6 +155,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ action: 'read', conversationId: conversation.id })
           }).catch(() => undefined);
+          // Seen here = no lingering notification for this conversation.
+          storage.markConversationNotificationsAsRead(currentUser.id, conversation.id);
           void storage.hydrateMatchChat();
           void loadCallHistory();
           onRefresh();
@@ -311,6 +315,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'read', conversationId: conversation.id })
         }).catch(() => undefined);
+        storage.markConversationNotificationsAsRead(currentUser.id, conversation.id);
         const updated = storage.getMatches().find(m => m.id === conversation.id);
         if (updated) setCurrentConv(updated);
         return;

@@ -160,3 +160,58 @@ test('push read endpoint marks only the signed-in user notifications read', asyn
   assert.equal((await response.json()).marked, 3);
   assert.ok(executed.some(({ sql }) => sql.includes('read_at IS NULL')));
 });
+
+test('push read endpoint clear action deletes the signed-in user rows so they cannot resurrect', async () => {
+  const executed = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          sql,
+          values: [],
+          bind(...values) { this.values = values; return this; },
+          async first() {
+            if (sql.includes('FROM wallet_sessions')) {
+              return {
+                account_id: 'account-1',
+                app_user_id: 'usr_1',
+                wallet_id: 'WLT-1',
+                email: 'member@example.test',
+                profile_json: JSON.stringify({ id: 'usr_1' })
+              };
+            }
+            return null;
+          },
+          async run() {
+            executed.push({ sql, values: this.values });
+            return { success: true, meta: { changes: 5 } };
+          }
+        };
+      }
+    }
+  };
+  const post = (body) => pushRead({
+    request: new Request('https://judmispark.example/api/push/read', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://judmispark.example',
+        'Content-Type': 'application/json',
+        Cookie: '__Host-judmi_wallet_session=test-token'
+      },
+      body: JSON.stringify(body)
+    }),
+    env
+  });
+
+  const cleared = await post({ action: 'clear' });
+  assert.equal(cleared.status, 200);
+  assert.equal((await cleared.json()).marked, 5);
+  assert.ok(executed.some(({ sql, values }) => sql.includes('DELETE FROM push_notifications') && values[0] === 'usr_1'));
+
+  executed.length = 0;
+  const allRead = await post({});
+  assert.equal(allRead.status, 200);
+  // Mark-all-read (no conversationId, not clear) updates every unread row
+  // for the signed-in user without deleting anything.
+  assert.ok(executed.some(({ sql }) => sql.includes('UPDATE push_notifications') && sql.includes('read_at IS NULL') && !sql.includes('conversation_id')));
+});
