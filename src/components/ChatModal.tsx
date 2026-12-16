@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { 
   UserProfile, 
   MatchConversation, 
@@ -9,10 +9,8 @@ import { storage } from '../utils/storage';
 import { realtime, useUserPresence } from '../utils/realtime';
 import { processAndUploadMediaFile, uploadDataUrlToServer } from '../utils/mediaUpload';
 import { useTranslation } from '../utils/i18n';
-import { PresenceBadge } from './PresenceBadge';
 import { AudioPlayer } from './AudioPlayer';
-import { AudioRecorder } from './AudioRecorder';
-import { RecordedAudioData } from '../utils/audio';
+import { AudioRecordingService, RecordedAudioData, formatAudioDuration } from '../utils/audio';
 import { ChatReplyQuote } from '../types';
 import {
   ReplyComposerBanner,
@@ -40,8 +38,17 @@ import {
   Trash2,
   Reply,
   Phone,
-  Video
+  Video,
+  ArrowLeft,
+  MoreVertical,
+  Square,
+  Loader2
 } from 'lucide-react';
+
+type InlineVoiceState =
+  | { phase: 'recording'; startedAt: number; elapsed: number }
+  | { phase: 'preview'; data: RecordedAudioData }
+  | { phase: 'sending'; data: RecordedAudioData };
 
 interface ChatModalProps {
   currentUser: UserProfile;
@@ -71,7 +78,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   const [inputText, setInputText] = useState('');
   const [selectedPhotoUrl, setSelectedPhotoUrl] = useState<string | null>(null);
   const [previewLightboxUrl, setPreviewLightboxUrl] = useState<string | null>(null);
-  const [isRecordingModalOpen, setIsRecordingModalOpen] = useState(false);
+  const [voiceState, setVoiceState] = useState<InlineVoiceState | null>(null);
   const [showPhotoPickerModal, setShowPhotoPickerModal] = useState(false);
   const [currentConv, setCurrentConv] = useState<MatchConversation>(conversation);
   const [inlineError, setInlineError] = useState<string | null>(null);
@@ -79,8 +86,13 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   const [replyingTo, setReplyingTo] = useState<ChatReplyQuote | null>(null);
   
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesScrollRef = useRef<HTMLDivElement | null>(null);
+  const initialScrollDoneRef = useRef(false);
+  const prevMessageCountRef = useRef(0);
   const lastSeqRef = useRef(0);
+  const voiceRecorderRef = useRef<AudioRecordingService | null>(null);
+  const voiceTimerRef = useRef<number | null>(null);
+  const voiceBlobUrlRef = useRef<string | null>(null);
 
   const roomId = `match_${currentConv.id}`;
   const presence = useUserPresence(otherUser.id, roomId, otherUser.lastSeenAt, currentUser.id);
@@ -148,9 +160,53 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     };
   }, [roomId, currentUser.id, currentUser.displayName]);
 
+  // Switching conversations re-pins the view to the newest message.
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+    initialScrollDoneRef.current = false;
+    prevMessageCountRef.current = 0;
+  }, [conversation.id]);
+
+  // Open the conversation at the newest message (like WhatsApp), not at the
+  // top. Later arrivals only auto-scroll when they are mine or when I am
+  // already near the bottom, so reading old messages is never interrupted.
+  useLayoutEffect(() => {
+    const el = messagesScrollRef.current;
+    if (!el) return;
+    const previousCount = prevMessageCountRef.current;
+    prevMessageCountRef.current = messages.length;
+    if (messages.length === 0) return;
+
+    if (!initialScrollDoneRef.current) {
+      const pin = () => {
+        const node = messagesScrollRef.current;
+        if (node) node.scrollTop = node.scrollHeight;
+      };
+      pin();
+      requestAnimationFrame(pin);
+      window.setTimeout(pin, 220);
+      initialScrollDoneRef.current = true;
+      return;
+    }
+
+    if (messages.length <= previousCount) return;
+    const last = messages[messages.length - 1];
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (last?.senderId === currentUser.id || distanceFromBottom < 160) {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    }
+  }, [messages, currentUser.id]);
+
+  useEffect(() => {
+    return () => {
+      if (voiceTimerRef.current) clearInterval(voiceTimerRef.current);
+      voiceRecorderRef.current?.cancelRecording();
+      voiceRecorderRef.current = null;
+      if (voiceBlobUrlRef.current) {
+        URL.revokeObjectURL(voiceBlobUrlRef.current);
+        voiceBlobUrlRef.current = null;
+      }
+    };
+  }, []);
 
   // Keep the stored conversation's per-user counts/last-message in step with
   // the messages on screen, so Match categorization (Awaiting vs Active)
@@ -376,14 +432,14 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     });
   };
 
-  const handleSendVoiceNote = async (voiceData: RecordedAudioData) => {
+  const handleSendVoiceNote = async (voiceData: RecordedAudioData): Promise<boolean> => {
     if (currentUser.registrationTier !== 'full') {
       setInlineError(
         lang === 'fr'
           ? 'Terminez l’inscription complète pour discuter dans les matchs.'
           : 'Complete full registration to chat in Match.'
       );
-      return;
+      return false;
     }
 
     // A voice note is only useful to the other person once it lives on the
@@ -418,7 +474,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             ? 'Impossible d’envoyer cette note vocale. Vérifiez votre connexion et réessayez.'
             : 'Could not upload this voice note. Please check your connection and try again.'
       );
-      return;
+      return false;
     }
 
     const newMsg: ChatMessage = {
@@ -457,11 +513,10 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         storage.setMessages([...storage.getMessages(), saved]);
         setMessages((prev) => [...prev.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
         syncConvCountsFromMessages([...messages.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
-        setIsRecordingModalOpen(false);
         setReplyingTo(null);
         void storage.hydrateMatchChat();
         onRefresh();
-        return;
+        return true;
       }
       const data = await response.json().catch(() => ({}));
       serverError = data?.error || 'Could not send this voice note.';
@@ -470,7 +525,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     }
     if (serverError) {
       setInlineError(serverError);
-      return;
+      return false;
     }
 
     // Offline fallback (voice already uploaded): keep locally, notify legacy.
@@ -495,7 +550,6 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     });
     storage.setMessages([...storage.getMessages(), newMsg]);
     storage.setMatches(updatedMatches);
-    setIsRecordingModalOpen(false);
     setReplyingTo(null);
     void loadMessages();
     onRefresh();
@@ -509,19 +563,109 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       read: false,
       createdAt: new Date().toISOString()
     });
+    return true;
   };
 
-  // Tap the mic to open the recorder: tap to start, tap to stop, preview,
-  // then send. This is more reliable than hold-to-record across mobile
-  // browsers and keeps the recording on screen while it is reviewed.
-  const openVoiceRecorder = () => {
-    if (isBlocked) return;
+  // Inline WhatsApp-style voice recorder: it lives in the composer (no popup),
+  // tap the mic to record, tap the square to stop, preview, then send.
+  const stopInlineRecording = async () => {
+    if (voiceTimerRef.current) {
+      clearInterval(voiceTimerRef.current);
+      voiceTimerRef.current = null;
+    }
+    const svc = voiceRecorderRef.current;
+    voiceRecorderRef.current = null;
+    if (!svc) {
+      setVoiceState(null);
+      return;
+    }
+    try {
+      const data = await svc.stopRecording();
+      if (data.duration < 1) {
+        URL.revokeObjectURL(data.blobUrl);
+        setVoiceState(null);
+        setInlineError(
+          lang === 'fr'
+            ? 'Note vocale trop courte. Appuyez sur le micro, parlez puis appuyez sur ■.'
+            : 'Voice note too short. Tap the mic, speak, then tap ■.'
+        );
+        return;
+      }
+      voiceBlobUrlRef.current = data.blobUrl;
+      setVoiceState({ phase: 'preview', data });
+    } catch {
+      setVoiceState(null);
+      setInlineError(
+        lang === 'fr'
+          ? 'Échec de l’enregistrement. Réessayez.'
+          : 'Recording failed. Please try again.'
+      );
+    }
+  };
+
+  const beginInlineRecording = async () => {
+    if (voiceState || isBlocked) return;
     if (currentUser.registrationTier !== 'full') {
-      setInlineError(lang === 'fr' ? 'Terminez l’inscription complète pour discuter dans les matchs.' : 'Complete full registration to chat in Match.');
+      setInlineError(
+        lang === 'fr'
+          ? 'Terminez l’inscription complète pour discuter dans les matchs.'
+          : 'Complete full registration to chat in Match.'
+      );
       return;
     }
     setInlineError(null);
-    setIsRecordingModalOpen(true);
+    if (voiceBlobUrlRef.current) {
+      URL.revokeObjectURL(voiceBlobUrlRef.current);
+      voiceBlobUrlRef.current = null;
+    }
+    const svc = new AudioRecordingService();
+    voiceRecorderRef.current = svc;
+    const started = await svc.startRecording().catch(() => false);
+    if (!started) {
+      voiceRecorderRef.current = null;
+      setInlineError(
+        lang === 'fr'
+          ? 'Microphone indisponible. Autorisez l’accès au microphone puis réessayez.'
+          : 'Microphone unavailable. Allow microphone access and try again.'
+      );
+      return;
+    }
+    const startedAt = Date.now();
+    setVoiceState({ phase: 'recording', startedAt, elapsed: 0 });
+    voiceTimerRef.current = window.setInterval(() => {
+      const elapsed = (Date.now() - startedAt) / 1000;
+      setVoiceState((prev) => (prev && prev.phase === 'recording' ? { ...prev, elapsed } : prev));
+      // Cap recordings at 5 minutes, like a chat voice note.
+      if (elapsed >= 300) void stopInlineRecording();
+    }, 200);
+  };
+
+  const cancelInlineVoice = () => {
+    if (voiceTimerRef.current) {
+      clearInterval(voiceTimerRef.current);
+      voiceTimerRef.current = null;
+    }
+    voiceRecorderRef.current?.cancelRecording();
+    voiceRecorderRef.current = null;
+    if (voiceBlobUrlRef.current) {
+      URL.revokeObjectURL(voiceBlobUrlRef.current);
+      voiceBlobUrlRef.current = null;
+    }
+    setVoiceState(null);
+  };
+
+  const sendInlineVoice = async () => {
+    if (!voiceState || voiceState.phase !== 'preview') return;
+    const data = voiceState.data;
+    setVoiceState({ phase: 'sending', data });
+    const sent = await handleSendVoiceNote(data);
+    if (sent) {
+      URL.revokeObjectURL(data.blobUrl);
+      voiceBlobUrlRef.current = null;
+      setVoiceState(null);
+    } else {
+      setVoiceState({ phase: 'preview', data });
+    }
   };
 
   const SAMPLE_PHOTO_PRESETS = [
@@ -546,111 +690,84 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           onChange={handleFileChange} 
         />
 
-        {/* CHAT HEADER */}
-        <div className="p-3.5 sm:p-4 border-b border-[#EFE3DB] bg-gradient-to-r from-white to-[#FFF7F3] flex items-center justify-between gap-2 shrink-0">
-          <div 
-            onClick={() => onOpenProfile && onOpenProfile(otherUser)}
-            className="flex items-center gap-2.5 min-w-0 cursor-pointer group"
+        {/* CHAT HEADER — clean WhatsApp-style bar */}
+        <div className="flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2.5 py-2 border-b border-[#EFE3DB] bg-white shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={lang === 'fr' ? 'Retour' : 'Back'}
+            className="p-2 rounded-full text-[#2D151E] hover:bg-[#F5EFEA] active:scale-95 transition cursor-pointer shrink-0"
           >
-            <div className="relative shrink-0">
-              <img 
-                src={otherUser.profilePicture} 
-                alt={otherUser.displayName} 
-                className="w-11 h-11 rounded-full object-cover border-2 border-[#FF4A70] group-hover:opacity-90 transition"
+            <ArrowLeft size={20} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenProfile && onOpenProfile(otherUser)}
+            className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
+          >
+            <span className="relative shrink-0">
+              <img
+                src={otherUser.profilePicture}
+                alt={otherUser.displayName}
+                className="w-10 h-10 rounded-full object-cover"
               />
               <span
                 title={presence.isOnline ? 'Online now' : presence.statusText}
-                className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-white shadow-xs ${presence.isOnline ? 'bg-emerald-500' : 'bg-[#C8B7AD]'}`}
+                className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white shadow-xs ${presence.isOnline ? 'bg-emerald-500' : 'bg-[#C8B7AD]'}`}
               />
-            </div>
+            </span>
 
-            <div className="min-w-0 flex-1">
-              <div className="flex items-baseline gap-1.5 flex-wrap">
-                <h3 className="text-sm font-bold text-[#2D151E] break-words leading-snug group-hover:text-[#FF4A70] transition">
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[15px] font-bold text-[#1F1217] truncate leading-snug group-hover:text-[#FF4A70] transition">
                   {otherUser.fullName || otherUser.displayName}
-                </h3>
-                {isBothVoiceCompleted && (
-                  <ShieldCheck size={14} className="text-emerald-600 shrink-0" />
-                )}
-              </div>
-              <div className="flex items-center gap-2 text-[11px] flex-wrap mt-0.5">
-                <PresenceBadge
-                  userId={otherUser.id}
-                  roomId={roomId}
-                  fallbackLastSeen={otherUser.lastSeenAt}
-                  currentUserId={currentUser.id}
-                />
-                <span className="text-[11px] text-[#8A767E]">
-                  {otherUser.age ? `${otherUser.age} • ` : ''}{otherUser.town}
                 </span>
-                {isBothVoiceCompleted ? (
-                  <span className="text-emerald-700 flex items-center gap-0.5 font-medium text-[10px]">
-                    <ShieldCheck size={10} /> {lang === 'fr' ? 'Vérifié' : 'Verified'}
-                  </span>
-                ) : (
-                  <span className="text-[#FF4A70] flex items-center gap-0.5 font-medium text-[10px]">
-                    <Mic size={10} /> {lang === 'fr' ? 'Note vocale req.' : 'Voice req.'}
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
+                {isBothVoiceCompleted && <ShieldCheck size={13} className="text-emerald-600 shrink-0" />}
+              </span>
+              <span
+                className={`block text-[11px] truncate mt-0.5 ${
+                  presence.isTyping
+                    ? 'text-emerald-600 font-semibold'
+                    : presence.isOnline
+                    ? 'text-emerald-600'
+                    : 'text-[#8A767E]'
+                }`}
+              >
+                {presence.statusText}
+              </span>
+            </span>
+          </button>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0">
             {onStartCall && !isBlocked && (
               <>
                 <button
                   type="button"
                   onClick={() => onStartCall('audio', otherUser, currentConv)}
-                  title="Voice Call"
-                  className="p-2 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition cursor-pointer"
+                  title={lang === 'fr' ? 'Appel vocal' : 'Voice call'}
+                  className="p-2 rounded-full text-[#2D151E] hover:bg-[#F5EFEA] transition cursor-pointer"
                 >
-                  <Phone size={14} />
+                  <Phone size={18} />
                 </button>
                 <button
                   type="button"
                   onClick={() => onStartCall('video', otherUser, currentConv)}
-                  title="Video Call"
-                  className="p-2 rounded-full bg-rose-50 hover:bg-rose-100 text-[#FF4A70] border border-rose-200 transition cursor-pointer"
+                  title={lang === 'fr' ? 'Appel vidéo' : 'Video call'}
+                  className="p-2 rounded-full text-[#2D151E] hover:bg-[#F5EFEA] transition cursor-pointer"
                 >
-                  <Video size={14} />
+                  <Video size={18} />
                 </button>
               </>
             )}
 
             <button
               type="button"
-              onClick={() => onGiftSpark(otherUser)}
-              title="Send Money Gift"
-              className="w-9 h-9 rounded-full bg-[#FAF4F0] text-[#FF4A70] border border-[#E5D7CE] hover:bg-[#F2E7DF] flex items-center justify-center transition cursor-pointer shrink-0"
-            >
-              <Gift size={14} />
-            </button>
-
-            <button
-              type="button"
               onClick={() => setShowSafetyDrawer(true)}
-              title="Block or Report User"
-              className="w-9 h-9 rounded-full text-[#8A767E] hover:text-rose-600 hover:bg-rose-50 border border-[#E5D7CE] flex items-center justify-center transition cursor-pointer shrink-0"
+              title={lang === 'fr' ? 'Options de discussion' : 'Chat options'}
+              className="p-2 rounded-full text-[#2D151E] hover:bg-[#F5EFEA] transition cursor-pointer"
             >
-              <Ban size={14} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onReportVoiceIdentity(currentConv, otherUser)}
-              title="Report Voice Identity"
-              className="w-9 h-9 rounded-full text-[#8A767E] hover:text-[#2D151E] hover:bg-[#FAF4F0] border border-[#E5D7CE] hidden sm:flex items-center justify-center transition cursor-pointer shrink-0"
-            >
-              <Flag size={14} />
-            </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-8 h-8 rounded-full text-[#8A767E] hover:text-[#2D151E] hover:bg-[#FAF4F0] flex items-center justify-center transition cursor-pointer"
-            >
-              <X size={18} />
+              <MoreVertical size={19} />
             </button>
           </div>
         </div>
@@ -699,7 +816,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             {!myHasSentVoice && (
               <button
                 type="button"
-                onClick={openVoiceRecorder}
+                onClick={() => void beginInlineRecording()}
                 className="px-3 py-1 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-bold text-[11px] shrink-0 transition cursor-pointer shadow-xs"
               >
                 {lang === 'fr' ? 'Envoyer Note Vocale' : 'Send Voice Note'}
@@ -709,7 +826,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         )}
 
         {/* MESSAGES & PERMANENTLY OPEN USER PROFILE FEED */}
-        <div id="chat-messages-scroll" className="flex-1 overflow-y-auto p-4 space-y-4 bg-[#FAF4F0]">
+        <div id="chat-messages-scroll" ref={messagesScrollRef} className="flex-1 overflow-y-auto p-4 space-y-4 bg-[#FAF4F0]">
           {/* PERMANENT OPEN USER PROFILE CARD (CANNOT BE CLOSED) */}
           <div 
             id="chat-open-profile-card"
@@ -889,7 +1006,6 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               </SwipeToReplyBubble>
             );
           })}
-          <div ref={messagesEndRef} />
         </div>
 
         {/* SELECTED PHOTO PREVIEW STRIP (BEFORE SENDING) */}
@@ -922,8 +1038,71 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         <ReplyComposerBanner replyingTo={replyingTo} onCancel={() => setReplyingTo(null)} />
 
         {/* INPUT STRIP */}
-        <div className="p-3 bg-white border-t border-[#EFE3DB] shrink-0">
-          {isBlocked ? (
+        <div className="px-2.5 py-2.5 sm:px-3 sm:py-3 bg-white border-t border-[#EFE3DB] shrink-0">
+          {voiceState ? (
+            <div className="flex items-center gap-1.5 sm:gap-2.5">
+              <button
+                type="button"
+                onClick={cancelInlineVoice}
+                disabled={voiceState.phase === 'sending'}
+                title={lang === 'fr' ? 'Supprimer l’enregistrement' : 'Delete recording'}
+                className="p-2 rounded-full text-rose-600 hover:bg-rose-50 disabled:opacity-40 transition cursor-pointer shrink-0"
+              >
+                <Trash2 size={20} />
+              </button>
+
+              {voiceState.phase === 'recording' ? (
+                <>
+                  <div className="flex-1 min-w-0 flex items-center gap-2 sm:gap-3 bg-[#FAF4F0] border border-[#FF4A70]/30 rounded-full py-2.5 px-3.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#FF4A70] animate-pulse shrink-0" />
+                    <span className="text-xs font-extrabold text-[#FF4A70] tabular-nums shrink-0">
+                      {formatAudioDuration(voiceState.elapsed)}
+                    </span>
+                    <span className="flex-1 flex items-center justify-center gap-[3px] h-5 overflow-hidden" aria-hidden="true">
+                      {Array.from({ length: 12 }).map((_, index) => (
+                        <span
+                          key={index}
+                          className="w-[3px] rounded-full bg-[#FF4A70]/60 animate-pulse"
+                          style={{ height: `${5 + ((index * 7) % 15)}px`, animationDelay: `${index * 90}ms` }}
+                        />
+                      ))}
+                    </span>
+                    <span className="hidden sm:inline text-[10px] font-semibold text-[#8A767E] shrink-0">
+                      {lang === 'fr' ? 'Appuyez sur ■ pour arrêter' : 'Tap ■ to stop'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void stopInlineRecording()}
+                    title={lang === 'fr' ? 'Arrêter l’enregistrement' : 'Stop recording'}
+                    className="w-11 h-11 rounded-full bg-[#FF4A70] hover:bg-rose-600 text-white flex items-center justify-center shadow-md shadow-rose-500/30 active:scale-95 transition shrink-0 cursor-pointer"
+                  >
+                    <Square size={16} className="fill-current" />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="flex-1 min-w-0">
+                    <AudioPlayer audioUrl={voiceState.data.blobUrl} duration={voiceState.data.duration} compact />
+                    <p className="text-[10px] font-medium text-[#8A767E] mt-1 px-1 truncate">
+                      {voiceState.phase === 'sending'
+                        ? lang === 'fr' ? 'Envoi de la note vocale…' : 'Sending voice note…'
+                        : lang === 'fr' ? 'Écoutez, puis envoyez' : 'Listen, then send'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void sendInlineVoice()}
+                    disabled={voiceState.phase === 'sending'}
+                    className="h-11 px-4 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white flex items-center justify-center gap-1.5 shadow-md shadow-rose-500/25 disabled:opacity-60 active:scale-95 transition shrink-0 cursor-pointer"
+                  >
+                    {voiceState.phase === 'sending' ? <Loader2 size={16} className="animate-spin" /> : <Send size={15} />}
+                    <span className="text-xs font-extrabold">{lang === 'fr' ? 'Envoyer' : 'Send'}</span>
+                  </button>
+                </>
+              )}
+            </div>
+          ) : isBlocked ? (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-2xl text-center text-xs font-semibold text-rose-700">
               This user is blocked from texting in Match.
             </div>
@@ -934,7 +1113,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               </p>
               <button
                 type="button"
-                onClick={openVoiceRecorder}
+                onClick={() => void beginInlineRecording()}
                 className="py-2.5 px-5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white text-xs font-bold flex items-center justify-center gap-1.5 mx-auto shadow-md shadow-rose-500/25 transition cursor-pointer"
               >
                 <Mic size={14} />
@@ -971,10 +1150,10 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 <Camera size={17} />
               </button>
 
-              {/* Voice note button — tap to record, tap to stop, preview, send */}
+              {/* Voice note button — records inline in the composer */}
               <button
                 type="button"
-                onClick={openVoiceRecorder}
+                onClick={() => void beginInlineRecording()}
                 title={lang === 'fr' ? 'Enregistrer une note vocale' : 'Record a voice note'}
                 className="w-10 h-10 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#FF4A70] border border-[#E5D7CE] flex items-center justify-center shrink-0 transition cursor-pointer"
               >
@@ -1100,25 +1279,6 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           </div>
         )}
 
-        {/* VOICE RECORDER MODAL */}
-        {isRecordingModalOpen && (
-          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md">
-            <AudioRecorder
-              isRegistration={false}
-              userName={currentUser.displayName}
-              onRecordingComplete={handleSendVoiceNote}
-              onCancel={() => setIsRecordingModalOpen(false)}
-              confirmLabel={lang === 'fr' ? 'Envoyer la Note Vocale' : 'Send Voice Note'}
-              title={lang === 'fr' ? 'Enregistrer une Note Vocale' : 'Record Voice Note'}
-              description={
-                lang === 'fr'
-                  ? `Envoyez une note vocale à ${otherUser.displayName} pour débloquer la discussion illimitée.`
-                  : `Send a voice note to ${otherUser.displayName} to unlock unlimited chatting.`
-              }
-            />
-          </div>
-        )}
-
         {/* IN-CHAT SAFETY: BLOCK & REPORT CONFIRMATION MODAL */}
         {showSafetyDrawer && (
           <div
@@ -1135,7 +1295,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 </div>
                 <div>
                   <h3 className="text-sm font-black text-[#2D151E]">
-                    {lang === 'fr' ? 'Sécurité & Modération' : 'Safety & Moderation'}
+                    {lang === 'fr' ? 'Options de discussion' : 'Chat Options'}
                   </h3>
                   <p className="text-[11px] text-[#8A767E]">
                     {lang === 'fr'
@@ -1152,6 +1312,28 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               </p>
 
               <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSafetyDrawer(false);
+                    onGiftSpark(otherUser);
+                  }}
+                  className="w-full py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[#2D151E] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                >
+                  <Gift size={14} className="text-[#FF4A70]" />
+                  {lang === 'fr' ? 'Envoyer un cadeau' : 'Send a gift'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSafetyDrawer(false);
+                    onReportVoiceIdentity(currentConv, otherUser);
+                  }}
+                  className="w-full py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[#2D151E] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                >
+                  <Flag size={14} className="text-[#8A767E]" />
+                  {lang === 'fr' ? 'Signaler l’identité vocale' : 'Report voice identity'}
+                </button>
                 <button
                   type="button"
                   onClick={() => {
