@@ -99,9 +99,23 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const cleanedUpRef = useRef(false);
+  // True once the callee has answered. The no-answer timer and the media
+  // watchdog need this to tell "never picked up" apart from "picked up but
+  // the network path never formed" (previously both showed "No answer").
+  const answeredRef = useRef(false);
+  const iceRestartAttemptedRef = useRef(false);
+  const mediaWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearMediaWatchdog = () => {
+    if (mediaWatchdogRef.current) {
+      clearTimeout(mediaWatchdogRef.current);
+      mediaWatchdogRef.current = null;
+    }
+  };
 
   const cleanupMediaAndPc = () => {
     ringtones.stop();
+    clearMediaWatchdog();
     if (cleanedUpRef.current) return;
     cleanedUpRef.current = true;
     try {
@@ -191,6 +205,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
 
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'connected') {
+        clearMediaWatchdog();
         ringtones.stop();
         playRemoteAudio();
         setStatus('connected');
@@ -229,6 +244,68 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
         }
       }
     }
+  };
+
+  // If the call was answered but no media path forms (no 'connected' state),
+  // the caller tries ONE ICE restart (fresh candidates, e.g. via TURN relay)
+  // and otherwise ends the call with an honest network message instead of
+  // the old behavior: fake "connected" UI, then a "No answer" kill at 45s.
+  const giveUpConnecting = () => {
+    clearMediaWatchdog();
+    void realtime.sendCallSignal({
+      type: 'call:end',
+      callId,
+      fromUserId: currentUser.id,
+      toUserId: peerUser.id
+    });
+    setStatus('ended');
+    setStatusNote(
+      txText(
+        'Could not connect the call (network). Both phones need internet — then call again.',
+        'Impossible de connecter l’appel (réseau). Les deux téléphones ont besoin d’Internet, puis rappelez.'
+      )
+    );
+    cleanupMediaAndPc();
+    setTimeout(onClose, 2000);
+  };
+
+  const restartIceAsCaller = async () => {
+    const pc = pcRef.current;
+    if (!pc || pc.signalingState === 'closed') return;
+    try {
+      pc.restartIce();
+      const offer = await pc.createOffer({ iceRestart: true });
+      await pc.setLocalDescription(offer);
+      await realtime.sendCallSignal({
+        type: 'call:offer',
+        callId,
+        conversationId,
+        fromUserId: currentUser.id,
+        fromUserName: currentUser.displayName,
+        fromUserPhoto: currentUser.profilePicture,
+        toUserId: peerUser.id,
+        callType,
+        sdp: offer
+      });
+    } catch {
+      // The watchdog's next tick gives up honestly.
+    }
+  };
+
+  const scheduleMediaWatchdog = (delayMs: number) => {
+    clearMediaWatchdog();
+    mediaWatchdogRef.current = setTimeout(() => {
+      mediaWatchdogRef.current = null;
+      const pc = pcRef.current;
+      if (!pc || pc.connectionState === 'connected' || pc.connectionState === 'closed') return;
+      if (mode === 'outgoing' && !iceRestartAttemptedRef.current) {
+        iceRestartAttemptedRef.current = true;
+        void restartIceAsCaller();
+        scheduleMediaWatchdog(20_000);
+        return;
+      }
+      giveUpConnecting();
+    }, delayMs);
   };
 
   useEffect(() => {
@@ -280,6 +357,13 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
         setStatusNote(txText(`Ringing ${peerUser.displayName}...`, `Sonnerie chez ${peerUser.displayName}...`));
         ringTimer = setTimeout(() => {
           if (cancelled || !pcRef.current || pcRef.current.connectionState === 'connected') return;
+          // Answered but never connected is a NETWORK failure, not "no
+          // answer" — the media watchdog normally ends it first with the
+          // honest message; this is the backstop with the correct wording.
+          if (answeredRef.current) {
+            giveUpConnecting();
+            return;
+          }
           void realtime.sendCallSignal({
             type: 'call:end',
             callId,
@@ -321,16 +405,43 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
         // The other side picked up: ringback stops NOW, before negotiation,
         // so it can never keep playing over a connecting call.
         ringtones.stop();
+        answeredRef.current = true;
         const pc = pcRef.current;
         if (pc && pc.signalingState !== 'closed') {
           try {
             await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
             await flushPendingIce(pc);
-            setStatus('connected');
-            setStatusNote(txText('Connected', 'Connecté'));
+            // Answered is not the same as connected: only the peer
+            // connection reaching 'connected' proves audio can flow.
+            if (pc.connectionState !== 'connected') {
+              setStatus('connecting');
+              setStatusNote(txText('Connecting...', 'Connexion...'));
+              scheduleMediaWatchdog(20_000);
+            }
           } catch {
             setStatus('error');
             setStatusNote(txText('Failed to negotiate WebRTC call.', 'Échec de connexion à l’appel.'));
+          }
+        }
+      } else if (signal.type === 'call:offer' && mode === 'incoming' && 'sdp' in signal) {
+        // Renegotiation offer (caller ICE restart) for the call on screen:
+        // answer it so fresh candidates can form a media path.
+        const pc = pcRef.current;
+        if (pc && pc.signalingState !== 'closed') {
+          try {
+            await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            await realtime.sendCallSignal({
+              type: 'call:answer',
+              callId,
+              fromUserId: currentUser.id,
+              toUserId: peerUser.id,
+              sdp: answer
+            });
+            await flushPendingIce(pc);
+          } catch {
+            // Keep the existing connection attempt; the watchdog decides.
           }
         }
       } else if (signal.type === 'call:ice') {
@@ -442,8 +553,15 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
         toUserId: peerUser.id,
         sdp: answer
       });
-      setStatus('connected');
-      setStatusNote(txText('Connected', 'Connecté'));
+      answeredRef.current = true;
+      // Don't claim "connected" yet: media is only proven when the peer
+      // connection reaches 'connected' (onconnectionstatechange). If it
+      // never does, the watchdog ends honestly instead of hanging silent.
+      if (pc.connectionState !== 'connected') {
+        setStatus('connecting');
+        setStatusNote(txText('Connecting...', 'Connexion...'));
+        scheduleMediaWatchdog(45_000);
+      }
     } catch (err: any) {
       setStatus('error');
       setStatusNote(

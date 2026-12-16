@@ -99,6 +99,15 @@ export async function onRequestPost({ request, env }) {
 
     // Derive the shared call log from authenticated signal writes so both
     // devices see the same outgoing/missed/declined history in the chat.
+    // A second offer for an existing call is a renegotiation (ICE restart),
+    // not a new call: it must not push-ring the other phone again.
+    let isRenegotiationOffer = false;
+    if (type === 'offer') {
+      const existing = await env.DB.prepare(
+        'SELECT call_id, status FROM call_history WHERE call_id = ? LIMIT 1'
+      ).bind(callId).first().catch(() => null);
+      isRenegotiationOffer = Boolean(existing);
+    }
     await recordCallSignalHistory(env, {
       callId,
       type,
@@ -117,7 +126,7 @@ export async function onRequestPost({ request, env }) {
       ).bind(callId, toUserId).run().catch(() => undefined);
     }
 
-    if (type === 'offer') {
+    if (type === 'offer' && !isRenegotiationOffer) {
       const senderName = session.user?.displayName || 'JudmiSpark Member';
       await notifyUser(env, toUserId, {
         title: senderName,

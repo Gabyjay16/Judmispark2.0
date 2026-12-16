@@ -8,7 +8,7 @@ const TOKEN = 'test-session-token';
 const CALL_ID = 'call_1730000000000_abc12';
 const SDP = { type: 'offer', sdp: 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\n' };
 
-function makeDb({ recipient = null, signals = [], conversation = null, historyRows = [], sessionUserId = 'usr_1' } = {}) {
+function makeDb({ recipient = null, signals = [], conversation = null, historyRows = [], sessionUserId = 'usr_1', existingHistory = null } = {}) {
   const executed = [];
   const prepared = [];
   return {
@@ -32,6 +32,7 @@ function makeDb({ recipient = null, signals = [], conversation = null, historyRo
           }
           if (sql.includes('FROM wallet_auth_users')) return recipient;
           if (sql.includes('FROM match_conversations')) return conversation;
+          if (sql.includes('SELECT call_id, status FROM call_history')) return existingHistory;
           if (sql.includes('FROM call_history')) {
             return historyRows[0] || {
               conversation_id: 'conv_1',
@@ -197,6 +198,9 @@ test('ICE endpoint returns STUN by default and TURN when configured', async () =
   assert.equal(plain.status, 200);
   const plainBody = await plain.json();
   assert.ok(plainBody.iceServers.some((s) => String(s.urls).startsWith('stun:')));
+  // Without configured TURN, the public relay fallback is included so calls
+  // between CGNAT phones can connect at all.
+  assert.ok(plainBody.iceServers.some((s) => JSON.stringify(s.urls).includes('openrelay')));
 
   const turned = await getIce({
     request: get('/api/calls/ice'),
@@ -204,6 +208,18 @@ test('ICE endpoint returns STUN by default and TURN when configured', async () =
   });
   const turnedBody = await turned.json();
   assert.ok(turnedBody.iceServers.some((s) => Array.isArray(s.urls) && s.urls[0].startsWith('turn:')));
+  // Dedicated TURN configured: the public fallback is not added.
+  assert.ok(!turnedBody.iceServers.some((s) => JSON.stringify(s.urls).includes('openrelay')));
+});
+
+test('renegotiation offer for an existing call does not push-ring again', async () => {
+  const db = makeDb({ recipient: recipientRow, existingHistory: { call_id: CALL_ID, status: 'answered' } });
+  const response = await postSignal({
+    request: post({ type: 'call:offer', callId: CALL_ID, conversationId: 'conv_1', toUserId: 'usr_2', callType: 'audio', sdp: SDP }),
+    env: { DB: db }
+  });
+  assert.equal(response.status, 201);
+  assert.ok(!db.executed.some(({ sql }) => sql.includes('INSERT INTO push_notifications')));
 });
 
 test('offer creates a ringing call-history row from the authenticated caller', async () => {
@@ -240,6 +256,9 @@ test('answer and end signals finalize history and refresh the conversation previ
   });
   assert.equal(end.status, 201);
   assert.ok(db.executed.some(({ sql }) => sql.includes('UPDATE call_history') && sql.includes("'completed'")));
+  // Duration must come from the stored ended_at, not a later repeat 'end'
+  // signal (which previously inflated a 16s call to 748s).
+  assert.ok(db.executed.some(({ sql }) => sql.includes('julianday(COALESCE(ended_at, ?))')));
   const preview = db.executed.find(({ sql }) => sql.includes('UPDATE match_conversations'));
   assert.ok(preview);
   assert.match(String(preview.values[1]), /video call|voice call/);

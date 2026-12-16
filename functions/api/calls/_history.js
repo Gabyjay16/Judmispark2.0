@@ -106,7 +106,7 @@ export async function recordCallSignalHistory(env, {
                 ended_at = COALESCE(ended_at, ?),
                 duration_seconds = CASE
                   WHEN answered_at IS NOT NULL
-                    THEN MAX(0, CAST((julianday(?) - julianday(answered_at)) * 86400 AS INTEGER))
+                    THEN MAX(0, CAST((julianday(COALESCE(ended_at, ?)) - julianday(answered_at)) * 86400 AS INTEGER))
                   ELSE 0
                 END,
                 updated_at = ?
