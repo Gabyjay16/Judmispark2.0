@@ -718,10 +718,16 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-md">
-      <div 
+    /* Full-page chat (not a popup card). Height tracks the visual viewport
+       (--app-vh) so the page shrinks above the on-screen keyboard and the
+       composer stays visible while typing. */
+    <div
+      className="fixed top-0 left-0 right-0 z-50 bg-white"
+      style={{ height: 'var(--app-vh, 100dvh)' }}
+    >
+      <div
         id="chat-modal-container"
-        className="bg-white border border-[#EFE3DB] rounded-3xl w-full max-w-lg h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+        className="bg-white w-full max-w-3xl mx-auto h-full flex flex-col overflow-hidden"
       >
         {/* Hidden Native File Input */}
         <input 

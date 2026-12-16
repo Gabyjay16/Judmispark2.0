@@ -135,6 +135,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   const answeredRef = useRef(false);
   const iceRestartAttemptedRef = useRef(false);
   const mediaWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const endNotifiedRef = useRef(false);
 
   // Multi-peer (mesh) bookkeeping. Each pair of participants has its own
   // RTCPeerConnection + pair call id; the primary (original) peer keeps the
@@ -398,6 +399,20 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
         updatePeerStatus(session.userId, 'failed');
         if (session.isPrimary) {
           setStatusNote(txText('Connection lost', 'Connexion perdue'));
+        }
+        // Failsafe: if the peer vanished without (or before) their end
+        // signal lands, a permanently failed connection still ends the call
+        // screen instead of leaving the other phone stuck "in call". The
+        // outgoing caller's ICE restart gets its chance first (watchdog).
+        const canRestart = session.isPrimary && mode === 'outgoing' && answeredRef.current && !iceRestartAttemptedRef.current;
+        if (pc.connectionState === 'failed' && !canRestart) {
+          if (session.connectTimer) clearTimeout(session.connectTimer);
+          session.connectTimer = setTimeout(() => {
+            session.connectTimer = null;
+            if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+              handlePeerGone(session, 'left');
+            }
+          }, 2500);
         }
       } else if (pc.connectionState === 'connecting') {
         updatePeerStatus(session.userId, 'connecting');
@@ -767,6 +782,13 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
         ? txText(`${session.displayName} declined.`, `${session.displayName} a refusé.`)
         : txText(`${session.displayName} left the call.`, `${session.displayName} a quitté l’appel.`)
     );
+    // Last participant gone (e.g. original peer already left): end here too
+    // instead of stranding this phone on an empty call screen.
+    if (peersRef.current.length === 0) {
+      setStatus('ended');
+      cleanupMediaAndPc();
+      setTimeout(onClose, 900);
+    }
   };
 
   const processQueuedJoinOffers = () => {
@@ -983,11 +1005,15 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
     return () => clearTimeout(timer);
   }, [mode, status, callId]);
 
-  // Cleanup on unmount
+  // Cleanup on unmount: tell every peer the call is over (once), however we
+  // got here — hangup button, remote end, or the app closing this screen.
   useEffect(() => {
+    endNotifiedRef.current = false;
     return () => {
+      notifyPeersEnded();
       cleanupMediaAndPc();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Grid mode once more than one remote participant (or the original peer
@@ -1081,8 +1107,23 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
     onClose();
   };
 
-  const handleHangUp = () => {
-    for (const session of Array.from(sessionsRef.current.values())) {
+  // Send 'end' to every participant exactly once (hangup button, screen
+  // close, unmount). Falls back to the primary peer if the session map was
+  // already cleared, so the other phone is never left ringing/in-call.
+  const notifyPeersEnded = () => {
+    if (endNotifiedRef.current) return;
+    endNotifiedRef.current = true;
+    const sessions = Array.from(sessionsRef.current.values());
+    if (sessions.length === 0) {
+      void realtime.sendCallSignal({
+        type: 'call:end',
+        callId,
+        fromUserId: currentUser.id,
+        toUserId: peerUser.id
+      });
+      return;
+    }
+    for (const session of sessions) {
       void realtime.sendCallSignal({
         type: 'call:end',
         callId: session.pairCallId,
@@ -1090,6 +1131,10 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
         toUserId: session.userId
       });
     }
+  };
+
+  const handleHangUp = () => {
+    notifyPeersEnded();
     queuedJoinOffersRef.current = [];
     cleanupMediaAndPc();
     onClose();

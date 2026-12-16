@@ -1768,7 +1768,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
       {/* MODAL: POST JOB */}
       {isCreatingJob && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleCreateJob}
             className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-3.5 shadow-2xl max-h-[90vh] overflow-y-auto"
@@ -2021,7 +2021,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       {/* JOB PHOTO PREVIEW LIGHTBOX */}
       {previewPhoto && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
           onClick={() => setPreviewPhoto(null)}
         >
           <div className="relative max-w-lg w-full" onClick={(e) => e.stopPropagation()}>
@@ -2043,7 +2043,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
       {/* MODAL: CREATE WORKER SERVICE */}
       {isCreatingService && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleCreateService}
             className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-3 shadow-2xl max-h-[90vh] overflow-y-auto"
@@ -2220,7 +2220,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
       {/* MODAL: CONFIRM DELETE SERVICE */}
       {deletingService && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl">
             <div className="flex items-center gap-2">
               <Trash2 size={18} className="text-rose-600" />
@@ -2256,7 +2256,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
       {/* MODAL: EDIT SERVICE MEDIA (after posting) */}
       {mediaEditService && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
@@ -2401,7 +2401,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
       {/* MODAL: SERVICE REVIEWS */}
       {reviewService && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl max-h-[88vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <div>
@@ -2499,7 +2499,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
       {/* MODAL: START ESCROW TRANSACTION */}
       {escrowService && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleSubmitServiceEscrow}
             className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-3.5 shadow-2xl"
@@ -2589,7 +2589,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
       {/* MODAL: GENERAL JOB ALERTS SUBSCRIPTION */}
       {isGeneralAlertOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleSubscribeGeneralJobAlerts}
             className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl"
@@ -2656,7 +2656,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
       {/* MODAL: PAGE JOB ALERTS SUBSCRIPTION */}
       {alertJobTarget && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleSubscribePageJobAlerts}
             className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl"
@@ -2701,7 +2701,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
       {/* SHARE MODAL */}
       {shareItem && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
@@ -2751,7 +2751,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       {/* MODAL: ISOLATED JOB INQUIRY CHAT */}
       {/* MODAL: PER-LISTING CHAT INBOX (owner sees everyone who messaged about this card) */}
       {listingInbox && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-3 shadow-2xl max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between">
               <div className="min-w-0">
@@ -2827,7 +2827,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             : activeThread.ownerId;
         const otherParty = storage.getUsers().find((u) => u.id === otherPartyId);
         return (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full h-[78vh] flex flex-col overflow-hidden shadow-2xl">
             <div className="p-4 border-b border-[#EFE3DB] flex items-center justify-between bg-[#FAF4F0]">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -3073,7 +3073,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       {/* MODAL: SERVICE DETAILS (PICTURES, VIDEOS, FULL INFO & ACTIONS) */}
       {/* MODAL: INQUIRY VOICE RECORDER */}
       {isInquiryVoiceOpen && activeThread && (
-        <div className="fixed inset-0 z-60 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-60 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
           <AudioRecorder
             isRegistration={false}
             userName={currentUser.displayName}

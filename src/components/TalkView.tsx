@@ -476,7 +476,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
       {/* POST DETAILS & REPLIES MODAL */}
       {selectedPost && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="bg-white border border-[#EFE3DB] rounded-3xl w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl w-full max-w-lg max-h-[var(--app-vh,100dvh)] flex flex-col shadow-2xl overflow-hidden">
             {/* Modal Header */}
             <div className="p-4 border-b border-[#EFE3DB] flex items-center justify-between">
               <div className="flex items-center gap-2">

@@ -146,7 +146,7 @@ export const KYCVerificationModal: React.FC<KYCVerificationModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-lg w-full max-h-[92vh] overflow-y-auto shadow-2xl">
+      <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-lg w-full max-h-[var(--app-vh,100dvh)] overflow-y-auto shadow-2xl">
         {/* Header */}
         <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-md border-b border-[#EFE3DB] px-5 py-4 flex items-center justify-between">
           <div className="flex items-center gap-2.5">

@@ -813,7 +813,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
       {/* EVENT CHAT MODAL */}
       {activeChatEvent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/60 backdrop-blur-sm">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 flex items-center justify-center p-3 bg-black/60 backdrop-blur-sm overflow-y-auto">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl w-full max-w-lg h-[88vh] flex flex-col shadow-2xl overflow-hidden">
             <div className="p-4 border-b border-[#EFE3DB] flex items-center justify-between bg-[#FAF4F0]">
               <div>
@@ -1022,7 +1022,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
       {/* Lightbox for Event Images */}
       {lightboxImg && (
         <div
-          className="fixed inset-0 z-70 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md"
+          className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-70 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md overflow-y-auto"
           onClick={() => setLightboxImg(null)}
         >
           <div className="relative max-w-lg max-h-[85vh] w-full flex items-center justify-center">
@@ -1045,7 +1045,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
       {/* EVENT VOICE RECORDER MODAL */}
       {isEventVoiceOpen && activeChatEvent && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-60 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md overflow-y-auto">
           <AudioRecorder
             isRegistration={false}
             userName={currentUser.displayName}
@@ -1059,7 +1059,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
       {/* SHAREABLE EVENT LINK MODAL */}
       {shareModalEvent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md overflow-y-auto">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <h3 className="text-sm font-bold text-[#2D151E] flex items-center gap-1.5">
@@ -1152,7 +1152,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
       {/* CREATE EVENT MODAL */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl my-6 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <h3 className="text-sm font-bold text-[#2D151E]">
@@ -1502,7 +1502,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
       {/* TICKET PURCHASE CONFIRMATION */}
       {ticketConfirmEvent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm overflow-y-auto">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
             <div className="flex items-center gap-2">
               <Ticket size={18} className="text-[#FF4A70]" />
@@ -1561,7 +1561,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
       {/* MY TICKETS MODAL */}
       {isMyTicketsOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm overflow-y-auto">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
@@ -1632,7 +1632,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
       {/* HOST VERIFY TICKET CODE MODAL */}
       {isVerifyTicketOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm overflow-y-auto">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
               <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">

@@ -543,7 +543,10 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md overflow-y-auto py-4 sm:py-8 px-3 sm:px-4 flex justify-center items-start">
+    <div
+      className="fixed top-0 left-0 right-0 z-50 bg-black/75 backdrop-blur-md overflow-y-auto py-4 sm:py-8 px-3 sm:px-4 flex justify-center items-start"
+      style={{ height: 'var(--app-vh, 100dvh)' }}
+    >
       <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-lg w-full p-4 sm:p-6 space-y-4 shadow-2xl relative my-auto animate-in fade-in zoom-in-95 duration-200">
 
         {/* Top Header & Language Switcher */}

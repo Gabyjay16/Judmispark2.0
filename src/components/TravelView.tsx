@@ -2789,7 +2789,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
 
       {/* MODAL: PAID ROUTE AVAILABILITY ALERT (500 CFA) */}
       {isAlertDrawerOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleSubscribeRouteAlert}
             className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl"
@@ -2909,7 +2909,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
       {reviewTargetRide && (() => {
         const driverSummary = storage.getDriverRatingSummary(reviewTargetRide.driverId);
         return (
-          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
             <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl max-h-[88vh] overflow-y-auto">
               <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
                 <div className="flex items-center gap-2.5">
@@ -3040,7 +3040,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
 
       {/* MODAL: DISPUTE RIDE BOOKING */}
       {disputingBooking && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleSubmitDispute}
             className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl"
@@ -3088,7 +3088,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
 
       {/* MODAL: DRIVER RATES A PASSENGER */}
       {ratingPassengerTarget && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleSubmitPassengerRating}
             className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl"
@@ -3172,7 +3172,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
       {inspectPassengerProfile && (() => {
         const pSum = storage.getPassengerRatingSummary(inspectPassengerProfile.passengerId);
         return (
-          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
             <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3 shadow-2xl max-h-[82vh] overflow-y-auto">
               <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
                 <div>
@@ -3231,7 +3231,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
         const targetRide = rides.find((r) => r.id === voiceOpenForRideId);
         if (!targetRide) return null;
         return (
-          <div className="fixed inset-0 z-60 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-60 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
             <AudioRecorder
               isRegistration={false}
               userName={currentUser.displayName}
@@ -3253,7 +3253,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
       {/* LIGHTBOX FOR RIDE CHAT PHOTOS */}
       {lightboxImage && (
         <div
-          className="fixed inset-0 z-70 bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
+          className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-70 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
           onClick={() => setLightboxImage(null)}
         >
           <img

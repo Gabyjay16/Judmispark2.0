@@ -4660,7 +4660,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
       {/* DELIVERY PROOF MODAL */}
       {proofForEscrow && (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <form onSubmit={handleSubmitEscrowProof} className="bg-[#FAF4F0] border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-extrabold text-[#2D151E]">
@@ -4737,7 +4737,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
       {/* REQUEST CHANGES MODAL */}
       {changesEscrow && (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <form onSubmit={handleSubmitChangesRequest} className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-extrabold text-[#2D151E]">
@@ -4777,7 +4777,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
       {/* ESCROW DISPUTE MODAL */}
       {disputingEscrow && (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <form onSubmit={handleSubmitEscrowDispute} className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-extrabold text-[#2D151E]">
@@ -4808,7 +4808,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
       {/* Screenshot Preview Modal */}
       {viewingScreenshot && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed top-0 left-0 right-0 h-[var(--app-vh,100dvh)] z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full overflow-hidden shadow-2xl flex flex-col">
             <div className="p-3.5 border-b border-[#F2E7DF] flex items-center justify-between">
               <span className="text-xs font-bold text-[#2D151E]">

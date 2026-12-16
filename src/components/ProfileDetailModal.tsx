@@ -80,7 +80,7 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md">
-      <div className="bg-white w-full max-w-md h-[94vh] sm:h-[92vh] rounded-[28px] shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200">
+      <div className="bg-white w-full max-w-md h-[var(--app-vh,100dvh)] sm:h-[var(--app-vh,100dvh)] rounded-[28px] shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200">
         {/* TikTok-style hero media */}
         <div className="relative h-[44vh] shrink-0 bg-black">
           <img src={heroMedia} alt={user.displayName} className="w-full h-full object-cover" />

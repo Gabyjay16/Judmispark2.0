@@ -1912,7 +1912,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
       {/* MODAL: VIEW MOMENT */}
       {viewingMoment && (
         <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4">
-          <div className="max-w-sm w-full max-h-[94vh] overflow-y-auto bg-[#1C1216] rounded-3xl border border-white/10 shadow-2xl">
+          <div className="max-w-sm w-full max-h-[var(--app-vh,100dvh)] overflow-y-auto bg-[#1C1216] rounded-3xl border border-white/10 shadow-2xl">
             <div className="p-3.5 flex items-center justify-between text-white">
               <div className="flex items-center gap-2">
                 <img

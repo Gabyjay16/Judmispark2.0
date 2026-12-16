@@ -8,6 +8,7 @@ import {
 import { storage, hasVipAccess } from './utils/storage';
 import { realtime } from './utils/realtime';
 import { pushNotifications } from './utils/pushNotifications';
+import { useVisualViewportVar } from './utils/viewport';
 import { formatMoney } from './utils/currency';
 import { useTranslation } from './utils/i18n';
 import { DiscoverView } from './components/DiscoverView';
@@ -132,6 +133,9 @@ const readSavedGuestView = (): 'home' | 'travel' | 'jobs' => {
 };
 
 export default function App() {
+  // Track the visual viewport (keyboard-aware) into --app-vh so pages,
+  // chats and form overlays shrink above the on-screen keyboard.
+  useVisualViewportVar();
   const { lang, setLanguage, t } = useTranslation();
 
   const [currentUser, setCurrentUser] = useState<UserProfile>(GUEST_VIEW_USER);
@@ -840,7 +844,7 @@ export default function App() {
 
   if (!isLoggedIn) {
     return (
-      <div className="min-h-screen bg-[#FAF4F0] text-[#2D151E] flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
+      <div className="min-h-[var(--app-vh,100dvh)] bg-[#FAF4F0] text-[#2D151E] flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
         {guestBrowseView === 'home' ? (
           <LandingHomeView
             onOpenRegister={(mode = 'simple') => setRegistrationModal({ open: true, mode })}
@@ -857,7 +861,7 @@ export default function App() {
             onBrowseJobs={() => setGuestBrowseView('jobs')}
           />
         ) : (
-          <div className="min-h-screen flex flex-col bg-[#FAF4F0]">
+          <div className="min-h-[var(--app-vh,100dvh)] flex flex-col bg-[#FAF4F0]">
             <header className="sticky top-0 z-40 bg-[#FAF4F0]/95 backdrop-blur-md border-b border-[#F0E2DA]">
               <div className="max-w-3xl mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -979,7 +983,7 @@ export default function App() {
     currentUser.role !== 'admin'
   ) {
     return (
-      <div className="min-h-screen bg-[#FAF4F0] text-[#2D151E] flex flex-col items-center justify-center p-4 font-['Plus_Jakarta_Sans',sans-serif]">
+      <div className="min-h-[var(--app-vh,100dvh)] bg-[#FAF4F0] text-[#2D151E] flex flex-col items-center justify-center p-4 font-['Plus_Jakarta_Sans',sans-serif]">
         <div className="bg-white border border-amber-300 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-xl text-center">
           <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
             <ShieldAlert size={28} />
@@ -1031,7 +1035,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAF4F0] text-[#2D151E] flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
+    <div className="min-h-[var(--app-vh,100dvh)] bg-[#FAF4F0] text-[#2D151E] flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
       {/* QUICK ACCESS HEADER */}
       <header className="sticky top-0 z-40 bg-[#FAF4F0]/90 backdrop-blur-md border-b border-[#F0E2DA]">
         <div className="max-w-md md:max-w-3xl mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">

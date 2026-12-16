@@ -166,8 +166,11 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-md">
-      <div className="bg-white border border-[#EFE3DB] rounded-3xl w-full max-w-lg h-[88vh] flex flex-col shadow-2xl overflow-hidden text-[#2D151E]">
+    <div
+      className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-md"
+      style={{ height: 'var(--app-vh, 100dvh)' }}
+    >
+      <div className="bg-white border border-[#EFE3DB] rounded-3xl w-full max-w-lg h-full flex flex-col shadow-2xl overflow-hidden text-[#2D151E]">
         <input
           type="file"
           ref={fileInputRef}

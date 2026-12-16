@@ -118,7 +118,7 @@ export const DiscoverFilterModal: React.FC<DiscoverFilterModalProps> = ({
       onClick={onClose}
     >
       <div 
-        className="bg-white border border-[#EFE3DB] rounded-3xl w-full max-w-md max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95"
+        className="bg-white border border-[#EFE3DB] rounded-3xl w-full max-w-md max-h-[var(--app-vh,100dvh)] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
