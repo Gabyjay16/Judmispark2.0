@@ -1,38 +1,70 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { InAppNotification } from '../types';
 import { notificationService, NotificationSettings } from '../utils/notificationService';
 import { pushNotifications } from '../utils/pushNotifications';
 import { useTranslation } from '../utils/i18n';
-import { 
-  Bell, 
-  Heart, 
-  MessageSquare, 
-  Zap, 
-  Calendar, 
-  X, 
-  ExternalLink, 
-  Smartphone, 
-  Sparkles, 
-  Clock, 
-  ShieldCheck, 
-  AlertCircle,
-  ChevronRight,
+import {
+  Bell,
+  Heart,
+  MessageSquare,
+  Zap,
+  Calendar,
+  X,
+  Smartphone,
+  Sparkles,
   HeartHandshake,
-  Mic,
-  ArrowUpRight
+  Mic
 } from 'lucide-react';
 
 interface NotificationsModalProps {
   notifications: InAppNotification[];
   onClose: () => void;
   onClearAll: () => void;
+  onMarkAllRead?: () => void;
   onSelectNotification?: (notif: InAppNotification) => void;
+}
+
+interface NotificationGroup {
+  key: string;
+  latest: InAppNotification;
+  items: InAppNotification[];
+  unreadCount: number;
+}
+
+function groupKeyOf(notif: InAppNotification): string {
+  return `${notif.type}::${notif.relatedId || notif.title}`;
+}
+
+function timeAgoLabel(iso: string, isFr: boolean): string {
+  const then = new Date(iso).getTime();
+  if (!Number.isFinite(then)) return '';
+  const diffMs = Math.max(0, Date.now() - then);
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return isFr ? 'à l’instant' : 'now';
+  if (mins < 60) return isFr ? `il y a ${mins} min` : `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return isFr ? `il y a ${hours} h` : `${hours}h`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return isFr ? 'hier' : '1d';
+  if (days < 7) return isFr ? `il y a ${days} j` : `${days}d`;
+  return new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short' });
+}
+
+function isToday(iso: string): boolean {
+  const date = new Date(iso);
+  const now = new Date();
+  return (
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  );
 }
 
 export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   notifications,
   onClose,
   onClearAll,
+  onMarkAllRead,
   onSelectNotification
 }) => {
   const { lang } = useTranslation();
@@ -41,17 +73,14 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
 
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('default');
   const [settings, setSettings] = useState<NotificationSettings>(notificationService.getSettings());
-  const [testCountdown, setTestCountdown] = useState<number | null>(null);
-  const [isIframe, setIsIframe] = useState<boolean>(false);
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [backgroundEnabled, setBackgroundEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushMessage, setPushMessage] = useState<string | null>(null);
-  const [expandedIds, setExpandedIds] = useState<string[]>([]);
+  const [filter, setFilter] = useState<'all' | 'unread'>('all');
 
   useEffect(() => {
     setPermission(notificationService.getPermission());
-    setIsIframe(notificationService.isInsideIframe());
     void pushNotifications.isEnabled().then(setBackgroundEnabled);
   }, []);
 
@@ -62,28 +91,9 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
       ? await pushNotifications.disable()
       : await pushNotifications.enable();
     setPushMessage(result.message);
-    setBackgroundEnabled(result.success ? !backgroundEnabled : backgroundEnabled);
+    if (result.success) setBackgroundEnabled(!backgroundEnabled);
+    setPermission(notificationService.getPermission());
     setPushBusy(false);
-  };
-
-  const handleRequestPermission = async () => {
-    const res = await notificationService.requestPermission();
-    setPermission(res);
-  };
-
-  const handleTriggerTest = () => {
-    setTestCountdown(5);
-    notificationService.scheduleTestNotification(5);
-
-    const interval = setInterval(() => {
-      setTestCountdown(prev => {
-        if (prev === null || prev <= 1) {
-          clearInterval(interval);
-          return null;
-        }
-        return prev - 1;
-      });
-    }, 1000);
   };
 
   const handleToggleSetting = (key: keyof NotificationSettings) => {
@@ -91,66 +101,113 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
     setSettings(updated);
   };
 
-  const getIcon = (type: string) => {
+  const getIcon = (type: string, size = 16) => {
     switch (type) {
       case 'match':
-        return <Heart size={15} className="text-rose-400 fill-rose-400/20" />;
+        return <Heart size={size} className="text-rose-500 fill-rose-400/20" />;
       case 'message':
-        return <MessageSquare size={15} className="text-blue-400" />;
+        return <MessageSquare size={size} className="text-blue-500" />;
       case 'voice_requirement':
-        return <Mic size={15} className="text-amber-400" />;
+        return <Mic size={size} className="text-amber-500" />;
       case 'spark_gift':
       case 'spark_received':
-        return <Zap size={15} className="text-amber-400 fill-amber-400/20" />;
+        return <Zap size={size} className="text-amber-500 fill-amber-400/20" />;
       case 'talk_reply':
-        return <HeartHandshake size={15} className="text-emerald-400" />;
+        return <HeartHandshake size={size} className="text-emerald-500" />;
       case 'linkup_reply':
-        return <Zap size={15} className="text-amber-400" />;
+        return <Zap size={size} className="text-amber-500" />;
       case 'event_join':
-        return <Calendar size={15} className="text-purple-400" />;
+        return <Calendar size={size} className="text-purple-500" />;
       case 'premium_unlocked':
-        return <Sparkles size={15} className="text-amber-400" />;
+        return <Sparkles size={size} className="text-amber-500" />;
       default:
-        return <Bell size={15} className="text-rose-400" />;
+        return <Bell size={size} className="text-rose-400" />;
     }
   };
 
-  const getDestinationLabel = (type: string, relatedId?: string) => {
-    switch (type) {
-      case 'match':
-      case 'message':
-      case 'voice_requirement':
-        return { label: txText('Open Chat', 'Ouvrir Chat'), color: 'text-rose-400 bg-rose-500/10 border-rose-500/20' };
-      case 'spark_received':
-      case 'spark_gift':
-      case 'withdrawal_status':
-        return { label: txText('Wallet', 'Portefeuille'), color: 'text-amber-400 bg-amber-500/10 border-amber-500/20' };
-      case 'talk_reply':
-        return { label: txText('Talk Forum', 'Forum Talk'), color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' };
-      case 'event_join':
-        return { label: txText('Event Chat', 'Chat Événement'), color: 'text-purple-400 bg-purple-500/10 border-purple-500/20' };
-      case 'linkup_reply':
-        return { label: 'Link Up', color: 'text-amber-400 bg-amber-500/10 border-amber-500/20' };
-      case 'premium_unlocked':
-        return { label: txText('Profile Perks', 'Avantages Profil'), color: 'text-amber-400 bg-amber-500/10 border-amber-500/20' };
-      default:
-        if (relatedId?.startsWith('evt_')) return { label: txText('Event', 'Événement'), color: 'text-purple-400 bg-purple-500/10 border-purple-500/20' };
-        if (relatedId?.startsWith('talk_')) return { label: 'Talk', color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' };
-        if (relatedId?.startsWith('match_') || relatedId?.startsWith('usr_')) return { label: 'Chat', color: 'text-rose-400 bg-rose-500/10 border-rose-500/20' };
-        if (relatedId?.startsWith('tx_') || relatedId?.startsWith('SPK')) return { label: txText('Wallet', 'Portefeuille'), color: 'text-amber-400 bg-amber-500/10 border-amber-500/20' };
-        return { label: txText('View', 'Voir'), color: 'text-neutral-400 bg-neutral-800 border-neutral-700' };
+  // Facebook-style grouping: everything from one conversation/source folds
+  // into a single row (latest preview + unread count) instead of one row
+  // per message.
+  const groups = useMemo<NotificationGroup[]>(() => {
+    const byKey = new Map<string, NotificationGroup>();
+    const sorted = [...notifications].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    for (const notif of sorted) {
+      const key = groupKeyOf(notif);
+      const existing = byKey.get(key);
+      if (existing) {
+        existing.items.push(notif);
+        if (!notif.read) existing.unreadCount += 1;
+      } else {
+        byKey.set(key, { key, latest: notif, items: [notif], unreadCount: notif.read ? 0 : 1 });
+      }
     }
-  };
+    return Array.from(byKey.values()).sort(
+      (a, b) => new Date(b.latest.createdAt).getTime() - new Date(a.latest.createdAt).getTime()
+    );
+  }, [notifications]);
 
-  const handleCardClick = (notif: InAppNotification) => {
-    if (onSelectNotification) {
-      onSelectNotification(notif);
-    }
+  const visibleGroups = useMemo(
+    () => (filter === 'unread' ? groups.filter((g) => g.unreadCount > 0) : groups),
+    [groups, filter]
+  );
+
+  const todayGroups = visibleGroups.filter((g) => isToday(g.latest.createdAt));
+  const earlierGroups = visibleGroups.filter((g) => !isToday(g.latest.createdAt));
+  const totalUnread = groups.reduce((sum, g) => sum + g.unreadCount, 0);
+  const pushSupported = pushNotifications.isSupported();
+  const pushBlocked = permission === 'denied';
+
+  const renderGroup = (group: NotificationGroup) => {
+    const notif = group.latest;
+    const unread = group.unreadCount > 0;
+    return (
+      <button
+        key={group.key}
+        type="button"
+        onClick={() => onSelectNotification?.(notif)}
+        className={`w-full text-left flex items-start gap-3 p-2.5 rounded-2xl transition cursor-pointer active:scale-[0.99] ${
+          unread ? 'bg-rose-50/70 hover:bg-rose-50' : 'hover:bg-[#FAF4F0]'
+        }`}
+      >
+        <span className="relative shrink-0 mt-0.5">
+          <span className="w-11 h-11 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] flex items-center justify-center">
+            {getIcon(notif.type, 18)}
+          </span>
+          <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-white border border-[#E5D7CE] shadow-2xs flex items-center justify-center">
+            {getIcon(notif.type, 11)}
+          </span>
+        </span>
+
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline justify-between gap-2">
+            <span className={`text-[13px] truncate ${unread ? 'font-extrabold text-[#2D151E]' : 'font-bold text-[#2D151E]'}`}>
+              {notif.title}
+            </span>
+            <span className="text-[10px] text-[#8A767E] shrink-0">
+              {timeAgoLabel(notif.createdAt, isFr)}
+            </span>
+          </span>
+          <span className={`block text-xs leading-snug line-clamp-2 mt-0.5 ${unread ? 'text-[#5C454F] font-medium' : 'text-[#8A767E]'}`}>
+            {notif.message}
+          </span>
+          {unread && group.unreadCount > 1 && (
+            <span className="inline-flex items-center mt-1.5 text-[10px] font-bold text-rose-600 bg-rose-100/80 border border-rose-200 rounded-full px-2 py-0.5">
+              {group.unreadCount} {txText('new', 'nouveaux')}
+              {notif.type === 'message' ? txText(' messages', ' messages') : ''}
+            </span>
+          )}
+        </span>
+
+        {unread && <span className="w-2.5 h-2.5 rounded-full bg-[#FF4A70] shrink-0 mt-2" />}
+      </button>
+    );
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md">
-      <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl max-h-[90vh] flex flex-col">
+      <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-4 space-y-3 shadow-2xl max-h-[var(--app-vh,100dvh)] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
           <div className="flex items-center gap-2">
@@ -159,7 +216,11 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-[#2D151E]">Notifications</h3>
-              <p className="text-[10px] text-[#8A767E]">{txText('In-app & out-of-app alerts', 'Alertes intégrées & système')}</p>
+              <p className="text-[10px] text-[#8A767E]">
+                {totalUnread > 0
+                  ? txText(`${totalUnread} unread`, `${totalUnread} non lues`)
+                  : txText('All caught up', 'Tout est lu')}
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -167,96 +228,57 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
               type="button"
               onClick={() => setShowSettings(!showSettings)}
               className={`text-[11px] font-bold px-2.5 py-1 rounded-full border transition cursor-pointer ${
-                showSettings 
-                  ? 'bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white border-transparent shadow-xs' 
+                showSettings
+                  ? 'bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white border-transparent shadow-xs'
                   : 'bg-[#FAF4F0] text-[#8A767E] hover:text-[#2D151E] border-[#E5D7CE]'
               }`}
             >
-              {showSettings ? txText('View List', 'Voir la Liste') : txText('OS Settings', 'Paramètres OS')}
+              {showSettings ? txText('View List', 'Voir la Liste') : txText('Settings', 'Paramètres')}
             </button>
-            <button 
-              type="button" 
-              onClick={onClose} 
+            <button
+              type="button"
+              onClick={onClose}
               className="text-[#8A767E] hover:text-[#2D151E] p-1 rounded-full hover:bg-[#FAF4F0] transition cursor-pointer"
+              aria-label={txText('Close', 'Fermer')}
             >
               <X size={16} />
             </button>
           </div>
         </div>
 
-        {/* OUT-OF-APP SYSTEM NOTIFICATIONS CARD */}
-        <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Smartphone size={15} className="text-[#FF4A70]" />
-              <span className="text-xs font-bold text-[#2D151E]">{txText('Out-of-App OS Alerts', 'Alertes Système Externes')}</span>
-            </div>
-            {permission === 'granted' ? (
-              <span className="text-[10px] font-bold bg-emerald-50 border border-emerald-200 text-emerald-700 px-2 py-0.5 rounded-full flex items-center gap-1">
-                <ShieldCheck size={11} />
-                <span>{txText('Active', 'Actif')}</span>
-              </span>
-            ) : permission === 'denied' ? (
-              <span className="text-[10px] font-bold bg-red-50 border border-red-200 text-red-700 px-2 py-0.5 rounded-full flex items-center gap-1">
-                <AlertCircle size={11} />
-                <span>{txText('Blocked', 'Bloquées')}</span>
-              </span>
-            ) : (
-              <span className="text-[10px] font-bold bg-amber-50 border border-amber-200 text-amber-800 px-2 py-0.5 rounded-full">
-                {txText('Not Enabled', 'Non Activées')}
-              </span>
-            )}
-          </div>
-
-          <p className="text-[11px] text-[#8A767E] leading-relaxed">
-            {txText(
-              'Get instant lock screen and banner notifications when someone matches with you, sends a voice message, or sends a wallet gift—even when your browser is minimized or in another tab.',
-              'Recevez des alertes instantanées lors d’un match, message vocal ou don portefeuille—même lorsque le navigateur est réduit.'
-            )}
-          </p>
-
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            {permission !== 'granted' ? (
-              <button
-                type="button"
-                onClick={handleRequestPermission}
-                className="py-1.5 px-3 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs shadow-xs transition flex items-center gap-1.5 cursor-pointer"
-              >
-                <Bell size={13} />
-                <span>{txText('Enable Out-of-App Alerts', 'Activer les Alertes Système')}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleTriggerTest}
-                disabled={testCountdown !== null}
-                className="py-1.5 px-3 rounded-full bg-white hover:bg-[#F2E7DF] text-[#2D151E] font-semibold text-xs border border-[#E5D7CE] transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-              >
-                <Clock size={13} className="text-[#FF4A70]" />
-                <span>
-                  {testCountdown !== null 
-                    ? txText(`Switch tabs! Alert in ${testCountdown}s...`, `Changez d’onglet ! Alerte dans ${testCountdown}s...`)
-                    : txText('Test Out-of-App Alert (5s)', 'Tester Alerte Système (5s)')}
+        {/* Compact background-notifications checkbox (replaces the old big card) */}
+        {pushSupported && !showSettings && (
+          <div className="px-1">
+            <label className="flex items-center justify-between gap-3 cursor-pointer">
+              <span className="flex items-center gap-2 min-w-0">
+                <Smartphone size={14} className="text-[#FF4A70] shrink-0" />
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold text-[#2D151E]">
+                    {txText('Background notifications', 'Notifications en arrière-plan')}
+                  </span>
+                  <span className="block text-[10px] text-[#8A767E] truncate">
+                    {pushBlocked
+                      ? txText('Blocked — allow in browser settings', 'Bloquées — autorisez dans le navigateur')
+                      : backgroundEnabled
+                        ? txText('On — alerts even when the app is closed', 'Activées — même application fermée')
+                        : txText('Off — tap to receive alerts when closed', 'Désactivées — touchez pour activer')}
+                  </span>
                 </span>
-              </button>
-            )}
-
-            {isIframe && (
-              <a
-                href={window.location.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="py-1.5 px-2.5 rounded-full bg-white hover:bg-[#F2E7DF] text-[#2D151E] font-medium text-xs border border-[#E5D7CE] transition flex items-center gap-1 cursor-pointer shadow-2xs"
-                title={txText('Open in new browser tab for full native OS notification privileges', 'Ouvrir dans un nouvel onglet pour les alertes natives')}
-              >
-                <span>{txText('Open in Tab', 'Ouvrir Onglet')}</span>
-                <ExternalLink size={12} />
-              </a>
-            )}
+              </span>
+              <input
+                type="checkbox"
+                checked={backgroundEnabled}
+                disabled={pushBusy || pushBlocked}
+                onChange={() => void handleToggleBackground()}
+                className="w-[18px] h-[18px] accent-[#FF4A70] rounded cursor-pointer shrink-0 disabled:opacity-40"
+                aria-label={txText('Background notifications', 'Notifications en arrière-plan')}
+              />
+            </label>
+            {pushMessage && <p className="mt-1 text-[10px] text-[#FF4A70]">{pushMessage}</p>}
           </div>
-        </div>
+        )}
 
-        {/* NOTIFICATION SETTINGS VIEW */}
+        {/* SETTINGS VIEW */}
         {showSettings ? (
           <div className="flex-1 overflow-y-auto space-y-3">
             <div className="text-[11px] font-bold text-[#8A767E] uppercase tracking-wider">
@@ -273,7 +295,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                   type="checkbox"
                   checked={settings.enabled}
                   onChange={() => handleToggleSetting('enabled')}
-                  className="w-4 h-4 accent-[#FF4A70] rounded cursor-pointer"
+                  className="w-[18px] h-[18px] accent-[#FF4A70] rounded cursor-pointer"
                 />
               </label>
 
@@ -284,7 +306,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                     type="checkbox"
                     checked={settings.notifyOnMatches}
                     onChange={() => handleToggleSetting('notifyOnMatches')}
-                    className="w-4 h-4 accent-[#FF4A70] rounded cursor-pointer"
+                    className="w-[18px] h-[18px] accent-[#FF4A70] rounded cursor-pointer"
                   />
                 </label>
 
@@ -294,7 +316,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                     type="checkbox"
                     checked={settings.notifyOnMessages}
                     onChange={() => handleToggleSetting('notifyOnMessages')}
-                    className="w-4 h-4 accent-[#FF4A70] rounded cursor-pointer"
+                    className="w-[18px] h-[18px] accent-[#FF4A70] rounded cursor-pointer"
                   />
                 </label>
 
@@ -304,121 +326,122 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                     type="checkbox"
                     checked={settings.notifyOnGifts}
                     onChange={() => handleToggleSetting('notifyOnGifts')}
-                    className="w-4 h-4 accent-[#FF4A70] rounded cursor-pointer"
+                    className="w-[18px] h-[18px] accent-[#FF4A70] rounded cursor-pointer"
                   />
                 </label>
-
               </div>
             </div>
 
-            <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-3 text-[11px] text-[#8A767E]">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="font-semibold text-[#2D151E]">{txText('Background notifications', 'Notifications en arrière-plan')}</p>
-                  <p className="mt-0.5 text-[10px] leading-relaxed">
-                    {txText(
-                      'Receive job alerts and other updates even when Judmi is closed.',
-                      'Recevez les alertes emploi et autres mises à jour même lorsque Judmi est fermé.'
-                    )}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleToggleBackground}
-                  disabled={pushBusy || !pushNotifications.isSupported()}
-                  className={`shrink-0 px-3 py-1.5 rounded-full text-[10px] font-black cursor-pointer disabled:opacity-50 ${
-                    backgroundEnabled
-                      ? 'bg-emerald-100 text-emerald-700 border border-emerald-300'
-                      : 'bg-[#2D151E] text-white'
-                  }`}
-                >
-                  {pushBusy
-                    ? txText('Please wait…', 'Veuillez patienter…')
-                    : backgroundEnabled
-                    ? txText('On', 'Activé')
-                    : txText('Turn on', 'Activer')}
-                </button>
-              </div>
-              {pushMessage && <p className="mt-2 text-[10px] text-[#FF4A70]">{pushMessage}</p>}
-            </div>
+            {pushSupported && (
+              <label className="flex items-center justify-between gap-3 bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-3 cursor-pointer">
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold text-[#2D151E]">
+                    {txText('Background notifications', 'Notifications en arrière-plan')}
+                  </span>
+                  <span className="block text-[10px] text-[#8A767E] leading-snug mt-0.5">
+                    {pushBlocked
+                      ? txText('Blocked — allow notifications in your browser settings.', 'Bloquées — autorisez dans les paramètres du navigateur.')
+                      : txText('Receive job alerts and other updates even when Judmi is closed.', 'Recevez les alertes emploi et autres mises à jour même fermé.')}
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={backgroundEnabled}
+                  disabled={pushBusy || pushBlocked}
+                  onChange={() => void handleToggleBackground()}
+                  className="w-[18px] h-[18px] accent-[#FF4A70] rounded cursor-pointer shrink-0 disabled:opacity-40"
+                  aria-label={txText('Background notifications', 'Notifications en arrière-plan')}
+                />
+              </label>
+            )}
+            {pushMessage && <p className="text-[10px] text-[#FF4A70] px-1">{pushMessage}</p>}
           </div>
         ) : (
-          /* NOTIFICATIONS LIST */
-          <div className="flex-1 overflow-y-auto space-y-2">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-[11px] font-bold text-[#8A767E] uppercase tracking-wider">
-                {txText('Recent In-App Activity', 'Activité Récente')}
-              </span>
-              {notifications.length > 0 && (
+          /* GROUPED NOTIFICATIONS LIST */
+          <div className="flex-1 overflow-y-auto">
+            <div className="flex items-center justify-between px-1 pb-1">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={onClearAll}
-                  className="text-[11px] text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
+                  onClick={() => setFilter('all')}
+                  className={`text-[11px] font-bold px-2.5 py-1 rounded-full border transition cursor-pointer ${
+                    filter === 'all'
+                      ? 'bg-[#2D151E] text-white border-transparent'
+                      : 'bg-white text-[#8A767E] border-[#E5D7CE] hover:text-[#2D151E]'
+                  }`}
                 >
-                  {txText('Clear All', 'Tout effacer')}
+                  {txText('All', 'Toutes')}
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => setFilter('unread')}
+                  className={`text-[11px] font-bold px-2.5 py-1 rounded-full border transition cursor-pointer ${
+                    filter === 'unread'
+                      ? 'bg-[#2D151E] text-white border-transparent'
+                      : 'bg-white text-[#8A767E] border-[#E5D7CE] hover:text-[#2D151E]'
+                  }`}
+                >
+                  {txText('Unread', 'Non lues')}
+                  {totalUnread > 0 && (
+                    <span className="ml-1 text-[9px] bg-[#FF4A70] text-white rounded-full px-1.5 py-px">{totalUnread}</span>
+                  )}
+                </button>
+              </div>
+              <div className="flex items-center gap-2.5">
+                {totalUnread > 0 && onMarkAllRead && (
+                  <button
+                    type="button"
+                    onClick={onMarkAllRead}
+                    className="text-[11px] font-semibold text-[#FF4A70] hover:text-[#F73B66] cursor-pointer"
+                  >
+                    {txText('Mark all read', 'Tout marquer lu')}
+                  </button>
+                )}
+                {notifications.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={onClearAll}
+                    className="text-[11px] text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
+                  >
+                    {txText('Clear all', 'Tout effacer')}
+                  </button>
+                )}
+              </div>
             </div>
 
-            {notifications.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[#8A767E]">
-                {txText('No new notifications.', 'Aucune nouvelle notification.')}
+            {visibleGroups.length === 0 ? (
+              <div className="py-10 text-center">
+                <div className="mx-auto w-12 h-12 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] flex items-center justify-center text-[#FF4A70] mb-2">
+                  <Bell size={20} />
+                </div>
+                <p className="text-xs font-semibold text-[#2D151E]">
+                  {filter === 'unread' ? txText("You're all caught up", 'Tout est lu') : txText('No notifications yet', 'Aucune notification')}
+                </p>
+                <p className="text-[11px] text-[#8A767E] mt-0.5">
+                  {filter === 'unread'
+                    ? txText('New activity will appear here.', 'Les nouvelles activités apparaîtront ici.')
+                    : txText('Matches, messages and gifts will show up here.', 'Matchs, messages et cadeaux apparaîtront ici.')}
+                </p>
               </div>
             ) : (
-              notifications.map(notif => {
-                const dest = getDestinationLabel(notif.type, notif.relatedId);
-                const expanded = expandedIds.includes(notif.id);
-                return (
-                  <div
-                    key={notif.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => handleCardClick(notif)}
-                    className={`w-full text-left bg-white border p-3 rounded-2xl flex items-start gap-3 transition cursor-pointer active:scale-[0.98] ${
-                      !notif.read
-                        ? 'border-[#FF4A70]/30 shadow-xs'
-                        : 'border-[#EFE3DB] hover:border-[#E5D7CE]'
-                    }`}
-                  >
-                    <div className="relative w-8 h-8 rounded-xl bg-[#FAF4F0] flex items-center justify-center shrink-0 border border-[#E5D7CE] mt-0.5">
-                      {getIcon(notif.type)}
-                      {!notif.read && (
-                        <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[#FF4A70] ring-2 ring-white" />
-                      )}
+              <div className="space-y-3 pb-1">
+                {todayGroups.length > 0 && (
+                  <div>
+                    <div className="text-[11px] font-bold text-[#8A767E] uppercase tracking-wider px-1.5 pb-1">
+                      {txText('Today', 'Aujourd’hui')}
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1.5 mb-0.5">
-                        <h4 className="text-xs font-bold text-[#2D151E] truncate">{notif.title}</h4>
-                        <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border shrink-0 flex items-center gap-0.5 ${dest.color}`}>
-                          <span>{dest.label}</span>
-                          <ArrowUpRight size={9} />
-                        </span>
-                      </div>
-                      <p className={`text-[11px] text-[#5C454F] leading-normal ${expanded ? 'whitespace-pre-wrap' : 'line-clamp-2'}`}>
-                        {notif.message}
-                      </p>
-                      <div className="flex items-center justify-between mt-1 pt-0.5 text-[9px] text-[#8A767E]">
-                        <span>
-                          {new Date(notif.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setExpandedIds((prev) =>
-                              expanded ? prev.filter((id) => id !== notif.id) : [...prev, notif.id]
-                            );
-                          }}
-                          className="text-[#FF4A70] font-semibold flex items-center gap-0.5 cursor-pointer"
-                        >
-                          {expanded ? txText('Show less', 'Réduire') : txText('Expand', 'Déplier')}
-                          <ChevronRight size={10} className={expanded ? 'rotate-90' : ''} />
-                        </button>
-                      </div>
-                    </div>
+                    <div className="space-y-0.5">{todayGroups.map(renderGroup)}</div>
                   </div>
-                );
-              })
+                )}
+                {earlierGroups.length > 0 && (
+                  <div>
+                    <div className="text-[11px] font-bold text-[#8A767E] uppercase tracking-wider px-1.5 pb-1">
+                      {txText('Earlier', 'Précédemment')}
+                    </div>
+                    <div className="space-y-0.5">{earlierGroups.map(renderGroup)}</div>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         )}

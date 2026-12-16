@@ -2159,6 +2159,20 @@ class StorageManager {
     this.setNotifications(updated);
   }
 
+  markNotificationsAsRead(notifIds: string[]): void {
+    if (!notifIds.length) return;
+    const ids = new Set(notifIds);
+    const all = this.getNotifications();
+    const updated = all.map(n => (ids.has(n.id) ? { ...n, read: true } : n));
+    this.setNotifications(updated);
+  }
+
+  markAllNotificationsAsRead(userId: string): void {
+    const all = this.getNotifications();
+    const updated = all.map(n => (n.userId === userId ? { ...n, read: true } : n));
+    this.setNotifications(updated);
+  }
+
   clearNotifications(userId: string): void {
     const all = this.getNotifications();
     const remaining = all.filter(n => n.userId !== userId);

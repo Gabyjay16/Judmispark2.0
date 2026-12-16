@@ -366,7 +366,12 @@ export default function App() {
 
     const notifs = storage.getUserNotifications(user.id);
     setNotifications(notifs);
-    setUnreadCount(notifs.filter((n) => !n.read).length);
+    // Badge counts unread *groups* (Facebook-style): ten messages from one
+    // conversation are one notification, not ten.
+    const unreadGroups = new Set(
+      notifs.filter((n) => !n.read).map((n) => `${n.type}:${n.relatedId || n.title}`)
+    );
+    setUnreadCount(unreadGroups.size);
 
     const now = Date.now();
     const unreadBroadcast = storage
@@ -713,7 +718,14 @@ export default function App() {
   };
 
   const handleNotificationClick = (notif: InAppNotification) => {
-    storage.markNotificationAsRead(notif.id);
+    // Opening one notification from a group (e.g. a conversation's messages)
+    // marks the whole group read — Facebook-style, no leftover duplicates.
+    const groupKey = (n: InAppNotification) => `${n.type}:${n.relatedId || n.title}`;
+    const groupIds = storage
+      .getUserNotifications(currentUser.id)
+      .filter((n) => groupKey(n) === groupKey(notif) && !n.read)
+      .map((n) => n.id);
+    storage.markNotificationsAsRead(groupIds.length ? groupIds : [notif.id]);
     void fetch('/api/push/read', {
       method: 'POST',
       credentials: 'same-origin',
@@ -1542,6 +1554,10 @@ export default function App() {
           onClose={() => setIsNotificationsOpen(false)}
           onClearAll={() => {
             storage.clearNotifications(currentUser.id);
+            refreshData();
+          }}
+          onMarkAllRead={() => {
+            storage.markAllNotificationsAsRead(currentUser.id);
             refreshData();
           }}
           onSelectNotification={handleNotificationClick}
