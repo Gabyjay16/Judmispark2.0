@@ -212,6 +212,40 @@ test('ICE endpoint returns STUN by default and TURN when configured', async () =
   assert.ok(!turnedBody.iceServers.some((s) => JSON.stringify(s.urls).includes('openrelay')));
 });
 
+test('ICE endpoint mints Cloudflare TURN credentials when key secrets are set', async () => {
+  const originalFetch = globalThis.fetch;
+  let seenUrl = '';
+  let seenAuth = '';
+  globalThis.fetch = async (url, init) => {
+    seenUrl = String(url);
+    seenAuth = init?.headers?.Authorization || '';
+    return {
+      ok: true,
+      json: async () => ({
+        iceServers: [{
+          urls: ['turn:turn.cloudflare.com:3478?transport=udp', 'turns:turn.cloudflare.com:5349?transport=tcp'],
+          username: 'ephemeral-user',
+          credential: 'ephemeral-cred'
+        }]
+      })
+    };
+  };
+  try {
+    const response = await getIce({
+      request: get('/api/calls/ice'),
+      env: { DB: makeDb(), TURN_KEY_ID: 'key123', TURN_API_TOKEN: 'tok456' }
+    });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.ok(seenUrl.includes('/v1/turn/keys/key123/credentials/generate-ice-servers'));
+    assert.equal(seenAuth, 'Bearer tok456');
+    assert.ok(body.iceServers.some((s) => s.username === 'ephemeral-user'));
+    assert.ok(!body.iceServers.some((s) => JSON.stringify(s.urls).includes('openrelay')));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('renegotiation offer for an existing call does not push-ring again', async () => {
   const db = makeDb({ recipient: recipientRow, existingHistory: { call_id: CALL_ID, status: 'answered' } });
   const response = await postSignal({
