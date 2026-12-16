@@ -382,11 +382,12 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     setInlineError(null);
     realtime.sendTyping(roomId, currentUser.id, currentUser.displayName, false);
 
-    let imageUrl = selectedPhotoUrl || undefined;
-    if (imageUrl?.startsWith('data:')) {
-      const uploaded = await uploadDataUrlToServer(imageUrl, undefined, true);
-      if (uploaded.startsWith('/api/media/')) imageUrl = uploaded;
-    }
+    // Optimistic send: the message appears instantly (and the composer
+    // clears) instead of waiting for the photo upload + server round-trip.
+    // A real server rejection rolls it back and restores the draft.
+    const draftText = inputText;
+    const draftPhoto = selectedPhotoUrl;
+    const draftReply = replyingTo;
 
     const newMsg: ChatMessage = {
       id: `msg_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
@@ -394,12 +395,29 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       senderId: currentUser.id,
       receiverId: otherUser.id,
       text: inputText.trim() || undefined,
-      imageUrl,
+      imageUrl: selectedPhotoUrl || undefined,
       isVoiceNote: false,
       replyTo: replyingTo || undefined,
       createdAt: new Date().toISOString(),
       read: false
     };
+    storage.setMessages([...storage.getMessages().filter((m) => m.id !== newMsg.id), newMsg]);
+    setMessages((prev) => [...prev.filter((m) => m.id !== newMsg.id), newMsg].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+    syncConvCountsFromMessages([...messages.filter((m) => m.id !== newMsg.id), newMsg].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+    setInputText('');
+    setSelectedPhotoUrl(null);
+    setReplyingTo(null);
+
+    let finalImageUrl = newMsg.imageUrl;
+    if (finalImageUrl?.startsWith('data:')) {
+      const uploaded = await uploadDataUrlToServer(finalImageUrl, undefined, true);
+      if (uploaded.startsWith('/api/media/')) {
+        finalImageUrl = uploaded;
+        const withServerImage = { ...newMsg, imageUrl: uploaded };
+        storage.setMessages([...storage.getMessages().filter((m) => m.id !== newMsg.id), withServerImage]);
+        setMessages((prev) => prev.map((m) => (m.id === newMsg.id ? withServerImage : m)));
+      }
+    }
 
     // Server-first: the message must exist in D1 so the other person (and
     // this account on other devices) actually receives it.
@@ -414,7 +432,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           conversationId: currentConv.id,
           withUserId: otherUser.id,
           text: newMsg.text || '',
-          imageUrl: newMsg.imageUrl && !newMsg.imageUrl.startsWith('data:') ? newMsg.imageUrl : '',
+          imageUrl: finalImageUrl && !finalImageUrl.startsWith('data:') ? finalImageUrl : '',
           isVoiceNote: false,
           replyTo: newMsg.replyTo,
           createdAt: newMsg.createdAt
@@ -422,13 +440,10 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       });
       if (response.ok) {
         const data = await response.json().catch(() => ({}));
-        const saved = (data?.message || newMsg) as ChatMessage;
-        storage.setMessages([...storage.getMessages(), saved]);
+        const saved = (data?.message || { ...newMsg, imageUrl: finalImageUrl }) as ChatMessage;
+        storage.setMessages([...storage.getMessages().filter((m) => m.id !== saved.id), saved]);
         setMessages((prev) => [...prev.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
         syncConvCountsFromMessages([...messages.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
-        setInputText('');
-        setSelectedPhotoUrl(null);
-        setReplyingTo(null);
         void storage.hydrateMatchChat();
         onRefresh();
         return;
@@ -439,32 +454,20 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       serverError = '';
     }
     if (serverError) {
+      // Roll back the optimistic bubble and restore the draft so nothing is lost.
+      storage.setMessages(storage.getMessages().filter((m) => m.id !== newMsg.id));
+      setMessages((prev) => prev.filter((m) => m.id !== newMsg.id));
+      setInputText(draftText);
+      setSelectedPhotoUrl(draftPhoto);
+      setReplyingTo(draftReply);
       setInlineError(serverError);
       return;
     }
 
-    // Offline fallback: keep the message on this device; the next server
-    // hydration migrates it. The legacy push mirror still notifies.
-    const allMatches = storage.getMatches();
-    const updatedMatches = allMatches.map(m => {
-      if (m.id === currentConv.id) {
-        const counts = { ...m.userMessageCounts };
-        counts[currentUser.id] = (counts[currentUser.id] || 0) + 1;
-        return {
-          ...m,
-          lastMessageAt: newMsg.createdAt,
-          lastMessageText: newMsg.imageUrl ? (newMsg.text ? `📷 ${newMsg.text}` : '📷 Photo') : (newMsg.text || ''),
-          lastMessageSenderId: currentUser.id,
-          userMessageCounts: counts
-        };
-      }
-      return m;
-    });
-    storage.setMessages([...storage.getMessages(), newMsg]);
-    storage.setMatches(updatedMatches);
-    setInputText('');
-    setSelectedPhotoUrl(null);
-    setReplyingTo(null);
+    // Offline fallback: the optimistic message (already counted/last-message
+    // synced above) stays on this device; next hydration migrates it. The
+    // legacy push mirror still notifies.
+    storage.setMessages([...storage.getMessages().filter((m) => m.id !== newMsg.id), { ...newMsg, imageUrl: finalImageUrl }]);
     void loadMessages();
     onRefresh();
     storage.addNotification({
@@ -489,8 +492,32 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       return false;
     }
 
+    // Optimistic bubble first (plays back locally right away); it is swapped
+    // for the server URL once the upload+send completes, and rolled back on
+    // any real failure.
+    const optimisticMsg: ChatMessage = {
+      id: `msg_voice_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
+      conversationId: currentConv.id,
+      senderId: currentUser.id,
+      receiverId: otherUser.id,
+      voiceUrl: voiceData.blobUrl,
+      voiceDuration: voiceData.duration,
+      isVoiceNote: true,
+      replyTo: replyingTo || undefined,
+      createdAt: new Date().toISOString(),
+      read: false
+    };
+    storage.setMessages([...storage.getMessages().filter((m) => m.id !== optimisticMsg.id), optimisticMsg]);
+    setMessages((prev) => [...prev.filter((m) => m.id !== optimisticMsg.id), optimisticMsg].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+    syncConvCountsFromMessages([...messages.filter((m) => m.id !== optimisticMsg.id), optimisticMsg].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+
+    const rollbackOptimisticVoice = () => {
+      storage.setMessages(storage.getMessages().filter((m) => m.id !== optimisticMsg.id));
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticMsg.id));
+    };
+
     // A voice note is only useful to the other person once it lives on the
-    // server — upload the recording first instead of keeping a blob: URL.
+    // server — upload the recording next instead of keeping a blob: URL.
     let voiceUrl = '';
     try {
       const blob = voiceData.blob || (voiceData.blobUrl ? await (await fetch(voiceData.blobUrl)).blob() : null);
@@ -514,6 +541,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       }
       voiceUrl = uploaded;
     } catch (err) {
+      rollbackOptimisticVoice();
       setInlineError(
         err instanceof Error && err.message
           ? err.message
@@ -524,18 +552,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       return false;
     }
 
-    const newMsg: ChatMessage = {
-      id: `msg_voice_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
-      conversationId: currentConv.id,
-      senderId: currentUser.id,
-      receiverId: otherUser.id,
-      voiceUrl,
-      voiceDuration: voiceData.duration,
-      isVoiceNote: true,
-      replyTo: replyingTo || undefined,
-      createdAt: new Date().toISOString(),
-      read: false
-    };
+    const newMsg: ChatMessage = { ...optimisticMsg, voiceUrl };
 
     let serverError = '';
     try {
@@ -557,7 +574,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       if (response.ok) {
         const data = await response.json().catch(() => ({}));
         const saved = (data?.message || newMsg) as ChatMessage;
-        storage.setMessages([...storage.getMessages(), saved]);
+        storage.setMessages([...storage.getMessages().filter((m) => m.id !== saved.id), saved]);
         setMessages((prev) => [...prev.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
         syncConvCountsFromMessages([...messages.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
         setReplyingTo(null);
@@ -571,32 +588,15 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       serverError = '';
     }
     if (serverError) {
+      rollbackOptimisticVoice();
       setInlineError(serverError);
       return false;
     }
 
-    // Offline fallback (voice already uploaded): keep locally, notify legacy.
-    const allMatches = storage.getMatches();
-    const updatedMatches = allMatches.map(m => {
-      if (m.id === currentConv.id) {
-        const counts = { ...m.userMessageCounts };
-        counts[currentUser.id] = (counts[currentUser.id] || 0) + 1;
-        const voiceNotes = { ...m.userHasSentVoiceNote, [currentUser.id]: true };
-        const bothVerified = voiceNotes[currentUser.id] && voiceNotes[otherUser.id];
-        return {
-          ...m,
-          lastMessageAt: newMsg.createdAt,
-          lastMessageText: '🎙️ Voice note',
-          lastMessageSenderId: currentUser.id,
-          userMessageCounts: counts,
-          userHasSentVoiceNote: voiceNotes,
-          isVoiceVerified: bothVerified
-        };
-      }
-      return m;
-    });
-    storage.setMessages([...storage.getMessages(), newMsg]);
-    storage.setMatches(updatedMatches);
+    // Offline fallback (voice already uploaded): the optimistic bubble
+    // (already counted/voice-synced above) stays locally with the server
+    // media URL; the legacy push mirror still notifies.
+    storage.setMessages([...storage.getMessages().filter((m) => m.id !== newMsg.id), newMsg]);
     setReplyingTo(null);
     void loadMessages();
     onRefresh();
@@ -704,12 +704,13 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   const sendInlineVoice = async () => {
     if (!voiceState || voiceState.phase !== 'preview') return;
     const data = voiceState.data;
-    setVoiceState({ phase: 'sending', data });
+    // Clear the preview instantly — the optimistic bubble (appended inside
+    // handleSendVoiceNote) is the feedback now. On failure it comes back.
+    setVoiceState(null);
     const sent = await handleSendVoiceNote(data);
     if (sent) {
       URL.revokeObjectURL(data.blobUrl);
       voiceBlobUrlRef.current = null;
-      setVoiceState(null);
     } else {
       setVoiceState({ phase: 'preview', data });
     }

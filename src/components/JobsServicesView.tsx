@@ -144,6 +144,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   const [reviewService, setReviewService] = useState<WorkerServiceProfile | null>(null);
   const [deletingService, setDeletingService] = useState<WorkerServiceProfile | null>(null);
   const [expandedServiceId, setExpandedServiceId] = useState<string | null>(null);
+  const [expandedJobId, setExpandedJobId] = useState<string | null>(null);
   const [listingInbox, setListingInbox] = useState<{
     listingType: 'job' | 'service';
     listingId: string;
@@ -1127,14 +1128,32 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             const salaryDisplay = job.salaryCfa
               ? formatMoney(job.salaryCfa, currentUser)
               : job.salaryBudgetText;
+            const ownerAvatar =
+              job.pageAvatar ||
+              storage.getUsers().find((u) => u.id === job.ownerId)?.profilePicture ||
+              job.photos?.[0] ||
+              '';
 
             return (
               <div
                 key={job.id}
-                className="bg-white border border-[#EFE3DB] rounded-3xl p-4 space-y-2.5 shadow-sm"
+                onClick={() => setExpandedJobId((prev) => (prev === job.id ? null : job.id))}
+                className="bg-white border border-[#EFE3DB] hover:border-[#FF4A70]/45 rounded-3xl p-4 shadow-sm transition cursor-pointer"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {ownerAvatar ? (
+                      <img
+                        src={ownerAvatar}
+                        alt={job.ownerName}
+                        className="w-12 h-12 rounded-2xl object-cover border border-[#E5D7CE] shrink-0"
+                      />
+                    ) : (
+                      <span className="w-12 h-12 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] text-[#FF4A70] font-black text-sm flex items-center justify-center shrink-0">
+                        {(job.ownerName || '?').slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="text-sm font-extrabold text-[#2D151E]">{job.title}</h3>
                       {job.employmentType && (
@@ -1161,19 +1180,52 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                           : txText('inactive', 'inactif')}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2 flex-wrap mt-0.5">
+
+                    <p className="text-[11px] text-[#8A767E] mt-0.5 truncate">
+                      {txText('Posted by', 'Publié par')} {job.ownerName} • {job.town}
+                    </p>
+
+                    <div className="flex items-center gap-2 flex-wrap mt-1.5">
                       {!isLockedByPage && (
-                        <p className="text-[11px] font-bold text-[#FF4A70]">
-                          {salaryDisplay} • <span className="text-[#8A767E] font-medium">{job.category}</span>
-                        </p>
+                        <span className="text-xs font-black text-[#FF4A70]">
+                          {salaryDisplay} <span className="text-[#8A767E] font-medium">• {job.category}</span>
+                        </span>
                       )}
                       <span className="text-[10px] text-[#8A767E] inline-flex items-center gap-1">
                         <Clock size={10} /> {formatTimeAgo(job.createdAt, lang)}
                       </span>
+                      {((job.photos?.length || 0) > 0 || (job.documents?.length || 0) > 0) && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#5C454F]">
+                          {(job.photos?.length || 0) > 0 && (
+                            <span className="inline-flex items-center gap-0.5">
+                              <ImageIcon size={10} className="text-[#FF4A70]" />
+                              {job.photos!.length}
+                            </span>
+                          )}
+                          {(job.documents?.length || 0) > 0 && (
+                            <span className="inline-flex items-center gap-0.5">
+                              <FileText size={10} className="text-[#FF4A70]" />
+                              {job.documents!.length}
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div
+                    className="flex items-center gap-1 shrink-0"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setExpandedJobId((prev) => (prev === job.id ? null : job.id))}
+                      title={expandedJobId === job.id ? txText('Show less', 'Voir moins') : txText('View full job', 'Voir l’offre complète')}
+                      className="p-2 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
+                    >
+                      <ChevronDown size={14} className={`transition-transform ${expandedJobId === job.id ? 'rotate-180' : ''}`} />
+                    </button>
                     <button
                       type="button"
                       onClick={() =>
@@ -1198,6 +1250,12 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                   </div>
                 </div>
 
+                {/* Expanded full job details (inline dropdown, same shape as services) */}
+                {expandedJobId === job.id && (
+                  <div
+                    className="mt-3 space-y-3 rounded-2xl bg-[#FAF4F0] border border-[#EFE3DB] p-3.5 animate-fade-in"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                 {isLockedByPage && jobPage ? (
                   <div className="p-3.5 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div className="space-y-0.5">
@@ -1220,22 +1278,27 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                   </div>
                 ) : (
                   <>
-                    <p className="text-xs text-[#2D151E]/90 leading-relaxed">{job.description}</p>
+                    <div>
+                      <h4 className="text-xs font-extrabold text-[#2D151E] mb-1">
+                        {txText('About this job', 'À propos de cette offre')}
+                      </h4>
+                      <p className="text-xs text-[#2D151E]/90 leading-relaxed whitespace-pre-line">{job.description}</p>
+                    </div>
 
                     {job.photos && job.photos.length > 0 && (
-                      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                      <div className="grid grid-cols-3 gap-2">
                         {job.photos.map((photoUrl, idx) => (
                           <button
                             key={idx}
                             type="button"
                             onClick={() => setPreviewPhoto(photoUrl)}
-                            className="shrink-0 rounded-xl overflow-hidden border border-[#E5D7CE] cursor-pointer hover:opacity-90 transition"
+                            className="rounded-xl overflow-hidden border border-[#E5D7CE] cursor-pointer hover:opacity-90 transition aspect-square"
                             title={txText('View photo', 'Voir la photo')}
                           >
                             <img
                               src={photoUrl}
                               alt={`${job.title} photo ${idx + 1}`}
-                              className="w-20 h-16 object-cover"
+                              className="w-full h-full object-cover"
                             />
                           </button>
                         ))}
@@ -1263,7 +1326,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
                 <div className="flex items-center justify-between gap-2 text-[11px] text-[#8A767E] pt-1.5 border-t border-[#F2E7DF] flex-wrap">
                   <span className="flex items-center gap-1">
-                    <MapPin size={11} /> {job.town} • {txText('Posted by', 'Publié par')} {job.ownerName}
+                    <MapPin size={11} /> {job.town}
                   </span>
 
                   <div className="flex items-center gap-1.5 ml-auto">
@@ -1328,6 +1391,8 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                     )}
                   </div>
                 </div>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -1612,26 +1677,10 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                               type="button"
                               disabled={svc.status !== 'active'}
                               onClick={() => handleOpenListingChat('service', svc.id, svc.jobTitle, svc.workerId, svc.workerName)}
-                              className="py-1.5 px-3 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/25 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                              className="py-1.5 px-3.5 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/25 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
                             >
                               <MessageSquare size={12} />
                               <span>{txText('Chat', 'Discussion')}</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={svc.status !== 'active'}
-                              onClick={() =>
-                                handleStartInquiry(
-                                  'service',
-                                  svc.id,
-                                  svc.jobTitle,
-                                  svc.workerId,
-                                  svc.workerName
-                                )
-                              }
-                              className="py-1.5 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
-                            >
-                              {txText('Hire / Inquire', 'Contacter / Engager')}
                             </button>
                           </>
                         )}

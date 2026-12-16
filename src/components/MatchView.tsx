@@ -490,11 +490,11 @@ export const MatchView: React.FC<MatchViewProps> = ({
             transform: isSelectionMode ? 'none' : `translateX(${isOpen ? -144 : offsetX}px)`,
             transition: isDragging ? 'none' : 'transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1)'
           }}
-          className={`relative z-10 ${
+          className={`relative z-10 rounded-[26px] ${
             isAwaiting 
               ? 'bg-[#FFF9F5] border border-[#FF4A70]/30 hover:border-[#FF4A70]' 
               : 'bg-white border border-[#EFE3DB] hover:border-[#E5D7CE]'
-          } ${isSelected ? 'ring-2 ring-[#FF4A70] bg-[#FF4A70]/10' : ''} p-3.5 flex items-center justify-between gap-3 shadow-2xs transition-colors cursor-pointer group`}
+          } ${isSelected ? 'ring-2 ring-[#FF4A70] bg-[#FF4A70]/10' : ''} p-3.5 flex items-center justify-between gap-3 shadow-sm transition-colors cursor-pointer group`}
         >
           {/* Multi-Select Checkbox */}
           {isSelectionMode && (
@@ -521,32 +521,32 @@ export const MatchView: React.FC<MatchViewProps> = ({
               <img 
                 src={otherUser.profilePicture} 
                 alt={otherUser.displayName} 
-                className={`w-12 h-12 rounded-full object-cover border-2 ${
+                className={`w-14 h-14 rounded-full object-cover ring-2 shadow-sm ${
                   isAwaiting 
-                    ? 'border-[#FF4A70]' 
+                    ? 'ring-[#FF4A70]' 
                     : isLikeInitiated 
-                    ? 'border-[#FF4A70]' 
-                    : 'border-[#E5D7CE]'
+                    ? 'ring-[#FF4A70]' 
+                    : 'ring-[#E5D7CE]'
                 }`}
               />
               {presence.isOnline && (
                 <span
                   title={txText('Online now', 'En ligne')}
-                  className="absolute top-0 right-0 w-3.5 h-3.5 bg-emerald-500 rounded-full border-2 border-white shadow-xs"
+                  className="absolute bottom-0 right-0 w-4 h-4 bg-emerald-500 rounded-full border-[2.5px] border-white shadow-xs"
                 />
               )}
               {isAwaiting ? (
-                <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-[#FF4A70] rounded-full border-2 border-white" />
+                <span className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-[#FF4A70] rounded-full border-2 border-white" />
               ) : isLikeInitiated ? (
-                <span title={txText('Liked Profile', 'Profil aimé')} className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#FF4A70] text-white flex items-center justify-center text-[9px] shadow-xs">
+                <span title={txText('Liked Profile', 'Profil aimé')} className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#FF4A70] text-white flex items-center justify-center text-[9px] shadow-xs">
                   ❤️
                 </span>
               ) : isVoiceVerified ? (
-                <span title={txText('Voice Verified', 'Voix vérifiée')} className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px]">
+                <span title={txText('Voice Verified', 'Voix vérifiée')} className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px]">
                   ✓
                 </span>
               ) : (
-                <span title={txText('Voice Exchange Incomplete', 'Échange vocal incomplet')} className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#FF4A70] text-white flex items-center justify-center text-[10px]">
+                <span title={txText('Voice Exchange Incomplete', 'Échange vocal incomplet')} className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#FF4A70] text-white flex items-center justify-center text-[10px]">
                   🎙
                 </span>
               )}
@@ -554,7 +554,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <h4 className="text-sm font-bold text-[#2D151E] truncate group-hover:text-[#FF4A70] transition">
+                <h4 className="text-[15px] font-extrabold text-[#2D151E] truncate group-hover:text-[#FF4A70] transition">
                   {otherUser.displayName}
                 </h4>
                 <span className="text-[11px] text-[#8A767E]">
@@ -602,19 +602,6 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
           {/* Right Action / Timestamp */}
           <div className="flex items-center gap-1.5 shrink-0">
-            {!isSelectionMode && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setBlockingTarget({ conv, user: otherUser });
-                }}
-                title={txText(`Block ${otherUser.displayName} from texting`, `Bloquer ${otherUser.displayName}`)}
-                className="p-1.5 rounded-full text-[#8A767E] hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-              >
-                <Ban size={14} />
-              </button>
-            )}
             {isAwaiting ? (
               <button
                 type="button"
@@ -636,17 +623,24 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 <ArrowRight size={12} />
               </button>
             ) : (
-              <div className="text-right shrink-0">
-                <span className="text-[10px] text-[#8A767E] block">
+              <div className="flex flex-col items-end gap-1.5 shrink-0">
+                <span className="text-[10px] font-semibold text-[#8A767E] block">
                   {new Date(conv.lastMessageAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </span>
-                <div className="mt-1 flex items-center justify-end gap-1">
-                  {isVoiceVerified ? (
-                    <span className="text-[10px] text-emerald-600 font-bold">{txText('Verified', 'Vérifié')}</span>
-                  ) : (
-                    <span className="text-[10px] text-[#FF4A70] font-bold">{txText('Need Voice', 'Vocal requis')}</span>
-                  )}
-                </div>
+                {isVoiceVerified ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200 font-bold px-2 py-0.5 rounded-full">
+                    <ShieldCheck size={10} /> {txText('Verified', 'Vérifié')}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[10px] text-[#FF4A70] bg-[#FF4A70]/10 border border-[#FF4A70]/25 font-bold px-2 py-0.5 rounded-full">
+                    <Mic size={10} /> {txText('Need Voice', 'Vocal requis')}
+                  </span>
+                )}
+                {(conv.unreadCountByUser?.[currentUser.id] || 0) > 0 && (
+                  <span className="min-w-5 h-5 px-1.5 rounded-full bg-[#FF4A70] text-white text-[10px] font-black inline-flex items-center justify-center">
+                    {conv.unreadCountByUser[currentUser.id]}
+                  </span>
+                )}
               </div>
             )}
           </div>

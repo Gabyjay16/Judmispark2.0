@@ -485,41 +485,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </button>
         )}
 
-        {/* Wallet Button */}
-        <button
-          type="button"
-          onClick={onNavigateToWallet}
-          className="w-full bg-gradient-to-r from-[#FA4468] via-[#FF586E] to-[#FF7558] hover:opacity-95 text-white rounded-[24px] px-5 py-4 font-bold flex items-center justify-between shadow-md shadow-rose-500/20 transition cursor-pointer"
-        >
-          <div className="flex items-center gap-2 text-sm sm:text-base font-extrabold">
-            <Wallet size={17} />
-            <span>{t.navWallet}</span>
-            <span className="text-xs font-semibold opacity-95 ml-1">
-              ({formatMoney(balanceCfa, currentUser)})
-            </span>
-          </div>
-          <span className="text-sm font-extrabold">
-            {currentLang === 'fr' ? 'Ouvrir →' : 'Open →'}
-          </span>
-        </button>
-
-        {/* Scheduled Gifting & Allowances Button */}
-        {onNavigateToAllowances && (
-          <button
-            type="button"
-            onClick={onNavigateToAllowances}
-            className="w-full bg-gradient-to-r from-[#7C3AED] to-[#EC4899] hover:opacity-95 text-white rounded-[24px] px-5 py-4 font-bold flex items-center justify-between shadow-md shadow-purple-500/20 transition cursor-pointer"
-          >
-            <div className="flex items-center gap-2 text-sm font-extrabold">
-              <Gift size={17} />
-              <span>{t.scheduledAllowances}</span>
-            </div>
-            <span className="text-sm font-extrabold">
-              {currentLang === 'fr' ? 'Ouvrir →' : 'Open →'}
-            </span>
-          </button>
-        )}
-
         {/* Talk with Platform Admin Button */}
         {onOpenSupportChat && (
           <button
