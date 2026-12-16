@@ -269,7 +269,11 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     if (!inputText.trim() && !selectedPhotoUrl) return;
 
     if (isLockedForMe) {
-      setInlineError('Conversation locked: both users must send a voice note before continuing.');
+      setInlineError(
+        lang === 'fr'
+          ? 'Vous avez envoyé 5 messages. Envoyez une note vocale pour continuer à écrire.'
+          : 'You have sent 5 messages. Send a voice note to continue texting.'
+      );
       return;
     }
     setInlineError(null);
