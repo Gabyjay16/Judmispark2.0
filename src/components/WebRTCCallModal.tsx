@@ -149,6 +149,8 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
       void remoteVideoRef.current.play().catch(() => undefined);
     }
     if (track.kind === 'audio') {
+      // Real media is arriving — any ringing must be over.
+      ringtones.stop();
       // Attach the accumulated stream (not just this event's stream) so both
       // audio and video tracks end up on the right elements.
       if (remoteAudioRef.current) remoteAudioRef.current.srcObject = stream;
@@ -316,6 +318,9 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
       if (signal.callId !== callId) return;
 
       if (signal.type === 'call:answer') {
+        // The other side picked up: ringback stops NOW, before negotiation,
+        // so it can never keep playing over a connecting call.
+        ringtones.stop();
         const pc = pcRef.current;
         if (pc && pc.signalingState !== 'closed') {
           try {
@@ -362,13 +367,17 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   }, [callId, peerUser.displayName]);
 
   // Ringtone lifecycle: loop while ringing, stop the moment anything else
-  // happens (answered, declined, ended, error).
+  // happens (answered, declined, ended, error). The cleanup guarantees the
+  // sound can never outlive this screen or a status change.
   useEffect(() => {
     if (status === 'ringing') {
       ringtones.start(mode === 'incoming' ? 'incoming' : 'outgoing');
     } else {
       ringtones.stop();
     }
+    return () => {
+      ringtones.stop();
+    };
   }, [status, mode]);
 
   useEffect(() => {

@@ -564,6 +564,12 @@ export default function App() {
             });
             return prev;
           }
+          if (prev && prev.callId === signal.callId) {
+            // Duplicate/replayed offer for the call already on screen (the
+            // poll cursor resets on reconnect). Keep the existing call state
+            // untouched so answering/state is never reset mid-call.
+            return prev;
+          }
           // The call modal's looped ringtone starts when it mounts.
           return {
             mode: 'incoming',
@@ -1433,6 +1439,7 @@ export default function App() {
 
       {activeCall && (
         <WebRTCCallModal
+          key={activeCall.callId}
           currentUser={currentUser}
           peerUser={activeCall.peerUser}
           callType={activeCall.callType}

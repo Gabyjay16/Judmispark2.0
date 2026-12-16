@@ -10,7 +10,7 @@ function isPlainObject(value) {
 function sanitizeSdp(value) {
   if (!isPlainObject(value)) return null;
   if (value.type !== 'offer' && value.type !== 'answer') return null;
-  if (typeof value.sdp !== 'string' || !value.sdp || value.sdp.length > 8192) return null;
+  if (typeof value.sdp !== 'string' || !value.sdp || value.sdp.length > 16384) return null;
   return { type: value.type, sdp: value.sdp };
 }
 

@@ -2,6 +2,12 @@
 // and no autoplay restrictions once the user has interacted with the app.
 // "incoming" is a bright two-phrase chime, "outgoing" a warm dual-tone
 // ringback, both looping until the call changes state.
+//
+// Stopping is designed to be bulletproof: every start/stop bumps a session
+// counter, async begins from an older session are ignored, begin() always
+// clears any previous loop timers first (so a double-begin can never leak an
+// interval that resurrects the sound), and stop() disconnects the master
+// gain immediately instead of only fading it.
 
 type RingtoneKind = 'incoming' | 'outgoing';
 
@@ -11,6 +17,7 @@ class RingtoneService {
   private timer: ReturnType<typeof setInterval> | null = null;
   private vibrateTimer: ReturnType<typeof setInterval> | null = null;
   private kind: RingtoneKind | null = null;
+  private session = 0;
   private unlockCleanup: (() => void) | null = null;
 
   private getContext(): AudioContext | null {
@@ -45,6 +52,17 @@ class RingtoneService {
       this.master = master;
     }
     return this.master;
+  }
+
+  private clearTimers() {
+    if (this.timer !== null) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+    if (this.vibrateTimer !== null) {
+      clearInterval(this.vibrateTimer);
+      this.vibrateTimer = null;
+    }
   }
 
   private scheduleTone(
@@ -95,16 +113,23 @@ class RingtoneService {
   start(kind: RingtoneKind) {
     if (typeof window === 'undefined') return;
     this.stop();
+    const session = ++this.session;
     this.kind = kind;
     const ctx = this.getContext();
     if (!ctx) return;
 
+    const isCurrent = () => this.session === session && this.kind === kind;
+
     const begin = () => {
-      if (this.kind !== kind) return;
+      if (!isCurrent()) return;
+      // Guarantee a single loop: never leak a previous begin()'s interval
+      // (a leaked interval would re-create the master gain after stop() and
+      // the ringtone would audibly come back after answering).
+      this.clearTimers();
       this.playPattern(kind);
       const cycle = kind === 'incoming' ? 2600 : 4200;
       this.timer = setInterval(() => {
-        if (this.kind === kind) this.playPattern(kind);
+        if (isCurrent()) this.playPattern(kind);
       }, cycle);
       if (kind === 'incoming' && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
         const buzz = () => {
@@ -120,6 +145,7 @@ class RingtoneService {
     };
 
     void this.ensureRunning(ctx).then((running) => {
+      if (!isCurrent()) return;
       if (running) {
         begin();
         return;
@@ -129,6 +155,7 @@ class RingtoneService {
       const onGesture = () => {
         this.unlockCleanup?.();
         this.unlockCleanup = null;
+        if (!isCurrent()) return;
         void this.ensureRunning(ctx).then((ok) => {
           if (ok) begin();
         });
@@ -143,15 +170,9 @@ class RingtoneService {
   }
 
   stop() {
+    this.session += 1;
     this.kind = null;
-    if (this.timer !== null) {
-      clearInterval(this.timer);
-      this.timer = null;
-    }
-    if (this.vibrateTimer !== null) {
-      clearInterval(this.vibrateTimer);
-      this.vibrateTimer = null;
-    }
+    this.clearTimers();
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
         navigator.vibrate(0);
@@ -162,26 +183,21 @@ class RingtoneService {
     this.unlockCleanup?.();
     this.unlockCleanup = null;
 
-    // Fade out any tone that is already scheduled so stopping is instant.
-    if (this.master && this.ctx) {
-      const ctx = this.ctx;
+    // Disconnect immediately: fading alone is not enough, because tones are
+    // already scheduled up to ~1.8s ahead on this gain node.
+    if (this.master) {
       const master = this.master;
+      this.master = null;
       try {
-        const at = ctx.currentTime;
-        master.gain.cancelScheduledValues(at);
-        master.gain.setValueAtTime(master.gain.value, at);
-        master.gain.linearRampToValueAtTime(0.0001, at + 0.05);
-        setTimeout(() => {
-          try {
-            master.disconnect();
-          } catch {
-            // Ignore.
-          }
-        }, 90);
+        master.gain.value = 0;
       } catch {
         // Ignore.
       }
-      this.master = null;
+      try {
+        master.disconnect();
+      } catch {
+        // Ignore.
+      }
     }
   }
 }
