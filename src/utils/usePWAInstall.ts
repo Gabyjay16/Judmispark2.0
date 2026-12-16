@@ -17,18 +17,25 @@ export function usePWAInstall() {
       Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
     setIsInstalled(standalone);
 
+    // The event may already have fired (captured inline in index.html before
+    // React mounted) — adopt it instead of missing it forever.
+    const earlyPrompt = (window as unknown as { __jpInstallPrompt?: BeforeInstallPromptEvent | null }).__jpInstallPrompt;
+    if (earlyPrompt) setDeferredPrompt(earlyPrompt);
+
     const ua = navigator.userAgent;
     const iosDevice = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     setIsIOS(iosDevice);
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
+      (window as unknown as { __jpInstallPrompt?: BeforeInstallPromptEvent | null }).__jpInstallPrompt = e as BeforeInstallPromptEvent;
       setDeferredPrompt(e as BeforeInstallPromptEvent);
     };
 
     const handleAppInstalled = () => {
       setIsInstalled(true);
       setDeferredPrompt(null);
+      (window as unknown as { __jpInstallPrompt?: BeforeInstallPromptEvent | null }).__jpInstallPrompt = null;
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
@@ -48,6 +55,7 @@ export function usePWAInstall() {
         setIsInstalled(true);
       }
       setDeferredPrompt(null);
+      (window as unknown as { __jpInstallPrompt?: BeforeInstallPromptEvent | null }).__jpInstallPrompt = null;
       return outcome;
     }
     if (isIOS) return 'ios';

@@ -6,6 +6,7 @@ import { AudioPlayer } from './AudioPlayer';
 import { MediaGallery } from './MediaGallery';
 import { PresenceBadge } from './PresenceBadge';
 import { MapPin, ShieldCheck, X, Gift, Flag, Lock, ArrowLeft, Crown, Play, UserPlus, UserCheck } from 'lucide-react';
+import { formatMoney } from '../utils/currency';
 
 interface ProfileDetailModalProps {
   user: UserProfile;
@@ -76,6 +77,10 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
     .getMoments()
     .filter((m) => m.userId === user.id && new Date(m.expiresAt).getTime() > Date.now())
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  // This user's active services, visible to anyone visiting their profile.
+  const userServices = storage
+    .getWorkerServices()
+    .filter((s) => s.workerId === user.id && s.status === 'active');
   const heroMedia = user.photos?.[0] || user.profilePicture;
 
   return (
@@ -257,6 +262,47 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
                   : txText('No bio yet.', 'Pas encore de biographie.'))}
             </p>
           </div>
+
+          {/* This user's services (visible to profile visitors) */}
+          {userServices.length > 0 && (
+            <div>
+              <span className="text-xs font-bold text-[#8A767E] block mb-1.5">
+                {txText('Services', 'Services')} ({userServices.length})
+              </span>
+              <div className="space-y-2">
+                {userServices.map((svc) => {
+                  const svcCfa = svc.priceCfa ?? (svc.priceSparks ? svc.priceSparks * 500 : undefined);
+                  return (
+                    <div key={svc.id} className="flex gap-3 p-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE]">
+                      {svc.portfolioPhotos?.[0] && (
+                        <img
+                          src={svc.portfolioPhotos[0]}
+                          alt={svc.jobTitle}
+                          className="w-14 h-14 rounded-xl object-cover border border-[#E5D7CE] shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-xs font-extrabold text-[#2D151E] truncate">{svc.jobTitle}</span>
+                          <span className="text-xs font-black text-[#FF4A70] shrink-0">
+                            {svc.pricingMode === 'fixed' && svcCfa
+                              ? formatMoney(svcCfa, me || user)
+                              : txText('Per-request quote', 'Sur devis')}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#8A767E] truncate mt-0.5">
+                          {svc.town}{svc.quarter ? ` • ${svc.quarter}` : ''}
+                        </p>
+                        {svc.description?.trim() && (
+                          <p className="text-[11px] text-[#5C454F] leading-snug line-clamp-2 mt-0.5">{svc.description}</p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* 24h Moments from Lifestyle */}
           {userMoments.length > 0 && (

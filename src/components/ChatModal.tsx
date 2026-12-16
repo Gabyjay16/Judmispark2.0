@@ -355,6 +355,46 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     }
   };
 
+  // Posts a match message with retries. Transient failures (network loss,
+  // 5xx, 429) are retried with the SAME message id — the server dedupes by
+  // id, so a retry after an ambiguous failure can never double-send. Only a
+  // definitive 4xx (validation/voice-lock/blocked) is reported as an error;
+  // anything else falls through to the offline-local path instead of the
+  // old behaviour: error toast + rollback, then the message mysteriously
+  // appearing later when hydration found the copy the server had stored.
+  const postMessageWithRetry = async (
+    payload: Record<string, unknown>
+  ): Promise<{ ok: true; data: any } | { ok: false; error: string; definitive: boolean }> => {
+    const delays = [0, 1200, 3000];
+    let lastError = '';
+    for (let attempt = 0; attempt < delays.length; attempt += 1) {
+      if (delays[attempt] > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+      }
+      try {
+        const response = await fetch('/api/match/messages', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (response.ok) {
+          return { ok: true, data: await response.json().catch(() => ({})) };
+        }
+        const data = await response.json().catch(() => ({}));
+        lastError = data?.error || '';
+        if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+          return { ok: false, error: lastError || 'Could not send this message.', definitive: true };
+        }
+        // 5xx / 429: transient — retry.
+      } catch {
+        lastError = '';
+        // Network failure: retry, then fall back to local-keep.
+      }
+    }
+    return { ok: false, error: lastError, definitive: false };
+  };
+
   const handleSendTextMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (currentUser.registrationTier !== 'full') {
@@ -419,48 +459,35 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       }
     }
 
-    // Server-first: the message must exist in D1 so the other person (and
-    // this account on other devices) actually receives it.
-    let serverError = '';
-    try {
-      const response = await fetch('/api/match/messages', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: newMsg.id,
-          conversationId: currentConv.id,
-          withUserId: otherUser.id,
-          text: newMsg.text || '',
-          imageUrl: finalImageUrl && !finalImageUrl.startsWith('data:') ? finalImageUrl : '',
-          isVoiceNote: false,
-          replyTo: newMsg.replyTo,
-          createdAt: newMsg.createdAt
-        })
-      });
-      if (response.ok) {
-        const data = await response.json().catch(() => ({}));
-        const saved = (data?.message || { ...newMsg, imageUrl: finalImageUrl }) as ChatMessage;
-        storage.setMessages([...storage.getMessages().filter((m) => m.id !== saved.id), saved]);
-        setMessages((prev) => [...prev.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
-        syncConvCountsFromMessages([...messages.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
-        void storage.hydrateMatchChat();
-        onRefresh();
-        return;
-      }
-      const data = await response.json().catch(() => ({}));
-      serverError = data?.error || 'Could not send this message.';
-    } catch {
-      serverError = '';
+    // Server-first (with retry): the message must exist in D1 so the other
+    // person (and this account on other devices) actually receives it.
+    const result = await postMessageWithRetry({
+      id: newMsg.id,
+      conversationId: currentConv.id,
+      withUserId: otherUser.id,
+      text: newMsg.text || '',
+      imageUrl: finalImageUrl && !finalImageUrl.startsWith('data:') ? finalImageUrl : '',
+      isVoiceNote: false,
+      replyTo: newMsg.replyTo,
+      createdAt: newMsg.createdAt
+    });
+    if (result.ok) {
+      const saved = (result.data?.message || { ...newMsg, imageUrl: finalImageUrl }) as ChatMessage;
+      storage.setMessages([...storage.getMessages().filter((m) => m.id !== saved.id), saved]);
+      setMessages((prev) => [...prev.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+      syncConvCountsFromMessages([...messages.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+      void storage.hydrateMatchChat();
+      onRefresh();
+      return;
     }
-    if (serverError) {
+    if (result.definitive) {
       // Roll back the optimistic bubble and restore the draft so nothing is lost.
       storage.setMessages(storage.getMessages().filter((m) => m.id !== newMsg.id));
       setMessages((prev) => prev.filter((m) => m.id !== newMsg.id));
       setInputText(draftText);
       setSelectedPhotoUrl(draftPhoto);
       setReplyingTo(draftReply);
-      setInlineError(serverError);
+      setInlineError(result.error || 'Could not send this message.');
       return;
     }
 
@@ -532,13 +559,26 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           : mime.includes('wav')
             ? 'wav'
             : 'webm';
-      const uploaded = await processAndUploadMediaFile(
-        new File([blob], `voice-note.${extension}`, { type: mime }),
-        { publicUpload: true, strict: true }
-      );
-      if (!uploaded.startsWith('/api/media/') && !uploaded.startsWith('https://')) {
-        throw new Error('Voice note upload did not return a media URL.');
+      // One retry: a transient upload failure used to surface as a hard
+      // "could not be sent" even though a second attempt seconds later works.
+      let uploaded = '';
+      let lastUploadError: unknown = null;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 1000));
+        try {
+          uploaded = await processAndUploadMediaFile(
+            new File([blob], `voice-note.${extension}`, { type: mime }),
+            { publicUpload: true, strict: true }
+          );
+          if (uploaded.startsWith('/api/media/') || uploaded.startsWith('https://')) break;
+          lastUploadError = new Error('Voice note upload did not return a media URL.');
+          uploaded = '';
+        } catch (err) {
+          lastUploadError = err;
+          uploaded = '';
+        }
       }
+      if (!uploaded) throw lastUploadError instanceof Error ? lastUploadError : new Error('Voice note upload did not return a media URL.');
       voiceUrl = uploaded;
     } catch (err) {
       rollbackOptimisticVoice();
@@ -554,42 +594,29 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 
     const newMsg: ChatMessage = { ...optimisticMsg, voiceUrl };
 
-    let serverError = '';
-    try {
-      const response = await fetch('/api/match/messages', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: newMsg.id,
-          conversationId: currentConv.id,
-          withUserId: otherUser.id,
-          voiceUrl: newMsg.voiceUrl,
-          voiceDuration: newMsg.voiceDuration,
-          isVoiceNote: true,
-          replyTo: newMsg.replyTo,
-          createdAt: newMsg.createdAt
-        })
-      });
-      if (response.ok) {
-        const data = await response.json().catch(() => ({}));
-        const saved = (data?.message || newMsg) as ChatMessage;
-        storage.setMessages([...storage.getMessages().filter((m) => m.id !== saved.id), saved]);
-        setMessages((prev) => [...prev.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
-        syncConvCountsFromMessages([...messages.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
-        setReplyingTo(null);
-        void storage.hydrateMatchChat();
-        onRefresh();
-        return true;
-      }
-      const data = await response.json().catch(() => ({}));
-      serverError = data?.error || 'Could not send this voice note.';
-    } catch {
-      serverError = '';
+    const voiceResult = await postMessageWithRetry({
+      id: newMsg.id,
+      conversationId: currentConv.id,
+      withUserId: otherUser.id,
+      voiceUrl: newMsg.voiceUrl,
+      voiceDuration: newMsg.voiceDuration,
+      isVoiceNote: true,
+      replyTo: newMsg.replyTo,
+      createdAt: newMsg.createdAt
+    });
+    if (voiceResult.ok) {
+      const saved = (voiceResult.data?.message || newMsg) as ChatMessage;
+      storage.setMessages([...storage.getMessages().filter((m) => m.id !== saved.id), saved]);
+      setMessages((prev) => [...prev.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+      syncConvCountsFromMessages([...messages.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+      setReplyingTo(null);
+      void storage.hydrateMatchChat();
+      onRefresh();
+      return true;
     }
-    if (serverError) {
+    if (voiceResult.definitive) {
       rollbackOptimisticVoice();
-      setInlineError(serverError);
+      setInlineError(voiceResult.error || 'Could not send this voice note.');
       return false;
     }
 

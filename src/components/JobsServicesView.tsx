@@ -589,7 +589,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       workerName: currentUser.displayName,
       workerPhoto: currentUser.profilePicture,
       jobTitle: newService.jobTitle.trim(),
-      description: newService.description.trim() || 'Experienced artisan & service specialist.',
+      description: newService.description.trim(),
       skills: [],
       pricingMode: newService.pricingMode,
       priceCfa,
@@ -1538,14 +1538,16 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                       </div>
                     )}
 
-                    <div>
-                      <h4 className="text-xs font-extrabold text-[#2D151E] mb-1">
-                        {txText('About this service', 'À propos de ce service')}
-                      </h4>
-                      <p className="text-xs text-[#2D151E]/90 leading-relaxed whitespace-pre-line">
-                        {svc.description}
-                      </p>
-                    </div>
+                    {svc.description?.trim() && (
+                      <div>
+                        <h4 className="text-xs font-extrabold text-[#2D151E] mb-1">
+                          {txText('About this service', 'À propos de ce service')}
+                        </h4>
+                        <p className="text-xs text-[#2D151E]/90 leading-relaxed whitespace-pre-line">
+                          {svc.description}
+                        </p>
+                      </div>
+                    )}
 
                     {svc.skills.filter(
                       (sk) => sk.trim().toLowerCase() !== svc.jobTitle.trim().toLowerCase()

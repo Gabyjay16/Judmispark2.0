@@ -73,9 +73,16 @@ self.addEventListener('notificationclick', (event) => {
   const finalUrl = conversationId ? `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}conversation=${encodeURIComponent(conversationId)}` : targetUrl;
 
   event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
       for (const client of clientList) {
         if ('focus' in client) {
+          // Actually navigate the open window to the conversation — merely
+          // focusing it left users staring at whatever page was open.
+          try {
+            if ('navigate' in client) await client.navigate(finalUrl);
+          } catch (e) {
+            // Cross-origin or already closed: focus/openWindow below covers it.
+          }
           return client.focus();
         }
       }
@@ -83,6 +90,38 @@ self.addEventListener('notificationclick', (event) => {
         return clients.openWindow(finalUrl);
       }
     })
+  );
+});
+
+// Browsers rotate push subscriptions (notably FCM). Without this handler the
+// server keeps sending to a dead endpoint and alerts silently stop until
+// the user next opens the app. Re-subscribe with the same VAPID key and
+// hand the fresh endpoint to our server immediately.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  const oldSubscription = event.oldSubscription;
+  const applicationServerKey = oldSubscription && oldSubscription.options
+    ? oldSubscription.options.applicationServerKey
+    : null;
+  event.waitUntil(
+    (async () => {
+      try {
+        const subscription = await self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey
+        });
+        await fetch('/api/push/subscribe', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            subscription: subscription.toJSON(),
+            oldEndpoint: oldSubscription ? oldSubscription.endpoint : ''
+          })
+        });
+      } catch (e) {
+        // The app's foreground ensureSubscribed() repair path covers this.
+      }
+    })()
   );
 });
 

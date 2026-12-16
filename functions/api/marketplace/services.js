@@ -50,8 +50,9 @@ export async function onRequestPost({ request, env }) {
 
   const jobTitle = typeof input.jobTitle === 'string' ? input.jobTitle.trim().slice(0, 140) : '';
   const description = typeof input.description === 'string' ? input.description.trim().slice(0, 3000) : '';
-  if (!jobTitle || !description) {
-    return json({ error: 'Service title and description are required.' }, 400);
+  // Description is optional: an empty box stays empty (no generated filler).
+  if (!jobTitle) {
+    return json({ error: 'Service title is required.' }, 400);
   }
 
   const id = typeof input.id === 'string' && /^svc_[A-Za-z0-9_-]{4,80}$/.test(input.id)

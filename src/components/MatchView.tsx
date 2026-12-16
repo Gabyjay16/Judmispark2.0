@@ -535,21 +535,6 @@ export const MatchView: React.FC<MatchViewProps> = ({
                   className="absolute bottom-0 right-0 w-4 h-4 bg-emerald-500 rounded-full border-[2.5px] border-white shadow-xs"
                 />
               )}
-              {isAwaiting ? (
-                <span className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-[#FF4A70] rounded-full border-2 border-white" />
-              ) : isLikeInitiated ? (
-                <span title={txText('Liked Profile', 'Profil aimé')} className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#FF4A70] text-white flex items-center justify-center text-[9px] shadow-xs">
-                  ❤️
-                </span>
-              ) : isVoiceVerified ? (
-                <span title={txText('Voice Verified', 'Voix vérifiée')} className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px]">
-                  ✓
-                </span>
-              ) : (
-                <span title={txText('Voice Exchange Incomplete', 'Échange vocal incomplet')} className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#FF4A70] text-white flex items-center justify-center text-[10px]">
-                  🎙
-                </span>
-              )}
             </div>
 
             <div className="min-w-0 flex-1">
@@ -634,11 +619,6 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 ) : (
                   <span className="inline-flex items-center gap-1 text-[10px] text-[#FF4A70] bg-[#FF4A70]/10 border border-[#FF4A70]/25 font-bold px-2 py-0.5 rounded-full">
                     <Mic size={10} /> {txText('Need Voice', 'Vocal requis')}
-                  </span>
-                )}
-                {(conv.unreadCountByUser?.[currentUser.id] || 0) > 0 && (
-                  <span className="min-w-5 h-5 px-1.5 rounded-full bg-[#FF4A70] text-white text-[10px] font-black inline-flex items-center justify-center">
-                    {conv.unreadCountByUser[currentUser.id]}
                   </span>
                 )}
               </div>

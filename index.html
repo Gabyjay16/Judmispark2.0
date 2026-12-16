@@ -31,6 +31,19 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
+    <script>
+      // Capture beforeinstallprompt immediately — it often fires before the
+      // React app mounts, and a late listener never sees it (which made the
+      // Install button fall back to showing instructions instead of the
+      // native install dialog).
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__jpInstallPrompt = e;
+      });
+      window.addEventListener('appinstalled', function () {
+        window.__jpInstallPrompt = null;
+      });
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">

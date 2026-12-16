@@ -40,6 +40,14 @@ export async function onRequestPost({ request, env }) {
       auth,
       new Date().toISOString()
     ).run();
+    // Subscription rotation (pushsubscriptionchange): drop the stale row so
+    // delivery never splits across a dead endpoint.
+    const oldEndpoint = safeText(parsed.value?.oldEndpoint, 2048);
+    if (oldEndpoint && oldEndpoint !== endpoint) {
+      await env.DB.prepare(
+        'DELETE FROM push_subscriptions WHERE app_user_id = ? AND endpoint = ?'
+      ).bind(session.app_user_id, oldEndpoint).run().catch(() => undefined);
+    }
     return json({ enabled: true });
   } catch {
     return json({ error: 'Unable to save the push subscription.' }, 503);

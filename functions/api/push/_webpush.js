@@ -143,7 +143,10 @@ export async function sendWebPush(subscription, payload, env) {
         'Content-Type': 'application/webpush+json',
         'Content-Encoding': 'aes128gcm',
         TTL: '86400',
-        Urgency: 'normal'
+        // 'high' is essential: with 'normal' urgency FCM may defer/batch
+        // delivery (doze mode), so chat/call alerts arrive late or wake the
+        // phone without ever displaying.
+        Urgency: 'high'
       },
       body
     });

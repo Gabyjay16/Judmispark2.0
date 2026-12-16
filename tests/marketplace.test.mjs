@@ -103,3 +103,18 @@ test('services and jobs created by one account are visible to all accounts and g
   assert.equal(delRes.status, 200);
   assert.equal((await (await servicesGet({ env })).json()).services.length, 0);
 });
+
+test('service with empty description is accepted and stays empty (no generated text)', async () => {
+  const env = makeMarketplaceEnv();
+  const createSvc = await servicesPost({
+    request: new Request('https://judmispark.com/api/marketplace/services', {
+      method: 'POST',
+      headers: { Origin: 'https://judmispark.com', 'Content-Type': 'application/json', Cookie: '__Host-judmi_wallet_session=tok-a' },
+      body: JSON.stringify({ service: { jobTitle: 'Barber', description: '   ', town: 'Douala' } })
+    }),
+    env
+  });
+  assert.equal(createSvc.status, 201);
+  const created = await createSvc.json();
+  assert.equal(created.service.description, '');
+});
