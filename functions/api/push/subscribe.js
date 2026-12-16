@@ -1,4 +1,5 @@
 import { getWalletSession, isSameOrigin, json, readJson } from '../wallet/auth/_shared.js';
+import { notifyUser } from './_webpush.js';
 
 function safeText(value, max) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -47,6 +48,22 @@ export async function onRequestPost({ request, env }) {
       await env.DB.prepare(
         'DELETE FROM push_subscriptions WHERE app_user_id = ? AND endpoint = ?'
       ).bind(session.app_user_id, oldEndpoint).run().catch(() => undefined);
+    }
+    // Explicit enable from the app: fire one real test push through the full
+    // server -> push-service -> device path so the user can immediately see
+    // that out-of-app alerts work on this phone.
+    if (parsed.value?.testPush === true) {
+      const text = 'Background notifications are on. You will receive alerts here even when the app is closed.';
+      await notifyUser(env, session.app_user_id, {
+        title: 'JudmiSpark',
+        senderName: 'JudmiSpark',
+        body: text,
+        preview: text,
+        fullBody: text,
+        tag: 'push-test',
+        type: 'system',
+        url: '/'
+      }).catch(() => undefined);
     }
     return json({ enabled: true });
   } catch {

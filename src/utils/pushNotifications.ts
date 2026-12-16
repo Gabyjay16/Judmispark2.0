@@ -92,7 +92,16 @@ export const pushNotifications = {
     if (!existing) {
       await navigator.serviceWorker.register('/sw.js', { scope: '/' });
     }
-    return navigator.serviceWorker.ready;
+    const registration = await navigator.serviceWorker.ready;
+    // Phones can sit on a stale worker (old/missing push handler) for a long
+    // time. Ask the browser to fetch the latest sw.js right now; skipWaiting
+    // in the worker activates it immediately.
+    try {
+      void registration.update().catch(() => undefined);
+    } catch {
+      // Update checks are best-effort.
+    }
+    return registration;
   },
 
   async getConfig(): Promise<PushConfig> {
@@ -168,6 +177,9 @@ export const pushNotifications = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           subscription: subscription.toJSON(),
+          // Server fires one real test push so the user immediately sees an
+          // out-of-app alert if the full delivery path works on this phone.
+          testPush: true,
           ...(oldEndpoint ? { oldEndpoint } : {})
         })
       });

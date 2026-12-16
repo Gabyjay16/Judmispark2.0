@@ -229,6 +229,30 @@ export function sourceLabelFor(type, conversationId) {
   return '';
 }
 
+// Push services reject payloads over 4096 bytes (FCM replies 413 and the
+// alert silently never arrives). Grouped messages plus full bodies can grow
+// past that, so shrink the wire payload progressively — title/body stay,
+// expandedBody/messages/fullBody give way first.
+function capPushPayload(payload) {
+  const MAX_BYTES = 3000;
+  const sizeOf = (p) => encoder.encode(JSON.stringify(p)).length;
+  let p = { ...payload };
+  if (sizeOf(p) <= MAX_BYTES) return p;
+  p = { ...p, expandedBody: '', fullBody: String(p.fullBody || '').slice(0, 400) };
+  if (sizeOf(p) <= MAX_BYTES) return p;
+  p = {
+    ...p,
+    messages: (p.messages || []).slice(0, 3).map((m) => String(m).slice(0, 160))
+  };
+  if (sizeOf(p) <= MAX_BYTES) return p;
+  return {
+    ...p,
+    messages: (p.messages || []).slice(0, 1),
+    fullBody: String(p.fullBody || '').slice(0, 120),
+    body: String(p.body || '').slice(0, 300)
+  };
+}
+
 export async function notifyUser(env, appUserId, payload) {
   const subs = await env.DB.prepare(
     'SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE app_user_id = ?'
@@ -279,11 +303,15 @@ export async function notifyUser(env, appUserId, payload) {
     type
   };
 
+  // Only the wire payload is capped; the stored notification row keeps the
+  // full text for in-app display.
+  const wirePayload = capPushPayload(pushPayload);
+
   let delivered = 0;
   for (const sub of subs.results || []) {
     const result = await sendWebPush(
       { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-      pushPayload,
+      wirePayload,
       env
     );
     if (result.ok) delivered += 1;

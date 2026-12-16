@@ -153,6 +153,68 @@ test('raw 32-byte base64url VAPID private keys are supported for Web Push', asyn
   }
 });
 
+test('oversized grouped payloads are capped under the 4096-byte push limit', async () => {
+  const env = {
+    VAPID_PUBLIC_KEY,
+    VAPID_PRIVATE_KEY,
+    DB: {
+      prepare(sql) {
+        return {
+          values: [],
+          bind(...values) { this.values = values; return this; },
+          async all() {
+            if (sql.includes('FROM push_subscriptions')) {
+              return {
+                results: [{
+                  id: 'sub-big',
+                  endpoint: 'https://fcm.googleapis.com/fcm/send/big-endpoint',
+                  p256dh: P256DH,
+                  auth: AUTH
+                }]
+              };
+            }
+            if (sql.includes('SELECT body')) {
+              // Ten prior unread messages of 500 chars each: uncapped JSON
+              // would be ~7.5KB and FCM would reject it with 413.
+              return {
+                results: Array.from({ length: 10 }, () => ({ body: 'a'.repeat(500) }))
+              };
+            }
+            return { results: [] };
+          },
+          async run() {
+            return { success: true, meta: { changes: 1 } };
+          }
+        };
+      }
+    }
+  };
+
+  const originalFetch = globalThis.fetch;
+  let capturedLength = 0;
+  globalThis.fetch = async (url, options) => {
+    capturedLength = options.body.length;
+    return { ok: true, status: 201 };
+  };
+  try {
+    const result = await notifyUser(env, 'user-recipient', {
+      title: 'Bob',
+      senderName: 'Bob',
+      preview: 'b'.repeat(500),
+      body: 'b'.repeat(500),
+      fullBody: 'y'.repeat(2000),
+      conversationId: 'conv_big',
+      tag: 'msg-conv_big',
+      type: 'message',
+      url: '/'
+    });
+    assert.equal(result.delivered, 1);
+    assert.ok(capturedLength <= 4096, `encrypted body of ${capturedLength} bytes exceeds the push limit`);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('notification source labels identify Match, Travel, Job and Event', () => {
   assert.equal(sourceLabelFor('message', 'conv_1'), 'Match');
   assert.equal(sourceLabelFor('message', 'ride_123_private'), 'Travel');
