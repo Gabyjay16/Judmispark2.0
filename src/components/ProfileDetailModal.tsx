@@ -5,7 +5,8 @@ import { useTranslation } from '../utils/i18n';
 import { AudioPlayer } from './AudioPlayer';
 import { MediaGallery } from './MediaGallery';
 import { PresenceBadge } from './PresenceBadge';
-import { MapPin, ShieldCheck, X, Gift, Flag, Lock, ArrowLeft, Crown, Play, UserPlus, UserCheck } from 'lucide-react';
+import { StarRatingDisplay } from './StarRatingDisplay';
+import { MapPin, ShieldCheck, X, Gift, Flag, Lock, ArrowLeft, Crown, Play, UserPlus, UserCheck, Wrench } from 'lucide-react';
 import { formatMoney } from '../utils/currency';
 
 interface ProfileDetailModalProps {
@@ -48,10 +49,16 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
   const mediaRef = useRef<HTMLDivElement | null>(null);
   const momentsRef = useRef<HTMLDivElement | null>(null);
 
+  const [, setHydrateTick] = useState(0);
+
   useEffect(() => {
     const current = storage.getCurrentUser();
     setIsFollowing(current ? storage.getFollowedUserIds(current.id).includes(user.id) : false);
     setViewingMomentMedia(null);
+    void storage.hydrateMarketplace();
+    const onHydrated = () => setHydrateTick((t) => t + 1);
+    window.addEventListener('judmispark_storage_hydrated', onHydrated);
+    return () => window.removeEventListener('judmispark_storage_hydrated', onHydrated);
   }, [user.id]);
 
   const handleToggleFollow = () => {
@@ -77,10 +84,10 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
     .getMoments()
     .filter((m) => m.userId === user.id && new Date(m.expiresAt).getTime() > Date.now())
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  // This user's active services, visible to anyone visiting their profile.
+  // This user's services, visible to anyone visiting their profile.
   const userServices = storage
     .getWorkerServices()
-    .filter((s) => s.workerId === user.id && s.status === 'active');
+    .filter((s) => s.workerId === user.id && s.status !== 'inactive');
   const heroMedia = user.photos?.[0] || user.profilePicture;
 
   return (
@@ -266,37 +273,110 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
           {/* This user's services (visible to profile visitors) */}
           {userServices.length > 0 && (
             <div>
-              <span className="text-xs font-bold text-[#8A767E] block mb-1.5">
-                {txText('Services', 'Services')} ({userServices.length})
+              <span className="text-xs font-bold text-[#8A767E] flex items-center gap-1.5 mb-1.5">
+                <Wrench size={12} className="text-[#FF4A70]" />
+                <span>{txText('Services', 'Services')} ({userServices.length})</span>
               </span>
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {userServices.map((svc) => {
                   const svcCfa = svc.priceCfa ?? (svc.priceSparks ? svc.priceSparks * 500 : undefined);
+                  const rating = storage.getServiceRatingSummary(svc.id);
                   return (
-                    <div key={svc.id} className="flex gap-3 p-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE]">
-                      {svc.portfolioPhotos?.[0] && (
-                        <img
-                          src={svc.portfolioPhotos[0]}
-                          alt={svc.jobTitle}
-                          className="w-14 h-14 rounded-xl object-cover border border-[#E5D7CE] shrink-0"
-                        />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-baseline justify-between gap-2">
-                          <span className="text-xs font-extrabold text-[#2D151E] truncate">{svc.jobTitle}</span>
-                          <span className="text-xs font-black text-[#FF4A70] shrink-0">
-                            {svc.pricingMode === 'fixed' && svcCfa
-                              ? formatMoney(svcCfa, me || user)
-                              : txText('Per-request quote', 'Sur devis')}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-[#8A767E] truncate mt-0.5">
-                          {svc.town}{svc.quarter ? ` • ${svc.quarter}` : ''}
-                        </p>
-                        {svc.description?.trim() && (
-                          <p className="text-[11px] text-[#5C454F] leading-snug line-clamp-2 mt-0.5">{svc.description}</p>
+                    <div key={svc.id} className="p-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] space-y-2">
+                      <div className="flex gap-3 items-start">
+                        {svc.portfolioPhotos?.[0] && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setViewingMomentMedia({
+                                url: svc.portfolioPhotos[0],
+                                type: 'image',
+                                caption: svc.jobTitle
+                              })
+                            }
+                            className="w-14 h-14 rounded-xl overflow-hidden border border-[#E5D7CE] shrink-0 cursor-pointer"
+                          >
+                            <img
+                              src={svc.portfolioPhotos[0]}
+                              alt={svc.jobTitle}
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
                         )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-xs font-extrabold text-[#2D151E] truncate">{svc.jobTitle}</span>
+                              {svc.status === 'taken' && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 shrink-0">
+                                  {txText('Booked', 'Réservé')}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-xs font-black text-[#FF4A70] shrink-0">
+                              {svc.pricingMode === 'fixed' && svcCfa
+                                ? formatMoney(svcCfa, me || user)
+                                : txText('Per-request quote', 'Sur devis')}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#8A767E] truncate mt-0.5">
+                            {svc.town}{svc.quarter ? ` • ${svc.quarter}` : ''}
+                          </p>
+                          <div className="flex items-center gap-2 flex-wrap mt-1">
+                            <StarRatingDisplay rating={rating.average} count={rating.count} size={10} />
+                            {svc.preferredEscrowPlan && (
+                              <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                <ShieldCheck size={9} />
+                                {txText('Escrow', 'Séquestre')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
+                      {svc.description?.trim() ? (
+                        <p className="text-[11px] text-[#5C454F] leading-snug whitespace-pre-line">
+                          {svc.description}
+                        </p>
+                      ) : null}
+                      {(svc.portfolioPhotos.length > 1 || svc.portfolioVideos.length > 0) && (
+                        <div className="flex gap-1.5 overflow-x-auto pt-0.5">
+                          {svc.portfolioPhotos.slice(1, 5).map((photo, idx) => (
+                            <button
+                              key={`svc_p_${idx}`}
+                              type="button"
+                              onClick={() =>
+                                setViewingMomentMedia({
+                                  url: photo,
+                                  type: 'image',
+                                  caption: svc.jobTitle
+                                })
+                              }
+                              className="w-12 h-12 rounded-lg overflow-hidden border border-[#E5D7CE] shrink-0 cursor-pointer"
+                            >
+                              <img src={photo} alt="" className="w-full h-full object-cover" />
+                            </button>
+                          ))}
+                          {svc.portfolioVideos.slice(0, 2).map((video, idx) => (
+                            <button
+                              key={`svc_v_${idx}`}
+                              type="button"
+                              onClick={() =>
+                                setViewingMomentMedia({
+                                  url: video,
+                                  type: 'video',
+                                  caption: svc.jobTitle
+                                })
+                              }
+                              className="relative w-12 h-12 rounded-lg overflow-hidden border border-[#E5D7CE] bg-black shrink-0 cursor-pointer"
+                            >
+                              <video src={video} muted playsInline preload="metadata" className="w-full h-full object-cover" />
+                              <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white">
+                                <Play size={12} className="fill-white" />
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}

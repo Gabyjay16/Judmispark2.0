@@ -13,14 +13,21 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
   const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
   const { isInstalled, isIOS, isDismissed, installApp, dismissBanner } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
+  const [isInstalling, setIsInstalling] = useState(false);
 
   if (isInstalled) return null;
   if (variant === 'banner' && isDismissed) return null;
 
   const handleInstallClick = async () => {
-    const result = await installApp();
-    if (result === 'ios' || result === 'manual') {
-      setShowGuideModal(true);
+    if (isInstalling) return;
+    setIsInstalling(true);
+    try {
+      const result = await installApp();
+      if (result === 'ios' || result === 'manual') {
+        setShowGuideModal(true);
+      }
+    } finally {
+      setIsInstalling(false);
     }
   };
 

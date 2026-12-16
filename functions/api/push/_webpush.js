@@ -38,34 +38,92 @@ async function hkdf(salt, ikm, info, length) {
   return new Uint8Array(bits);
 }
 
+async function importVapidPrivateKey(rawPrivate, rawPublic) {
+  if (typeof rawPrivate !== 'string' || !rawPrivate.trim()) return null;
+  const trimmed = rawPrivate.trim();
+
+  // 1. JSON JWK format
+  if (trimmed.startsWith('{')) {
+    try {
+      const privateJwk = JSON.parse(trimmed);
+      return await crypto.subtle.importKey(
+        'jwk',
+        privateJwk,
+        { name: 'ECDSA', namedCurve: 'P-256' },
+        false,
+        ['sign']
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  // 2. PKCS8 PEM format
+  if (trimmed.includes('BEGIN PRIVATE KEY')) {
+    try {
+      const b64 = trimmed
+        .replace(/-----BEGIN PRIVATE KEY-----/g, '')
+        .replace(/-----END PRIVATE KEY-----/g, '')
+        .replace(/\s+/g, '');
+      const bin = atob(b64);
+      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+      return await crypto.subtle.importKey(
+        'pkcs8',
+        bytes,
+        { name: 'ECDSA', namedCurve: 'P-256' },
+        false,
+        ['sign']
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  // 3. Raw 32-byte base64url VAPID private scalar (standard web-push output)
+  try {
+    const privBytes = base64UrlToBytes(trimmed);
+    const pubBytes = base64UrlToBytes(String(rawPublic || '').trim());
+    if (privBytes.length === 32 && pubBytes.length === 65 && pubBytes[0] === 0x04) {
+      const jwk = {
+        kty: 'EC',
+        crv: 'P-256',
+        x: bytesToBase64Url(pubBytes.slice(1, 33)),
+        y: bytesToBase64Url(pubBytes.slice(33, 65)),
+        d: bytesToBase64Url(privBytes),
+        ext: true
+      };
+      return await crypto.subtle.importKey(
+        'jwk',
+        jwk,
+        { name: 'ECDSA', namedCurve: 'P-256' },
+        false,
+        ['sign']
+      );
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
 async function vapidAuthorization(env, audience) {
   if (!env.VAPID_PRIVATE_KEY || !env.VAPID_PUBLIC_KEY) return null;
+  const privateKey = await importVapidPrivateKey(env.VAPID_PRIVATE_KEY, env.VAPID_PUBLIC_KEY);
+  if (!privateKey) return null;
   const header = bytesToBase64Url(encoder.encode(JSON.stringify({ alg: 'ES256', typ: 'JWT' })));
   const payload = bytesToBase64Url(encoder.encode(JSON.stringify({
     aud: audience,
     exp: Math.floor(Date.now() / 1000) + 43200,
-    sub: 'mailto:admin@judmispark.pages.dev'
+    sub: env.VAPID_SUBJECT || 'mailto:support@judmispark.com'
   })));
   const signingInput = `${header}.${payload}`;
-  let privateJwk;
-  try {
-    privateJwk = JSON.parse(env.VAPID_PRIVATE_KEY);
-  } catch {
-    return null;
-  }
-  const privateKey = await crypto.subtle.importKey(
-    'jwk',
-    privateJwk,
-    { name: 'ECDSA', namedCurve: 'P-256' },
-    false,
-    ['sign']
-  );
   const signature = await crypto.subtle.sign(
     { name: 'ECDSA', hash: 'SHA-256' },
     privateKey,
     encoder.encode(signingInput)
   );
-  return `vapid t=${signingInput}.${bytesToBase64Url(new Uint8Array(signature))}, k=${env.VAPID_PUBLIC_KEY}`;
+  return `vapid t=${signingInput}.${bytesToBase64Url(new Uint8Array(signature))}, k=${env.VAPID_PUBLIC_KEY.trim()}`;
 }
 
 async function encryptPayload(payload, subscription) {
@@ -132,7 +190,7 @@ export async function sendWebPush(subscription, payload, env) {
     return { ok: false, status: 400 };
   }
   const authorization = await vapidAuthorization(env, audience);
-  if (!authorization) return { ok: false, status: 503, reason: 'VAPID keys missing' };
+  if (!authorization) return { ok: false, status: 503, reason: 'VAPID keys missing or invalid' };
 
   const body = await encryptPayload(payload, subscription);
   try {
@@ -140,12 +198,10 @@ export async function sendWebPush(subscription, payload, env) {
       method: 'POST',
       headers: {
         Authorization: authorization,
-        'Content-Type': 'application/webpush+json',
+        'Content-Type': 'application/octet-stream',
         'Content-Encoding': 'aes128gcm',
         TTL: '86400',
-        // 'high' is essential: with 'normal' urgency FCM may defer/batch
-        // delivery (doze mode), so chat/call alerts arrive late or wake the
-        // phone without ever displaying.
+        // 'high' ensures mobile FCM/APNs wakes the background service worker immediately.
         Urgency: 'high'
       },
       body

@@ -110,11 +110,17 @@ export async function onRequestPut({ request, env }) {
         ? patch.status
         : current.status || 'active';
 
+    const cleanDescription =
+      typeof patch.description === 'string'
+        ? patch.description.trim().slice(0, 3000)
+        : (typeof current.description === 'string' ? current.description : '');
+
     const updated = {
       ...current,
       ...patch,
       id: existing.id,
       workerId: existing.owner_app_user_id,
+      description: cleanDescription,
       status: nextStatus
     };
     const now = new Date().toISOString();

@@ -206,3 +206,48 @@ test('likes are stored server-side from the session user', async () => {
   assert.equal(body.like.fromUserId, 'usr_1');
   assert.equal(body.like.toUserId, 'usr_2');
 });
+
+test('sending a message resolves an existing canonical pair conversation even when client conversationId differs', async () => {
+  const executed = [];
+  const db = {
+    executed,
+    prepare(sql) {
+      return {
+        sql,
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        async first() {
+          if (sql.includes('FROM wallet_sessions')) {
+            return {
+              account_id: 'account-1',
+              app_user_id: 'usr_1',
+              wallet_id: 'WLT-1',
+              email: 'a@example.test',
+              profile_json: JSON.stringify({ id: 'usr_1', displayName: 'Sender' })
+            };
+          }
+          if (sql.includes('FROM match_conversations WHERE id')) return null;
+          if (sql.includes('user_a_app_user_id = ? AND user_b_app_user_id')) return convRow;
+          if (sql.includes('INSERT INTO match_messages')) return insertedRow;
+          return null;
+        },
+        async all() {
+          if (sql.includes('WHERE conversation_id = ? GROUP BY')) return { results: [] };
+          if (sql.includes('FROM push_subscriptions')) return { results: [] };
+          return { results: [] };
+        },
+        async run() {
+          executed.push({ sql, values: this.values });
+          return { success: true, meta: { changes: 1 } };
+        }
+      };
+    }
+  };
+  const response = await postMessage({
+    request: req(true, { body: { id: 'msg_1', conversationId: 'local_temp_conv', withUserId: 'usr_2', text: 'Hello there' } }),
+    env: { DB: db }
+  });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.message.conversationId, 'match_1');
+});

@@ -143,7 +143,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           });
           const localById = new Map(storage.getMessages().map((m) => [m.id, m]));
           for (const msg of incoming) localById.set(msg.id, msg);
-          storage.setMessages([...localById.values()]);
+          storage.setMessages([...localById.values()], { skipSync: true });
           syncConvCountsFromMessages(
             [...localById.values()]
               .filter((m) => m.conversationId === conversation.id)
@@ -356,17 +356,34 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   };
 
   // Posts a match message with retries. Transient failures (network loss,
-  // 5xx, 429) are retried with the SAME message id — the server dedupes by
-  // id, so a retry after an ambiguous failure can never double-send. Only a
-  // definitive 4xx (validation/voice-lock/blocked) is reported as an error;
-  // anything else falls through to the offline-local path instead of the
-  // old behaviour: error toast + rollback, then the message mysteriously
-  // appearing later when hydration found the copy the server had stored.
+  // 5xx, 408, 425, 429) are retried with the SAME message id — the server
+  // dedupes by id, so a retry after an ambiguous failure can never double-send.
+  // Before reporting any error, checks if the server actually committed the
+  // message despite a dropped/timed-out HTTP response.
   const postMessageWithRetry = async (
     payload: Record<string, unknown>
   ): Promise<{ ok: true; data: any } | { ok: false; error: string; definitive: boolean }> => {
-    const delays = [0, 1200, 3000];
+    const delays = [0, 900, 2200];
     let lastError = '';
+    const messageId = typeof payload.id === 'string' ? payload.id : '';
+    const convId = typeof payload.conversationId === 'string' ? payload.conversationId : '';
+
+    const checkIfDeliveredOnServer = async (): Promise<ChatMessage | null> => {
+      if (!messageId || !convId) return null;
+      try {
+        const verifyRes = await fetch(
+          `/api/match/messages?conversationId=${encodeURIComponent(convId)}`,
+          { credentials: 'same-origin', cache: 'no-store' }
+        );
+        if (!verifyRes.ok) return null;
+        const verifyData = await verifyRes.json().catch(() => ({}));
+        const list: ChatMessage[] = Array.isArray(verifyData?.messages) ? verifyData.messages : [];
+        return list.find((m) => m.id === messageId) || null;
+      } catch {
+        return null;
+      }
+    };
+
     for (let attempt = 0; attempt < delays.length; attempt += 1) {
       if (delays[attempt] > 0) {
         await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
@@ -383,15 +400,24 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         }
         const data = await response.json().catch(() => ({}));
         lastError = data?.error || '';
-        if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+        const isTransient = response.status === 408 || response.status === 425 || response.status === 429 || response.status >= 500;
+        if (!isTransient && response.status >= 400 && response.status < 500) {
+          // Verify just in case a prior attempt actually landed cleanly.
+          const committed = await checkIfDeliveredOnServer();
+          if (committed) return { ok: true, data: { message: committed } };
           return { ok: false, error: lastError || 'Could not send this message.', definitive: true };
         }
-        // 5xx / 429: transient — retry.
+        // Transient status — check whether the server already saved it before retrying.
+        const committed = await checkIfDeliveredOnServer();
+        if (committed) return { ok: true, data: { message: committed } };
       } catch {
         lastError = '';
-        // Network failure: retry, then fall back to local-keep.
+        const committed = await checkIfDeliveredOnServer();
+        if (committed) return { ok: true, data: { message: committed } };
       }
     }
+    const committedAfter = await checkIfDeliveredOnServer();
+    if (committedAfter) return { ok: true, data: { message: committedAfter } };
     return { ok: false, error: lastError, definitive: false };
   };
 
@@ -422,9 +448,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     setInlineError(null);
     realtime.sendTyping(roomId, currentUser.id, currentUser.displayName, false);
 
-    // Optimistic send: the message appears instantly (and the composer
-    // clears) instead of waiting for the photo upload + server round-trip.
-    // A real server rejection rolls it back and restores the draft.
+    // Optimistic send: use skipSync so ChatModal owns the single upload+send
+    // flow and never races storage.syncChatMessageToServer.
     const draftText = inputText;
     const draftPhoto = selectedPhotoUrl;
     const draftReply = replyingTo;
@@ -441,26 +466,62 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       createdAt: new Date().toISOString(),
       read: false
     };
-    storage.setMessages([...storage.getMessages().filter((m) => m.id !== newMsg.id), newMsg]);
+    storage.setMessages(
+      [...storage.getMessages().filter((m) => m.id !== newMsg.id), newMsg],
+      { skipSync: true }
+    );
     setMessages((prev) => [...prev.filter((m) => m.id !== newMsg.id), newMsg].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
     syncConvCountsFromMessages([...messages.filter((m) => m.id !== newMsg.id), newMsg].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
     setInputText('');
     setSelectedPhotoUrl(null);
     setReplyingTo(null);
 
+    const rollbackDraft = (errorMsg: string) => {
+      storage.setMessages(storage.getMessages().filter((m) => m.id !== newMsg.id), { skipSync: true });
+      setMessages((prev) => prev.filter((m) => m.id !== newMsg.id));
+      setInputText(draftText);
+      setSelectedPhotoUrl(draftPhoto);
+      setReplyingTo(draftReply);
+      setInlineError(errorMsg);
+    };
+
     let finalImageUrl = newMsg.imageUrl;
     if (finalImageUrl?.startsWith('data:')) {
-      const uploaded = await uploadDataUrlToServer(finalImageUrl, undefined, true);
-      if (uploaded.startsWith('/api/media/')) {
+      let uploaded = '';
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 900));
+        const res = await uploadDataUrlToServer(finalImageUrl, undefined, true);
+        if (res.startsWith('/api/media/') || res.startsWith('https://')) {
+          uploaded = res;
+          break;
+        }
+      }
+      if (uploaded) {
         finalImageUrl = uploaded;
         const withServerImage = { ...newMsg, imageUrl: uploaded };
-        storage.setMessages([...storage.getMessages().filter((m) => m.id !== newMsg.id), withServerImage]);
+        storage.setMessages(
+          [...storage.getMessages().filter((m) => m.id !== newMsg.id), withServerImage],
+          { skipSync: true }
+        );
         setMessages((prev) => prev.map((m) => (m.id === newMsg.id ? withServerImage : m)));
+      } else if (!newMsg.text) {
+        // Photo-only message and upload failed: never fire an empty payload
+        // (which triggers a 400 error while background sync sends it later).
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          storage.queueChatMessageSync({ ...newMsg, imageUrl: finalImageUrl });
+          onRefresh();
+          return;
+        }
+        rollbackDraft(
+          lang === 'fr'
+            ? 'Impossible d’envoyer cette photo. Vérifiez votre connexion et réessayez.'
+            : 'Could not upload this photo. Please try again.'
+        );
+        return;
       }
     }
 
-    // Server-first (with retry): the message must exist in D1 so the other
-    // person (and this account on other devices) actually receives it.
+    // Server-first (with retry & delivery check): ensure D1 receives it cleanly.
     const result = await postMessageWithRetry({
       id: newMsg.id,
       conversationId: currentConv.id,
@@ -473,7 +534,10 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     });
     if (result.ok) {
       const saved = (result.data?.message || { ...newMsg, imageUrl: finalImageUrl }) as ChatMessage;
-      storage.setMessages([...storage.getMessages().filter((m) => m.id !== saved.id), saved]);
+      storage.setMessages(
+        [...storage.getMessages().filter((m) => m.id !== saved.id), saved],
+        { skipSync: true }
+      );
       setMessages((prev) => [...prev.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
       syncConvCountsFromMessages([...messages.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
       void storage.hydrateMatchChat();
@@ -481,20 +545,18 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       return;
     }
     if (result.definitive) {
-      // Roll back the optimistic bubble and restore the draft so nothing is lost.
-      storage.setMessages(storage.getMessages().filter((m) => m.id !== newMsg.id));
-      setMessages((prev) => prev.filter((m) => m.id !== newMsg.id));
-      setInputText(draftText);
-      setSelectedPhotoUrl(draftPhoto);
-      setReplyingTo(draftReply);
-      setInlineError(result.error || 'Could not send this message.');
+      rollbackDraft(result.error || 'Could not send this message.');
       return;
     }
 
-    // Offline fallback: the optimistic message (already counted/last-message
-    // synced above) stays on this device; next hydration migrates it. The
-    // legacy push mirror still notifies.
-    storage.setMessages([...storage.getMessages().filter((m) => m.id !== newMsg.id), { ...newMsg, imageUrl: finalImageUrl }]);
+    // Offline / transient fallback: keep on this device without false error,
+    // queue a single clean background sync, and trigger local notification mirror.
+    const queuedMsg = { ...newMsg, imageUrl: finalImageUrl };
+    storage.setMessages(
+      [...storage.getMessages().filter((m) => m.id !== newMsg.id), queuedMsg],
+      { skipSync: true }
+    );
+    storage.queueChatMessageSync(queuedMsg);
     void loadMessages();
     onRefresh();
     storage.addNotification({
@@ -519,9 +581,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       return false;
     }
 
-    // Optimistic bubble first (plays back locally right away); it is swapped
-    // for the server URL once the upload+send completes, and rolled back on
-    // any real failure.
+    // Optimistic bubble with skipSync so rolling back an upload error can
+    // never race with background storage sync.
     const optimisticMsg: ChatMessage = {
       id: `msg_voice_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
       conversationId: currentConv.id,
@@ -534,12 +595,18 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       createdAt: new Date().toISOString(),
       read: false
     };
-    storage.setMessages([...storage.getMessages().filter((m) => m.id !== optimisticMsg.id), optimisticMsg]);
+    storage.setMessages(
+      [...storage.getMessages().filter((m) => m.id !== optimisticMsg.id), optimisticMsg],
+      { skipSync: true }
+    );
     setMessages((prev) => [...prev.filter((m) => m.id !== optimisticMsg.id), optimisticMsg].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
     syncConvCountsFromMessages([...messages.filter((m) => m.id !== optimisticMsg.id), optimisticMsg].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
 
     const rollbackOptimisticVoice = () => {
-      storage.setMessages(storage.getMessages().filter((m) => m.id !== optimisticMsg.id));
+      storage.setMessages(
+        storage.getMessages().filter((m) => m.id !== optimisticMsg.id),
+        { skipSync: true }
+      );
       setMessages((prev) => prev.filter((m) => m.id !== optimisticMsg.id));
     };
 
@@ -549,8 +616,6 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     try {
       const blob = voiceData.blob || (voiceData.blobUrl ? await (await fetch(voiceData.blobUrl)).blob() : null);
       if (!blob) throw new Error('No recording to send. Please record again.');
-      // MediaRecorder can report "audio/webm;codecs=opus" — keep only the
-      // base MIME type and match the filename extension to it.
       const mime = (blob.type || 'audio/webm').split(';')[0].trim().toLowerCase();
       const extension = mime.includes('mp4') || mime.includes('m4a') || mime.includes('aac')
         ? 'm4a'
@@ -559,8 +624,6 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           : mime.includes('wav')
             ? 'wav'
             : 'webm';
-      // One retry: a transient upload failure used to surface as a hard
-      // "could not be sent" even though a second attempt seconds later works.
       let uploaded = '';
       let lastUploadError: unknown = null;
       for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -606,7 +669,10 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     });
     if (voiceResult.ok) {
       const saved = (voiceResult.data?.message || newMsg) as ChatMessage;
-      storage.setMessages([...storage.getMessages().filter((m) => m.id !== saved.id), saved]);
+      storage.setMessages(
+        [...storage.getMessages().filter((m) => m.id !== saved.id), saved],
+        { skipSync: true }
+      );
       setMessages((prev) => [...prev.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
       syncConvCountsFromMessages([...messages.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
       setReplyingTo(null);
@@ -620,10 +686,12 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       return false;
     }
 
-    // Offline fallback (voice already uploaded): the optimistic bubble
-    // (already counted/voice-synced above) stays locally with the server
-    // media URL; the legacy push mirror still notifies.
-    storage.setMessages([...storage.getMessages().filter((m) => m.id !== newMsg.id), newMsg]);
+    // Offline fallback (voice already uploaded): queue clean sync once online.
+    storage.setMessages(
+      [...storage.getMessages().filter((m) => m.id !== newMsg.id), newMsg],
+      { skipSync: true }
+    );
+    storage.queueChatMessageSync(newMsg);
     setReplyingTo(null);
     void loadMessages();
     onRefresh();

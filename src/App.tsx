@@ -8,6 +8,7 @@ import {
 import { storage, hasVipAccess } from './utils/storage';
 import { realtime } from './utils/realtime';
 import { pushNotifications } from './utils/pushNotifications';
+import { notificationService } from './utils/notificationService';
 import { useVisualViewportVar } from './utils/viewport';
 import { formatMoney } from './utils/currency';
 import { useTranslation } from './utils/i18n';
@@ -491,6 +492,7 @@ export default function App() {
       void storage.hydrateNotifications();
       void storage.hydrateCommunity();
       void storage.hydrateSharedCollections();
+      void storage.hydrateMarketplace();
       void storage.hydrateJobInquiries();
       void storage.hydrateAdminTools();
     } else {
@@ -524,6 +526,7 @@ export default function App() {
       void storage.hydrateNotifications();
       void storage.hydrateCommunity();
       void storage.hydrateSharedCollections();
+      void storage.hydrateMarketplace();
       void storage.hydrateJobInquiries();
       void storage.hydrateAdminTools();
     };
@@ -1272,6 +1275,7 @@ export default function App() {
             onRequireRegistration={(tier) =>
               setRegistrationModal({ open: true, mode: tier === 'full' ? 'upgrade' : 'simple' })
             }
+            onViewProfile={(user) => setActiveProfileDetail(user)}
             onRefreshUser={refreshData}
           />
         )}

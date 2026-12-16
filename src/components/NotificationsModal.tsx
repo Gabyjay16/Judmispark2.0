@@ -80,8 +80,21 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
 
   useEffect(() => {
-    setPermission(notificationService.getPermission());
-    void pushNotifications.isEnabled().then(setBackgroundEnabled);
+    const syncPushState = async () => {
+      const currentPerm = notificationService.getPermission();
+      setPermission(currentPerm);
+      if (currentPerm === 'granted') {
+        await pushNotifications.ensureSubscribed();
+      }
+      setBackgroundEnabled(await pushNotifications.isEnabled());
+    };
+    void syncPushState();
+    const onPushChanged = () => {
+      void pushNotifications.isEnabled().then(setBackgroundEnabled);
+      setPermission(notificationService.getPermission());
+    };
+    window.addEventListener('judmispark_push_status_changed', onPushChanged);
+    return () => window.removeEventListener('judmispark_push_status_changed', onPushChanged);
   }, []);
 
   const handleToggleBackground = async () => {

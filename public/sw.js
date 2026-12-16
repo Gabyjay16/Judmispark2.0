@@ -11,7 +11,24 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Deliberately no fetch handler: page assets and API responses are network-only.
+// Network-first pass-through fetch handler required by Chromium for native PWA
+// installability (beforeinstallprompt), without caching API or stale bundles
+// so Cloudflare Pages updates always serve fresh code.
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  let url;
+  try {
+    url = new URL(req.url);
+  } catch {
+    return;
+  }
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
+  event.respondWith(
+    fetch(req).catch(() => new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } }))
+  );
+});
 
 // Handle incoming Web Push notifications from server
 self.addEventListener('push', (event) => {
@@ -38,6 +55,15 @@ self.addEventListener('push', (event) => {
     ? `${data.body}\n${extraMessages.map((text) => `• ${text}`).join('\n')}`
     : data.body;
 
+  const notifData = {
+    url: data.url || '/',
+    fullBody: data.fullBody || data.body,
+    senderName: data.senderName || data.title,
+    conversationId: data.conversationId || '',
+    type: data.type || 'general',
+    source: data.source || ''
+  };
+
   const options = {
     body: fullBodyText,
     icon: data.icon || '/pwa-192x192.png',
@@ -51,17 +77,19 @@ self.addEventListener('push', (event) => {
           { action: 'open', title: 'Open' }
         ]
       : [{ action: 'open', title: 'View' }],
-    data: {
-      url: data.url || '/',
-      fullBody: data.fullBody || data.body,
-      senderName: data.senderName || data.title,
-      conversationId: data.conversationId || '',
-      type: data.type || 'general',
-      source: data.source || ''
-    }
+    data: notifData
   };
 
-  event.waitUntil(self.registration.showNotification(data.title, options));
+  event.waitUntil(
+    self.registration.showNotification(data.title, options).catch(() =>
+      self.registration.showNotification(data.title, {
+        body: fullBodyText,
+        icon: data.icon || '/pwa-192x192.png',
+        tag: options.tag,
+        data: notifData
+      })
+    )
+  );
 });
 
 // Handle notification click to bring user back into the app
@@ -76,8 +104,6 @@ self.addEventListener('notificationclick', (event) => {
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
       for (const client of clientList) {
         if ('focus' in client) {
-          // Actually navigate the open window to the conversation — merely
-          // focusing it left users staring at whatever page was open.
           try {
             if ('navigate' in client) await client.navigate(finalUrl);
           } catch (e) {
@@ -93,18 +119,29 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-// Browsers rotate push subscriptions (notably FCM). Without this handler the
-// server keeps sending to a dead endpoint and alerts silently stop until
-// the user next opens the app. Re-subscribe with the same VAPID key and
-// hand the fresh endpoint to our server immediately.
+function base64UrlToUint8(value) {
+  const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+}
+
+// Browsers rotate push subscriptions (notably FCM). Re-subscribe and send
+// the fresh endpoint to our server immediately.
 self.addEventListener('pushsubscriptionchange', (event) => {
   const oldSubscription = event.oldSubscription;
-  const applicationServerKey = oldSubscription && oldSubscription.options
-    ? oldSubscription.options.applicationServerKey
-    : null;
   event.waitUntil(
     (async () => {
       try {
+        let applicationServerKey = oldSubscription && oldSubscription.options
+          ? oldSubscription.options.applicationServerKey
+          : null;
+        if (!applicationServerKey) {
+          const cfgRes = await fetch('/api/push/config', { cache: 'no-store' });
+          const cfg = await cfgRes.json().catch(() => ({}));
+          if (cfg && cfg.publicKey) applicationServerKey = base64UrlToUint8(cfg.publicKey);
+        }
+        if (!applicationServerKey) return;
         const subscription = await self.registration.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey
@@ -129,11 +166,18 @@ self.addEventListener('pushsubscriptionchange', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SHOW_NOTIFICATION') {
     const { title, options } = event.data;
-    self.registration.showNotification(title, {
-      icon: '/pwa-192x192.png',
-      badge: '/pwa-192x192.png',
-      vibrate: [200, 100, 200],
-      ...options
-    });
+    event.waitUntil(
+      self.registration.showNotification(title, {
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-192x192.png',
+        vibrate: [200, 100, 200],
+        ...options
+      }).catch(() =>
+        self.registration.showNotification(title, {
+          body: options?.body || '',
+          icon: '/pwa-192x192.png'
+        })
+      )
+    );
   }
 });

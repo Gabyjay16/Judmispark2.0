@@ -105,24 +105,37 @@ export async function onRequestPost({ request, env }) {
     if (check.status === 404 && typeof body.withUserId === 'string' && body.withUserId) {
       const withUserId = body.withUserId.trim().slice(0, 200);
       if (withUserId !== session.app_user_id) {
-        const other = await env.DB.prepare(
-          'SELECT app_user_id FROM wallet_auth_users WHERE app_user_id = ? LIMIT 1'
-        ).bind(withUserId).first();
-        if (other) {
-          const [userA, userB] = canonicalPair(session.app_user_id, withUserId);
-          const now = new Date().toISOString();
-          await env.DB.prepare(
-            `INSERT INTO match_conversations
-             (id, user_a_app_user_id, user_b_app_user_id, match_source, status, created_at, updated_at)
-             VALUES (?, ?, ?, 'match', 'active', ?, ?)
-             ON CONFLICT(id) DO NOTHING`
-          ).bind(conversationId, userA, userB, now, now).run();
-          check = await assertParticipant(env, session, conversationId);
+        const [userA, userB] = canonicalPair(session.app_user_id, withUserId);
+        const existingPair = await getConversationByPair(env, userA, userB);
+        if (existingPair) {
+          check = isParticipant(existingPair, session.app_user_id)
+            ? { conversation: existingPair }
+            : { status: 403, error: 'You are not part of this conversation.' };
+        } else {
+          const other = await env.DB.prepare(
+            'SELECT app_user_id FROM wallet_auth_users WHERE app_user_id = ? LIMIT 1'
+          ).bind(withUserId).first();
+          if (other) {
+            const now = new Date().toISOString();
+            await env.DB.prepare(
+              `INSERT INTO match_conversations
+               (id, user_a_app_user_id, user_b_app_user_id, match_source, status, created_at, updated_at)
+               VALUES (?, ?, ?, 'match', 'active', ?, ?)
+               ON CONFLICT DO NOTHING`
+            ).bind(conversationId, userA, userB, now, now).run();
+            const resolved = (await getConversationById(env, conversationId)) || (await getConversationByPair(env, userA, userB));
+            if (resolved) {
+              check = isParticipant(resolved, session.app_user_id)
+                ? { conversation: resolved }
+                : { status: 403, error: 'You are not part of this conversation.' };
+            }
+          }
         }
       }
     }
     if (check.error) return json({ error: check.error }, check.status);
     const conversation = check.conversation;
+    const effectiveConversationId = conversation.id;
     const receiverId = otherParticipant(conversation, session.app_user_id);
 
     if (action === 'read') {
@@ -130,7 +143,7 @@ export async function onRequestPost({ request, env }) {
       await env.DB.prepare(
         `UPDATE match_messages SET read_at = ?
           WHERE conversation_id = ? AND receiver_app_user_id = ? AND read_at IS NULL`
-      ).bind(now, conversationId, session.app_user_id).run();
+      ).bind(now, effectiveConversationId, session.app_user_id).run();
       return json({ ok: true });
     }
 
@@ -138,7 +151,7 @@ export async function onRequestPost({ request, env }) {
       const messageId = typeof body.messageId === 'string' ? body.messageId.slice(0, 200) : '';
       const target = await env.DB.prepare(
         'SELECT * FROM match_messages WHERE id = ? AND conversation_id = ? LIMIT 1'
-      ).bind(messageId, conversationId).first();
+      ).bind(messageId, effectiveConversationId).first();
       if (!target) return json({ error: 'Message not found.' }, 404);
       if (target.sender_app_user_id !== session.app_user_id) {
         return json({ error: 'Only the sender can delete this message.' }, 403);
@@ -146,7 +159,7 @@ export async function onRequestPost({ request, env }) {
       await env.DB.prepare('DELETE FROM match_messages WHERE id = ?').bind(messageId).run();
       const latest = await env.DB.prepare(
         'SELECT * FROM match_messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1'
-      ).bind(conversationId).first();
+      ).bind(effectiveConversationId).first();
       const now = new Date().toISOString();
       await env.DB.prepare(
         `UPDATE match_conversations
@@ -157,7 +170,7 @@ export async function onRequestPost({ request, env }) {
         latest ? previewForMessage(messageReply(latest)) : 'Message deleted',
         latest ? latest.sender_app_user_id : null,
         now,
-        conversationId
+        effectiveConversationId
       ).run();
       return json({ ok: true });
     }
@@ -200,7 +213,7 @@ export async function onRequestPost({ request, env }) {
     const counts = await env.DB.prepare(
       `SELECT sender_app_user_id, COUNT(*) AS cnt, MAX(is_voice_note) AS voice
          FROM match_messages WHERE conversation_id = ? GROUP BY sender_app_user_id`
-    ).bind(conversationId).all();
+    ).bind(effectiveConversationId).all();
     const bySender = new Map((counts.results || []).map((row) => [row.sender_app_user_id, row]));
     const myCount = Number(bySender.get(session.app_user_id)?.cnt || 0);
     const myVoice = Number(bySender.get(session.app_user_id)?.voice || 0) === 1;
@@ -220,7 +233,7 @@ export async function onRequestPost({ request, env }) {
                  is_system_message, read_at, created_at`
     ).bind(
       messageId,
-      conversationId,
+      effectiveConversationId,
       session.app_user_id,
       receiverId,
       text || null,
@@ -238,7 +251,7 @@ export async function onRequestPost({ request, env }) {
       `UPDATE match_conversations
           SET last_message_at = ?, last_message_text = ?, last_message_sender_id = ?, updated_at = ?
         WHERE id = ?`
-    ).bind(message.createdAt, previewForMessage(message), session.app_user_id, now, conversationId).run();
+    ).bind(message.createdAt, previewForMessage(message), session.app_user_id, now, effectiveConversationId).run();
 
     const senderName = session.user?.displayName || 'JudmiSpark Member';
     const preview = message.isVoiceNote
@@ -252,8 +265,8 @@ export async function onRequestPost({ request, env }) {
       preview,
       body: preview,
       fullBody: preview,
-      conversationId,
-      tag: `match-${conversationId}`,
+      conversationId: effectiveConversationId,
+      tag: `match-${effectiveConversationId}`,
       type: 'message',
       url: '/?tab=match'
     }).catch(() => undefined);

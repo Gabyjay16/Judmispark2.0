@@ -39,9 +39,11 @@
       window.addEventListener('beforeinstallprompt', function (e) {
         e.preventDefault();
         window.__jpInstallPrompt = e;
+        window.dispatchEvent(new Event('jp-install-prompt-changed'));
       });
       window.addEventListener('appinstalled', function () {
         window.__jpInstallPrompt = null;
+        window.dispatchEvent(new Event('jp-install-prompt-changed'));
       });
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">

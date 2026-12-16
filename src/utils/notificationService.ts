@@ -1,4 +1,5 @@
 import { storage } from './storage';
+import { pushNotifications } from './pushNotifications';
 
 export interface NotificationSettings {
   enabled: boolean;
@@ -32,10 +33,25 @@ class NotificationService {
       try {
         const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
         this.swRegistration = reg;
-        console.log('[NotificationService] Service Worker registered with scope:', reg.scope);
       } catch (err) {
         console.warn('[NotificationService] Service Worker registration failed (likely iframe sandbox):', err);
       }
+    }
+
+    if (typeof navigator !== 'undefined' && 'permissions' in navigator && navigator.permissions?.query) {
+      void navigator.permissions
+        .query({ name: 'notifications' as PermissionName })
+        .then((status) => {
+          if (status.state === 'granted') {
+            void pushNotifications.ensureSubscribed();
+          }
+          status.onchange = () => {
+            if (status.state === 'granted') {
+              void pushNotifications.ensureSubscribed();
+            }
+          };
+        })
+        .catch(() => undefined);
     }
 
     // Listen to in-app notifications and broadcast out-of-app system alerts
@@ -113,6 +129,7 @@ class NotificationService {
     try {
       const permission = await Notification.requestPermission();
       if (permission === 'granted') {
+        void pushNotifications.ensureSubscribed();
         this.sendSystemNotification(
           '🔔 Notifications Activated!',
           'You will now receive alerts for new matches, voice messages, and gifts even when out of the app.',

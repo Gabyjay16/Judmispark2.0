@@ -1,4 +1,5 @@
 import { getWalletSession, isSameOrigin, json, readJson } from '../wallet/auth/_shared.js';
+import { notifyUser } from '../push/_webpush.js';
 import { LIKE_TYPES } from './_shared.js';
 
 function likeReply(row) {
@@ -60,6 +61,20 @@ export async function onRequestPost({ request, env }) {
        DO UPDATE SET type = excluded.type, created_at = excluded.created_at
        RETURNING *`
     ).bind(likeId, session.app_user_id, toUserId, type, now).first();
+    const senderName = session.user?.displayName || 'JudmiSpark Member';
+    const preview = type === 'greeting'
+      ? `${senderName} sent you an instant Hello 👋`
+      : `${senderName} liked your profile ❤️`;
+    await notifyUser(env, toUserId, {
+      title: senderName,
+      senderName,
+      preview,
+      body: preview,
+      fullBody: preview,
+      tag: `like-${session.app_user_id}-${toUserId}`,
+      type: 'match',
+      url: '/?tab=match'
+    }).catch(() => undefined);
     return json({ ok: true, like: likeReply(row) }, 201);
   } catch {
     return json({ error: 'Could not save this like.' }, 503);

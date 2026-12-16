@@ -245,6 +245,7 @@ class StorageManager {
   private sharedMigrationDone = false;
   private adminMigrationDone = false;
   private supportMigrationDone = false;
+  private syncingMessageIds: Set<string> = new Set();
   private serverWalletByUserId: Map<string, {
     walletId: string;
     confirmedTopupsCfa: number;
@@ -824,11 +825,12 @@ class StorageManager {
     return this.getItem(STORAGE_KEYS.MESSAGES, INITIAL_MESSAGES);
   }
 
-  setMessages(messages: ChatMessage[]): void {
+  setMessages(messages: ChatMessage[], options?: { skipSync?: boolean }): void {
     const beforeIds = new Set(this.getMessages().map((m) => m.id));
     this.setItem(STORAGE_KEYS.MESSAGES, messages);
-    // Server-sync newly appended outgoing messages (idempotent by message id).
-    if (typeof window === 'undefined') return;
+    // Server-sync newly appended outgoing messages (idempotent by message id),
+    // unless the caller (e.g. ChatModal) is managing the upload+send lifecycle.
+    if (options?.skipSync || typeof window === 'undefined') return;
     const me = this.getCurrentUser()?.id;
     if (!me) return;
     for (const msg of messages) {
@@ -837,25 +839,47 @@ class StorageManager {
     }
   }
 
+  queueChatMessageSync(msg: ChatMessage): void {
+    if (typeof window === 'undefined') return;
+    const me = this.getCurrentUser()?.id;
+    if (!me || msg.senderId !== me) return;
+    void this.syncChatMessageToServer(msg);
+  }
+
   private async syncChatMessageToServer(msg: ChatMessage): Promise<void> {
+    if (this.syncingMessageIds.has(msg.id)) return;
+    this.syncingMessageIds.add(msg.id);
     try {
       let imageUrl = msg.imageUrl || '';
       if (imageUrl.startsWith('data:')) {
         const uploaded = await uploadDataUrlToServer(imageUrl, undefined, true);
-        if (uploaded.startsWith('/api/media/')) imageUrl = uploaded;
+        if (uploaded.startsWith('/api/media/') || /^https:\/\//.test(uploaded)) {
+          imageUrl = uploaded;
+        }
       }
       let voiceUrl = msg.voiceUrl || '';
       if (voiceUrl.startsWith('blob:')) {
         try {
           const blob = await (await fetch(voiceUrl)).blob();
-          const uploaded = await processAndUploadMediaFile(new File([blob], 'voice-note.webm', { type: blob.type || 'audio/webm' }), { publicUpload: true });
-          if (uploaded.startsWith('/api/media/')) voiceUrl = uploaded;
+          const uploaded = await processAndUploadMediaFile(
+            new File([blob], 'voice-note.webm', { type: blob.type || 'audio/webm' }),
+            { publicUpload: true }
+          );
+          if (uploaded.startsWith('/api/media/') || /^https:\/\//.test(uploaded)) {
+            voiceUrl = uploaded;
+          }
         } catch {
           voiceUrl = '';
         }
       }
       const usableMedia = (url: string) => url.startsWith('/api/media/') || /^https:\/\//.test(url);
-      await fetch('/api/match/messages', {
+      const safeText = (msg.text || '').trim();
+      const safeImage = usableMedia(imageUrl) ? imageUrl : '';
+      const safeVoice = usableMedia(voiceUrl) ? voiceUrl : '';
+      if (!safeText && !safeImage && !safeVoice) {
+        return;
+      }
+      const response = await fetch('/api/match/messages', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
@@ -863,18 +887,33 @@ class StorageManager {
           id: msg.id,
           conversationId: msg.conversationId,
           withUserId: msg.receiverId,
-          text: msg.text || '',
-          imageUrl: usableMedia(imageUrl) ? imageUrl : '',
-          voiceUrl: usableMedia(voiceUrl) ? voiceUrl : '',
+          text: safeText,
+          imageUrl: safeImage,
+          voiceUrl: safeVoice,
           voiceDuration: msg.voiceDuration,
           isVoiceNote: msg.isVoiceNote,
           replyTo: msg.replyTo,
           createdAt: msg.createdAt
         })
       });
+      if (
+        response.status >= 400 &&
+        response.status < 500 &&
+        response.status !== 408 &&
+        response.status !== 425 &&
+        response.status !== 429
+      ) {
+        // Definitively rejected by the server — drop from local storage so it cannot reappear later.
+        this.setItem(
+          STORAGE_KEYS.MESSAGES,
+          this.getMessages().filter((m) => m.id !== msg.id)
+        );
+      }
     } catch {
-      // Offline or unauthenticated: the local copy remains and a later
-      // hydrate migration will retry uploading it.
+      // Offline or transiently unavailable: the local copy remains and a
+      // later hydrate migration will retry uploading it.
+    } finally {
+      this.syncingMessageIds.delete(msg.id);
     }
   }
 

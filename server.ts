@@ -6,6 +6,7 @@ import fs from 'fs/promises';
 import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
+import { createDevPreviewRouter } from './devPreviewApi';
 
 const PORT = Number(process.env.PORT) || 3000;
 const MEDIA_DIR = path.resolve(process.cwd(), '.judmi_media');
@@ -335,6 +336,7 @@ async function startServer() {
   });
 
   if (process.env.NODE_ENV !== 'production') {
+    app.use('/api', createDevPreviewRouter());
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa'

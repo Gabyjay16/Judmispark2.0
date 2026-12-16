@@ -72,6 +72,7 @@ test('message pushes carry sender, preview, full body and conversation grouping'
     assert.match(String(url), /fcm\.googleapis\.com/);
     assert.match(options.headers.Authorization, /^vapid t=/);
     assert.equal(options.headers['Content-Encoding'], 'aes128gcm');
+    assert.equal(options.headers['Content-Type'], 'application/octet-stream');
     assert.ok(options.body.length > 100);
     return { ok: true, status: 201 };
   };
@@ -101,6 +102,52 @@ test('message pushes carry sender, preview, full body and conversation grouping'
     assert.equal(values[11], 'msg-conv_123');
     assert.equal(values[12], 'Match');
     assert.equal(values[13], null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('raw 32-byte base64url VAPID private keys are supported for Web Push', async () => {
+  const rawPrivateKey = vapidPrivJwk.d;
+  const env = {
+    VAPID_PUBLIC_KEY,
+    VAPID_PRIVATE_KEY: rawPrivateKey,
+    DB: {
+      prepare(sql) {
+        return {
+          values: [],
+          bind(...values) { this.values = values; return this; },
+          async all() {
+            if (sql.includes('FROM push_subscriptions')) {
+              return {
+                results: [{
+                  id: 'sub-raw',
+                  endpoint: 'https://fcm.googleapis.com/fcm/send/raw-vapid-endpoint',
+                  p256dh: P256DH,
+                  auth: AUTH
+                }]
+              };
+            }
+            return { results: [] };
+          },
+          async run() {
+            return { success: true, meta: { changes: 1 } };
+          }
+        };
+      }
+    }
+  };
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, status: 201 });
+  try {
+    const result = await notifyUser(env, 'user-recipient', {
+      title: 'Ping',
+      senderName: 'Alex',
+      body: 'Background test',
+      type: 'message'
+    });
+    assert.equal(result.delivered, 1);
   } finally {
     globalThis.fetch = originalFetch;
   }

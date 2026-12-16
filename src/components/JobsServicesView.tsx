@@ -69,6 +69,7 @@ interface JobsServicesViewProps {
   currentUser: UserProfile;
   isGuest?: boolean;
   onRequireRegistration?: (tier: 'simple' | 'full') => void;
+  onViewProfile?: (user: UserProfile) => void;
   onRefreshUser?: () => void;
 }
 
@@ -94,6 +95,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   currentUser,
   isGuest = false,
   onRequireRegistration,
+  onViewProfile,
   onRefreshUser
 }) => {
   const [activeTab, setActiveTab] = useState<'jobs' | 'services' | 'saved' | 'inquiries'>('jobs');
@@ -1417,11 +1419,25 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
               >
                 <div className="flex items-start justify-between gap-2.5">
                   <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src={svc.workerPhoto}
-                      alt={svc.workerName}
-                      className="w-12 h-12 rounded-2xl object-cover border border-[#E5D7CE] shrink-0"
-                    />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        if (!onViewProfile) return;
+                        const provider = storage.getUsers().find((u) => u.id === svc.workerId);
+                        if (provider) {
+                          e.stopPropagation();
+                          onViewProfile(provider);
+                        }
+                      }}
+                      title={txText('View profile', 'Voir le profil')}
+                      className="shrink-0 cursor-pointer"
+                    >
+                      <img
+                        src={svc.workerPhoto}
+                        alt={svc.workerName}
+                        className="w-12 h-12 rounded-2xl object-cover border border-[#E5D7CE] hover:ring-2 hover:ring-[#FF4A70]/40 transition"
+                      />
+                    </button>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <h3 className="text-sm font-extrabold text-[#2D151E] truncate">{svc.jobTitle}</h3>

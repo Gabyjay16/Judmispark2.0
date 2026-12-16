@@ -443,11 +443,11 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
     return (
       <div 
-        className="relative overflow-hidden rounded-2xl select-none"
+        className="relative overflow-hidden rounded-[26px] select-none"
         onContextMenu={(e) => isSelectionMode && e.preventDefault()}
       >
-        {/* Hidden Block & Delete Actions underneath */}
-        {!isSelectionMode && (
+        {/* Hidden Block & Delete Actions underneath — rendered only while swiping/open so zero red corners peek through */}
+        {!isSelectionMode && (isOpen || offsetX < -1) && (
           <div className="absolute inset-y-0 right-0 flex z-0">
             <button
               type="button"

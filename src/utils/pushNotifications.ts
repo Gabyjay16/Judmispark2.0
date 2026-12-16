@@ -27,6 +27,52 @@ function urlBase64ToUint8Array(value: string): Uint8Array<ArrayBuffer> {
   return result;
 }
 
+function arrayBufferToBase64Url(buf: ArrayBuffer | null | undefined): string {
+  if (!buf) return '';
+  const bytes = new Uint8Array(buf);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function normalizeBase64Url(value: string): string {
+  return value.trim().replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function subscriptionKeyMatches(sub: PushSubscription, publicKey: string): boolean {
+  const existingKey = sub.options?.applicationServerKey;
+  if (!existingKey) return true;
+  return normalizeBase64Url(arrayBufferToBase64Url(existingKey)) === normalizeBase64Url(publicKey);
+}
+
+function emitPushStatusChanged(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('judmispark_push_status_changed'));
+  }
+}
+
+async function subscribeWithKey(
+  registration: ServiceWorkerRegistration,
+  publicKey: string
+): Promise<{ subscription: PushSubscription; oldEndpoint: string }> {
+  let oldEndpoint = '';
+  let subscription = await registration.pushManager.getSubscription();
+  if (subscription && !subscriptionKeyMatches(subscription, publicKey)) {
+    oldEndpoint = subscription.endpoint;
+    await subscription.unsubscribe().catch(() => undefined);
+    subscription = null;
+  }
+  if (!subscription) {
+    subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(publicKey)
+    });
+  }
+  return { subscription, oldEndpoint };
+}
+
 export const pushNotifications = {
   isSupported(): boolean {
     return (
@@ -61,18 +107,19 @@ export const pushNotifications = {
 
   async isEnabled(): Promise<boolean> {
     if (!this.isSupported()) return false;
+    if (typeof Notification !== 'undefined' && Notification.permission !== 'granted') return false;
     try {
       const registration = await this.getRegistration();
-      return Boolean(await registration.pushManager.getSubscription());
+      const subscription = await registration.pushManager.getSubscription();
+      return Boolean(subscription);
     } catch {
       return false;
     }
   },
 
   // Silent recovery: if notification permission is already granted, make sure
-  // this device has a browser subscription AND that the server knows about
-  // it. This repairs the common case where the browser keeps its subscription
-  // but the server row was never written or was pruned.
+  // this device has a matching browser subscription AND that the server knows
+  // about it.
   async ensureSubscribed(): Promise<boolean> {
     if (!this.isSupported()) return false;
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
@@ -80,20 +127,21 @@ export const pushNotifications = {
     if (!config.enabled || !config.publicKey) return false;
     try {
       const registration = await this.getRegistration();
-      let subscription = await registration.pushManager.getSubscription();
-      if (!subscription) {
-        subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(config.publicKey)
-        });
-      }
+      const { subscription, oldEndpoint } = await subscribeWithKey(registration, config.publicKey);
       const response = await fetch('/api/push/subscribe', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subscription: subscription.toJSON() })
+        body: JSON.stringify({
+          subscription: subscription.toJSON(),
+          ...(oldEndpoint ? { oldEndpoint } : {})
+        })
       });
-      return response.ok;
+      if (response.ok) {
+        emitPushStatusChanged();
+        return true;
+      }
+      return false;
     } catch {
       return false;
     }
@@ -113,21 +161,19 @@ export const pushNotifications = {
         return { success: false, message: 'Notification permission is required.' };
       }
       const registration = await this.getRegistration();
-      let subscription = await registration.pushManager.getSubscription();
-      if (!subscription) {
-        subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(config.publicKey)
-        });
-      }
+      const { subscription, oldEndpoint } = await subscribeWithKey(registration, config.publicKey);
       const response = await fetch('/api/push/subscribe', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subscription: subscription.toJSON() })
+        body: JSON.stringify({
+          subscription: subscription.toJSON(),
+          ...(oldEndpoint ? { oldEndpoint } : {})
+        })
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) return { success: false, message: data?.error || 'Could not enable background notifications.' };
+      emitPushStatusChanged();
       return { success: true, message: 'You will now receive notifications even when Judmi is closed.' };
     } catch {
       return { success: false, message: 'Could not enable background notifications in this browser.' };
@@ -147,6 +193,7 @@ export const pushNotifications = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ endpoint })
       }).catch(() => undefined);
+      emitPushStatusChanged();
       return { success: true, message: 'Background notifications turned off.' };
     } catch {
       return { success: false, message: 'Could not turn off background notifications.' };
