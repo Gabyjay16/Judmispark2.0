@@ -23,3 +23,21 @@ test('registrations bypass the HTTP cache so stale workers cannot persist', () =
   assert.ok(mainTsx.includes("updateViaCache: 'none'"), 'main.tsx registration must use updateViaCache none');
   assert.ok(pushTs.includes("updateViaCache: 'none'"), 'push fallback registration must use updateViaCache none');
 });
+
+test('message notifications offer an inline text Reply action', () => {
+  assert.ok(swSource.includes("action: 'reply', title: 'Reply', placeholder:"),
+    'message push notifications must offer an inline reply field');
+  assert.ok(swSource.includes("type: 'text'"), 'reply action must be a text input where supported');
+  assert.ok(swSource.includes("action: 'open', title: 'Open'"), 'an Open fallback action must be present');
+});
+
+test('notification Reply posts to the Match API and does not open the app', () => {
+  assert.ok(swSource.includes("fetch('/api/match/messages'"), 'reply must go through the app message API');
+  assert.ok(swSource.includes("action: 'send', id, conversationId, text"),
+    'reply must post action=send with a dedupe id and the conversation');
+  assert.ok(swSource.includes("credentials: 'same-origin'"), 'reply must carry the session cookie');
+  assert.ok(swSource.includes("typeof event.reply === 'string'"), 'inline reply text must be read from the click event');
+  assert.ok(swSource.includes("fetch('/api/push/read'"), 'reply should clear the conversation unread count');
+  assert.ok(swSource.includes('if (result.ok) return;'), 'successful reply must not focus/open a window');
+  assert.ok(swSource.includes("'Reply not sent'"), 'failed reply must surface a notification explaining why');
+});

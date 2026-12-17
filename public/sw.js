@@ -120,12 +120,20 @@ self.addEventListener('push', (event) => {
     tag: data.tag || `judmi-${data.type || 'general'}`,
     renotify: true,
     vibrate: data.type === 'message' ? [120, 80, 120] : [200, 100, 200],
-    actions: data.type === 'message' || data.type === 'job_inquiry'
+    actions: data.type === 'message'
       ? [
-          { action: 'reply', title: 'Reply' },
+          // Chrome/Android render a text input inline in the notification;
+          // browsers without inline-reply support show "Reply" as a button
+          // that opens the chat instead.
+          { action: 'reply', title: 'Reply', placeholder: 'Type a reply…', type: 'text' },
           { action: 'open', title: 'Open' }
         ]
-      : [{ action: 'open', title: 'View' }],
+      : data.type === 'job_inquiry'
+        ? [
+            { action: 'reply', title: 'Reply' },
+            { action: 'open', title: 'Open' }
+          ]
+        : [{ action: 'open', title: 'View' }],
     data: notifData
   };
 
@@ -141,31 +149,88 @@ self.addEventListener('push', (event) => {
   );
 });
 
-// Handle notification click to bring user back into the app
+// Bring the user back into the app at the right conversation.
+async function focusApp(finalUrl) {
+  const clientList = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of clientList) {
+    if ('focus' in client) {
+      try {
+        if ('navigate' in client) await client.navigate(finalUrl);
+      } catch (e) {
+        // Cross-origin or already closed: focus/openWindow below covers it.
+      }
+      return client.focus();
+    }
+  }
+  if (clients.openWindow) return clients.openWindow(finalUrl);
+}
+
+// Post a reply straight to the Match messages API using the signed-in
+// session cookie. The chat fetches from the server when opened, so the reply
+// shows up there with no app UI needing to run in the background.
+async function sendNotificationReply(conversationId, text) {
+  const id = `msg_reply_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  const response = await fetch('/api/match/messages', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'send', id, conversationId, text: text.slice(0, 4000) })
+  });
+  if (response.ok) {
+    // Clear this conversation's unread group count server-side too.
+    await fetch('/api/push/read', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId })
+    }).catch(() => undefined);
+    return { ok: true };
+  }
+  const data = await response.json().catch(() => ({}));
+  return { ok: false, error: data.error || 'Could not send your reply.' };
+}
+
+// Handle notification click to bring user back into the app, or send an
+// inline reply without opening it (WhatsApp-style).
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
-  const targetUrl = (event.notification.data && event.notification.data.url) ? event.notification.data.url : '/';
-  const conversationId = event.notification.data?.conversationId || '';
-  const finalUrl = conversationId ? `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}conversation=${encodeURIComponent(conversationId)}` : targetUrl;
+  const data = event.notification.data || {};
+  const targetUrl = data.url || '/';
+  const conversationId = data.conversationId || '';
+  const finalUrl = conversationId
+    ? `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}conversation=${encodeURIComponent(conversationId)}`
+    : targetUrl;
+  const action = event.action || '';
 
-  event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
-      for (const client of clientList) {
-        if ('focus' in client) {
-          try {
-            if ('navigate' in client) await client.navigate(finalUrl);
-          } catch (e) {
-            // Cross-origin or already closed: focus/openWindow below covers it.
-          }
-          return client.focus();
+  event.waitUntil((async () => {
+    if (action === 'reply' && data.type === 'message' && conversationId) {
+      const text = typeof event.reply === 'string' ? event.reply.trim() : '';
+      if (text) {
+        let result;
+        try {
+          result = await sendNotificationReply(conversationId, text);
+        } catch {
+          result = { ok: false, error: 'You appear to be offline. Open the app to try again.' };
         }
+        if (result.ok) return; // reply sent; no window opened
+        // Surface the server rule (e.g. the 5-message voice requirement) so
+        // the user knows why the reply did not go through.
+        await self.registration.showNotification('Reply not sent', {
+          body: result.error,
+          icon: '/pwa-192x192.png',
+          badge: '/pwa-192x192.png',
+          tag: 'reply-failed',
+          data: { url: finalUrl, conversationId, type: 'message' }
+        }).catch(() => undefined);
+        return;
       }
-      if (clients.openWindow) {
-        return clients.openWindow(finalUrl);
-      }
-    })
-  );
+      // A plain "Reply" button (browser has no inline text input) or a
+      // cancelled inline reply: open the chat so the user can type there.
+      return focusApp(finalUrl);
+    }
+    return focusApp(finalUrl);
+  })());
 });
 
 function base64UrlToUint8(value) {
