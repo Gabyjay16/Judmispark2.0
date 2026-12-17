@@ -41,3 +41,21 @@ test('notification Reply posts to the Match API and does not open the app', () =
   assert.ok(swSource.includes('if (result.ok) return;'), 'successful reply must not focus/open a window');
   assert.ok(swSource.includes("'Reply not sent'"), 'failed reply must surface a notification explaining why');
 });
+
+test('push forwards message data to open clients for the in-app heads-up banner', () => {
+  assert.ok(swSource.includes("type: 'JP_MESSAGE_BANNER'"), 'push must forward a tagged banner message');
+  assert.ok(swSource.includes('client.postMessage(bannerPayload)'),
+    'the banner data must be posted to every open window client');
+  assert.ok(swSource.includes('clients.matchAll({ type: \'window\''),
+    'banner forwarding must target window clients');
+});
+
+test('app renders the drop-down banner and opens the matching conversation', () => {
+  const appTsx = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const banner = readFileSync(new URL('../src/components/MessageBanner.tsx', import.meta.url), 'utf8');
+  assert.ok(appTsx.includes('JP_MESSAGE_BANNER'), 'App must listen for the SW banner message');
+  assert.ok(appTsx.includes('<MessageBanner'), 'App must render the banner');
+  assert.ok(banner.includes("transform: visible ? 'translate(-50%, 0)' : 'translate(-50%, -140%)'"),
+    'banner must slide down from above the viewport');
+  assert.ok(banner.includes('5200'), 'banner must auto-dismiss after a few seconds');
+});

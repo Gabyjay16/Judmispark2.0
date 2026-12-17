@@ -34,6 +34,7 @@ import { ReferralPromoModal } from './components/ReferralPromoModal';
 import { LandingHomeView } from './components/LandingHomeView';
 import { KYCVerificationModal } from './components/KYCVerificationModal';
 import { PlatformSupportChatModal } from './components/PlatformSupportChatModal';
+import { MessageBanner, IncomingMessageBannerData } from './components/MessageBanner';
 import {
   Flame,
   MessageCircle,
@@ -168,6 +169,7 @@ export default function App() {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [activeBroadcast, setActiveBroadcast] = useState<BroadcastAnnouncement | null>(null);
+  const [incomingBanner, setIncomingBanner] = useState<IncomingMessageBannerData | null>(null);
   const [activeCall, setActiveCall] = useState<{
     mode: 'outgoing' | 'incoming';
     peerUser: UserProfile;
@@ -517,6 +519,28 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [isLoggedIn, currentUser.id]);
 
+  // Service-worker push events forward message data here so we can render a
+  // transient WhatsApp-style drop-down while the app is open (or while the
+  // installed PWA is in the background). The OS notification is separate.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      const msg = event.data;
+      if (!msg || msg.type !== 'JP_MESSAGE_BANNER' || !isLoggedIn) return;
+      const body = String(msg.body || '').split('\n')[0].replace(/^\d+\.\s*/, '').trim();
+      setIncomingBanner({
+        senderName: String(msg.senderName || msg.title || 'New message'),
+        text: body || '📷 Attachment',
+        conversationId: String(msg.conversationId || ''),
+        senderId: ''
+      });
+      // Keep the in-app notification list fresh as well.
+      void storage.hydrateNotifications();
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, [isLoggedIn]);
+
   // Keep Match conversations/likes/notifications current across devices:
   // refresh from the server periodically and whenever the tab regains focus.
   useEffect(() => {
@@ -718,6 +742,38 @@ export default function App() {
       storage.setMatches([conversation, ...matches]);
     }
     setActiveChat({ conversation, otherUser });
+  };
+
+  const handleBannerOpen = (banner: IncomingMessageBannerData) => {
+    setIncomingBanner(null);
+    void fetch('/api/push/read', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId: banner.conversationId })
+    }).catch(() => undefined);
+    refreshData();
+
+    const matches = storage.getMatches();
+    const users = storage.getUsers();
+    const conversation =
+      matches.find((m) => m.id === banner.conversationId) ||
+      (banner.senderId
+        ? matches.find(
+            (m) => m.participants.includes(currentUser.id) && m.participants.includes(banner.senderId!)
+          )
+        : undefined) ||
+      matches.find((m) => m.participants.includes(currentUser.id));
+    if (conversation) {
+      const otherId =
+        conversation.participants.find((id) => id !== currentUser.id) || conversation.participants[0];
+      const otherUser = users.find((u) => u.id === otherId);
+      if (otherUser) {
+        setActiveChat({ conversation, otherUser });
+        return;
+      }
+    }
+    setActiveTab('matches');
   };
 
   const handleNotificationClick = (notif: InAppNotification) => {
@@ -1177,6 +1233,13 @@ export default function App() {
           </div>
         )}
       </header>
+
+      {/* WhatsApp-style incoming message heads-up */}
+      <MessageBanner
+        data={incomingBanner}
+        onOpen={handleBannerOpen}
+        onDismiss={() => setIncomingBanner(null)}
+      />
 
       {/* In-App Toast Banner */}
       {toastMessage && (
