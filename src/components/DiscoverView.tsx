@@ -105,9 +105,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     }
   }, [feedbackToast]);
 
-  // Load profiles excluding currentUser, swiped, and blocked, sorted by matching algorithm
+  // Load profiles excluding currentUser, swiped, and blocked, sorted by matching algorithm.
+  // Also refresh when storage hydrates from the server so a profile-picture change
+  // by any member (including this one) is reflected everywhere.
   useEffect(() => {
     loadProfiles();
+    const onHydrated = () => loadProfiles();
+    window.addEventListener('judmispark_storage_hydrated', onHydrated);
+    return () => window.removeEventListener('judmispark_storage_hydrated', onHydrated);
   }, [currentUser.id, filters]);
 
   const loadProfiles = () => {

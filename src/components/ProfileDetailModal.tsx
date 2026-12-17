@@ -18,11 +18,16 @@ interface ProfileDetailModalProps {
 }
 
 export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
-  user,
+  user: initialUser,
   onClose,
   onGift,
   onReport
 }) => {
+  // Re-read the freshest copy on every hydration tick so a picture/name change
+  // by the profile owner shows up in the visitor view immediately.
+  const [, setHydrateTick] = useState(0);
+  const storedUser = storage.getUsers().find((u) => u.id === initialUser.id);
+  const user = storedUser ? { ...initialUser, ...storedUser } : initialUser;
   const { lang } = useTranslation();
   const isFr = lang === 'fr';
   const txText = (en: string, fr: string) => (isFr ? fr : en);
@@ -48,8 +53,6 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
   );
   const mediaRef = useRef<HTMLDivElement | null>(null);
   const momentsRef = useRef<HTMLDivElement | null>(null);
-
-  const [, setHydrateTick] = useState(0);
 
   useEffect(() => {
     const current = storage.getCurrentUser();

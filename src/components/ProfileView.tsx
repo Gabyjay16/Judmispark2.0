@@ -201,101 +201,92 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   return (
     <div id="profile-page-view" className="max-w-md mx-auto w-full px-4 py-4 space-y-3.5 pb-28 text-[#2D151E]">
       
-      {/* HERO PROFILE HEADER */}
-      <div className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white shadow-lg shadow-rose-500/25">
-        <div className="absolute -right-8 -top-10 w-36 h-36 rounded-full bg-white/10" />
-        <div className="absolute right-20 top-20 w-14 h-14 rounded-full bg-white/10" />
-        <div className="relative p-5">
+      {/* HERO — classy photo cover with elegant overlay */}
+      <div className="relative overflow-hidden rounded-[28px] bg-[#2B1B22] text-white shadow-[0_18px_45px_-20px_rgba(45,21,30,0.55)] ring-1 ring-black/5">
+        {/* Cover photo (falls back to the profile photo) */}
+        <div className="absolute inset-0">
+          <img
+            src={currentUser.photos?.[1] || currentUser.profilePicture}
+            alt=""
+            className="w-full h-full object-cover opacity-45 scale-105 blur-[1px]"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#2B1B22]/40 via-[#2B1B22]/70 to-[#2B1B22]" />
+        </div>
+        <div className="absolute -right-10 -top-12 w-40 h-40 rounded-full border border-white/10" />
+        <div className="absolute -right-4 -top-6 w-24 h-24 rounded-full border border-white/10" />
+        <div className="relative px-5 pt-4 pb-5">
           <div className="flex items-start justify-between gap-2">
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-black/20 text-[10px] font-black uppercase tracking-wider">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/12 backdrop-blur-md border border-white/15 text-[10px] font-bold uppercase tracking-[0.18em] text-white/90">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#E8B96B]" />
               {currentUser.registrationTier === 'full'
-                ? txText('Full profile', 'Profil complet')
-                : txText('Simple profile', 'Profil simple')}
+                ? txText('Verified Member', 'Membre Vérifié')
+                : txText('Member', 'Membre')}
             </span>
             <button
               type="button"
               onClick={() => setIsEditing(!isEditing)}
-              className="py-1.5 px-3 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-sm text-[11px] font-bold transition flex items-center gap-1 cursor-pointer shrink-0"
+              className="py-1.5 px-3.5 rounded-full bg-white/12 hover:bg-white/22 backdrop-blur-md border border-white/15 text-[11px] font-semibold tracking-wide transition flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               <Edit3 size={12} />
-              <span>{isEditing ? txText('Close', 'Fermer') : txText('Edit', 'Modifier')}</span>
+              <span>{isEditing ? txText('Done', 'Terminé') : txText('Edit profile', 'Modifier')}</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-3.5 mt-4">
-            <img
-              src={currentUser.profilePicture}
-              alt={currentUser.displayName}
-              className="w-20 h-20 rounded-full object-cover ring-4 ring-white/70 shadow-lg shrink-0"
-            />
-            <div className="min-w-0">
-              <h2 className="text-xl font-black leading-tight flex items-center gap-1.5 flex-wrap">
+          <div className="flex items-end gap-4 mt-7">
+            <div className="relative shrink-0">
+              <div className="p-[2px] rounded-full bg-gradient-to-br from-[#E8B96B] via-[#FFF1D6] to-[#B9833F] shadow-xl">
+                <img
+                  src={currentUser.profilePicture}
+                  alt={currentUser.displayName}
+                  className="w-[88px] h-[88px] rounded-full object-cover ring-4 ring-[#2B1B22]/60"
+                />
+              </div>
+              {currentUser.kycStatus === 'approved' && (
+                <span className="absolute bottom-0 right-0 w-6 h-6 rounded-full bg-[#2B1B22] border-2 border-[#E8B96B] flex items-center justify-center">
+                  <ShieldCheck size={13} className="text-[#E8B96B]" />
+                </span>
+              )}
+            </div>
+            <div className="min-w-0 pb-1 flex-1">
+              <h2 className="text-2xl font-serif font-bold leading-tight tracking-wide truncate flex items-center gap-2">
                 <span className="truncate">
                   {currentUser.displayName}
                   {currentUser.age ? `, ${currentUser.age}` : ''}
                 </span>
                 {hasVip && (
-                  <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-400 text-[#2D151E] text-[10px] font-black shrink-0">
+                  <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#E8B96B] text-[#2B1B22] text-[9px] font-black uppercase tracking-wider shrink-0">
                     <Crown size={10} /> VIP
                   </span>
                 )}
               </h2>
-              <p className="text-xs font-bold text-white/90 font-mono">@{currentUser.username || 'member'}</p>
-              <p className="text-[11px] text-white/85 flex items-center gap-1 mt-0.5">
+              <p className="text-[11px] font-medium tracking-[0.15em] text-[#E8B96B]/90 uppercase mt-1">@{currentUser.username || 'member'}</p>
+              <p className="text-[11px] text-white/70 flex items-center gap-1 mt-1.5">
                 <MapPin size={11} />
-                <span>{currentUser.neighborhood ? `${currentUser.neighborhood}, ` : ''}{currentUser.town} • {currentUser.nationality || 'Cameroon'}</span>
+                <span className="truncate">{currentUser.neighborhood ? `${currentUser.neighborhood}, ` : ''}{currentUser.town} • {currentUser.nationality || 'Cameroon'}</span>
               </p>
-              <div className="mt-1.5">
-                {currentUser.kycStatus === 'approved' ? (
-                  <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
-                    currentUser.kycBadgeTier === 'gold' || hasVip
-                      ? 'bg-amber-400 text-[#2D151E]'
-                      : 'bg-sky-500 text-white'
-                  }`}>
-                    <ShieldCheck size={11} />
-                    <span>
-                      {currentUser.kycBadgeTier === 'gold' || hasVip
-                        ? txText('Gold Verified', 'Vérifié Or')
-                        : txText('Blue Verified', 'Vérifié Bleu')}
-                    </span>
-                  </span>
-                ) : currentUser.kycStatus === 'pending' ? (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
-                    <Clock size={11} /> {txText('KYC Under Review', 'KYC en cours d’examen')}
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={onOpenKYC}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white text-[#F73B66] text-[10px] font-extrabold cursor-pointer hover:opacity-90"
-                  >
-                    <ShieldCheck size={11} /> {txText('Verify ID', 'Vérifier mon ID')}
-                  </button>
-                )}
-              </div>
             </div>
           </div>
 
           {currentUser.bio && (
-            <p className="mt-3.5 text-xs leading-relaxed text-white/90">{currentUser.bio}</p>
+            <p className="mt-4 text-[12px] leading-relaxed text-white/80 italic border-l-2 border-[#E8B96B]/70 pl-3">“{currentUser.bio}”</p>
           )}
 
-          <div className="mt-4 grid grid-cols-4 gap-1 rounded-2xl bg-black/15 backdrop-blur-sm p-2.5 text-center">
+          <div className="mt-5 grid grid-cols-4 gap-1 rounded-2xl bg-white/8 backdrop-blur-md border border-white/10 py-3 text-center">
             <div>
-              <p className="text-sm font-black tabular-nums">{weeklyViews.length}</p>
-              <p className="text-[9px] uppercase tracking-wider text-white/70 font-bold">{txText('Views', 'Vues')}</p>
+              <p className="text-base font-serif font-bold tabular-nums">{weeklyViews.length}</p>
+              <p className="text-[9px] uppercase tracking-[0.14em] text-white/55 font-semibold mt-0.5">{txText('Views', 'Vues')}</p>
             </div>
-            <div>
-              <p className="text-sm font-black tabular-nums">{currentUser.photos.length}</p>
-              <p className="text-[9px] uppercase tracking-wider text-white/70 font-bold">{txText('Photos', 'Photos')}</p>
+            <div className="border-l border-white/10">
+              <p className="text-base font-serif font-bold tabular-nums">{currentUser.photos.length}</p>
+              <p className="text-[9px] uppercase tracking-[0.14em] text-white/55 font-semibold mt-0.5">{txText('Photos', 'Photos')}</p>
             </div>
-            <div>
-              <p className="text-sm font-black tabular-nums">{currentUser.videos?.length || 0}</p>
-              <p className="text-[9px] uppercase tracking-wider text-white/70 font-bold">{txText('Videos', 'Vidéos')}</p>
+            <div className="border-l border-white/10">
+              <p className="text-base font-serif font-bold tabular-nums">{currentUser.videos?.length || 0}</p>
+              <p className="text-[9px] uppercase tracking-[0.14em] text-white/55 font-semibold mt-0.5">{txText('Videos', 'Vidéos')}</p>
             </div>
-            <div>
-              <p className="text-sm font-black tabular-nums">{referrals.length}</p>
-              <p className="text-[9px] uppercase tracking-wider text-white/70 font-bold">{txText('Referrals', 'Parrainages')}</p>
+            <div className="border-l border-white/10">
+              <p className="text-base font-serif font-bold tabular-nums">{referrals.length}</p>
+              <p className="text-[9px] uppercase tracking-[0.14em] text-white/55 font-semibold mt-0.5">{txText('Referrals', 'Parrainages')}</p>
             </div>
           </div>
         </div>
@@ -312,7 +303,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         }}
         className="bg-white border border-[#EFE3DB] rounded-[22px] p-3.5 text-center cursor-pointer hover:border-[#FFB3C2] transition shadow-sm"
       >
-        <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E] block mb-1">
+        <span className="text-[10px] font-bold tracking-[0.16em] uppercase text-[#9A8072] block mb-1">
           {txText('PROFILE VIEWS THIS WEEK', 'VUES DU PROFIL CETTE SEMAINE')}
         </span>
         {hasVip ? (
@@ -341,8 +332,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       {/* 2. USER DETAILS PILL ROWS */}
       <div className="space-y-2.5">
         {/* ROW 1: FULL NAME */}
-        <div className="bg-white border border-[#EFE3DB] rounded-[22px] shadow-sm px-5 py-3.5 flex items-center justify-between">
-          <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
+        <div className="bg-white/90 backdrop-blur-sm border border-[#EDE2D8] rounded-[20px] shadow-[0_6px_20px_-12px_rgba(45,21,30,0.28)] px-5 py-3.5 flex items-center justify-between">
+          <span className="text-[10px] font-bold tracking-[0.16em] uppercase text-[#9A8072]">
             {txText('FULL NAME', 'NOM COMPLET')}
           </span>
           <span className="text-xs sm:text-sm font-bold text-[#2D151E] flex items-center gap-1.5">
@@ -356,8 +347,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         {/* ROW 1B: @USERNAME */}
-        <div className="bg-white border border-[#EFE3DB] rounded-[22px] shadow-sm px-5 py-3.5 flex items-center justify-between">
-          <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
+        <div className="bg-white/90 backdrop-blur-sm border border-[#EDE2D8] rounded-[20px] shadow-[0_6px_20px_-12px_rgba(45,21,30,0.28)] px-5 py-3.5 flex items-center justify-between">
+          <span className="text-[10px] font-bold tracking-[0.16em] uppercase text-[#9A8072]">
             {txText('USERNAME', 'PSEUDO')}
           </span>
           <span className="text-xs sm:text-sm font-bold text-[#FF4A70] font-mono">
@@ -366,8 +357,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         {/* ROW 1C: KYC ID VERIFICATION STATUS */}
-        <div className="bg-white border border-[#EFE3DB] rounded-[22px] shadow-sm px-5 py-3 flex items-center justify-between">
-          <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
+        <div className="bg-white/90 backdrop-blur-sm border border-[#EDE2D8] rounded-[20px] shadow-[0_6px_20px_-12px_rgba(45,21,30,0.28)] px-5 py-3 flex items-center justify-between">
+          <span className="text-[10px] font-bold tracking-[0.16em] uppercase text-[#9A8072]">
             {txText('ID VERIFICATION (KYC)', 'VÉRIFICATION ID (KYC)')}
           </span>
           {currentUser.kycStatus === 'approved' ? (
@@ -399,8 +390,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         {/* ROW 2: PHONE */}
-        <div className="bg-white border border-[#EFE3DB] rounded-[22px] shadow-sm px-5 py-3.5 flex items-center justify-between">
-          <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
+        <div className="bg-white/90 backdrop-blur-sm border border-[#EDE2D8] rounded-[20px] shadow-[0_6px_20px_-12px_rgba(45,21,30,0.28)] px-5 py-3.5 flex items-center justify-between">
+          <span className="text-[10px] font-bold tracking-[0.16em] uppercase text-[#9A8072]">
             {txText('PHONE', 'TÉLÉPHONE')}
           </span>
           <span className="text-xs sm:text-sm font-bold text-[#2D151E] font-mono">
@@ -409,8 +400,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         {/* ROW 3: I WANT TO MEET */}
-        <div className="bg-white border border-[#EFE3DB] rounded-[22px] shadow-sm px-5 py-3.5 flex items-center justify-between">
-          <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
+        <div className="bg-white/90 backdrop-blur-sm border border-[#EDE2D8] rounded-[20px] shadow-[0_6px_20px_-12px_rgba(45,21,30,0.28)] px-5 py-3.5 flex items-center justify-between">
+          <span className="text-[10px] font-bold tracking-[0.16em] uppercase text-[#9A8072]">
             {txText('I WANT TO MEET', 'JE CHERCHE')}
           </span>
           <span className="text-xs sm:text-sm font-bold text-[#2D151E] capitalize">
@@ -425,8 +416,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         {/* ROW 4: EMAIL */}
-        <div className="bg-white border border-[#EFE3DB] rounded-[22px] shadow-sm px-5 py-3.5 flex items-center justify-between">
-          <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
+        <div className="bg-white/90 backdrop-blur-sm border border-[#EDE2D8] rounded-[20px] shadow-[0_6px_20px_-12px_rgba(45,21,30,0.28)] px-5 py-3.5 flex items-center justify-between">
+          <span className="text-[10px] font-bold tracking-[0.16em] uppercase text-[#9A8072]">
             EMAIL
           </span>
           <span className="text-xs sm:text-sm font-bold text-[#2D151E] font-mono truncate max-w-[200px]">
@@ -435,8 +426,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         {/* ROW 5: LANGUAGE / LANGUE PILL SWITCH */}
-        <div className="bg-white border border-[#EFE3DB] rounded-[22px] shadow-sm px-5 py-3 flex items-center justify-between">
-          <span className="text-[10px] font-bold tracking-widest uppercase text-[#8A767E]">
+        <div className="bg-white/90 backdrop-blur-sm border border-[#EDE2D8] rounded-[20px] shadow-[0_6px_20px_-12px_rgba(45,21,30,0.28)] px-5 py-3 flex items-center justify-between">
+          <span className="text-[10px] font-bold tracking-[0.16em] uppercase text-[#9A8072]">
             {txText('LANGUAGE / LANGUE', 'LANGUE / LANGUAGE')}
           </span>
           

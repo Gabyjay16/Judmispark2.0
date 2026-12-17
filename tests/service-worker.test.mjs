@@ -72,6 +72,22 @@ test('match page labels incoming likes as "Liked You" and does not VIP-lock them
     'premium upsell must no longer claim seeing likes is locked');
 });
 
+test('profile picture changes propagate to visitor views on hydration', () => {
+  const storage = readFileSync(new URL('../src/utils/storage.ts', import.meta.url), 'utf8');
+  const modal = readFileSync(new URL('../src/components/ProfileDetailModal.tsx', import.meta.url), 'utf8');
+  const discover = readFileSync(new URL('../src/components/DiscoverView.tsx', import.meta.url), 'utf8');
+  assert.ok(storage.includes('const serverMe = payload.profiles.find'),
+    'hydrateProfiles must sync the signed-in user copy from the server');
+  assert.ok(storage.includes('profilePicture: serverMe.profilePicture || me.profilePicture'),
+    'the fresh profile picture must be merged into CURRENT_USER');
+  assert.ok(storage.includes('window.dispatchEvent(new CustomEvent(\'judmispark_storage_hydrated\'))'),
+    'updateUser must notify views after the server confirms a change');
+  assert.ok(modal.includes('storage.getUsers().find((u) => u.id === initialUser.id)'),
+    'visitor modal must re-read the freshest profile instead of a stale prop');
+  assert.ok(discover.includes("addEventListener('judmispark_storage_hydrated', onHydrated)"),
+    'discover must refresh ranked profiles on hydration');
+});
+
 test('app deep-links Answer into an auto-answering call modal', () => {
   const appTsx = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   const modal = readFileSync(new URL('../src/components/WebRTCCallModal.tsx', import.meta.url), 'utf8');

@@ -297,6 +297,32 @@ class StorageManager {
       const payload = await response.json() as { profiles?: UserProfile[] };
       if (!Array.isArray(payload.profiles)) return;
       this.setUsers(payload.profiles);
+
+      // Keep the signed-in user's cached copy in sync with the server so a
+      // profile-picture (or name/bio) change shows everywhere — including
+      // visitor-facing views. Preserve private/local-only fields that the
+      // public directory endpoint does not expose.
+      const me = this.getCurrentUser();
+      const serverMe = payload.profiles.find((p) => p.id === me.id);
+      if (serverMe) {
+        const merged: UserProfile = {
+          ...me,
+          ...serverMe,
+          // Private fields stay local; public fields come from the server.
+          walletId: me.walletId || serverMe.walletId,
+          role: me.role || serverMe.role,
+          kycStatus: me.kycStatus || serverMe.kycStatus,
+          email: me.email,
+          phoneNumber: serverMe.phoneNumber || me.phoneNumber,
+          photos:
+            Array.isArray(serverMe.photos) && serverMe.photos.length
+              ? serverMe.photos
+              : me.photos,
+          videos: Array.isArray(serverMe.videos) ? serverMe.videos : me.videos,
+          profilePicture: serverMe.profilePicture || me.profilePicture
+        };
+        this.setCurrentUser(merged);
+      }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('judmispark_storage_hydrated'));
       }
@@ -2195,6 +2221,9 @@ class StorageManager {
         throw new Error(payload.error || 'Could not save profile changes.');
       }
       this.setCurrentUser(payload.user);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('judmispark_storage_hydrated'));
+      }
     }).catch((error) => {
       console.warn('Could not save profile changes to the server.', error);
     });
