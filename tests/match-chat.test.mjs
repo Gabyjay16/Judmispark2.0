@@ -207,6 +207,51 @@ test('likes are stored server-side from the session user', async () => {
   assert.equal(body.like.toUserId, 'usr_2');
 });
 
+test('re-posting an existing like does not notify again', async () => {
+  const executed = [];
+  const db = {
+    executed,
+    prepare(sql) {
+      return {
+        sql,
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        async first() {
+          if (sql.includes('FROM wallet_sessions')) {
+            return {
+              account_id: 'account-1', app_user_id: 'usr_1', wallet_id: 'WLT-1',
+              email: 'a@example.test', profile_json: JSON.stringify({ id: 'usr_1', displayName: 'Sender' })
+            };
+          }
+          if (sql.includes('SELECT type FROM match_likes')) {
+            return { type: 'single_tap_like' }; // already liked
+          }
+          if (sql.includes('INSERT INTO match_likes')) {
+            return { id: 'like_1', from_app_user_id: 'usr_1', to_app_user_id: 'usr_2', type: 'single_tap_like', created_at: '2026-12-15T10:00:00.000Z' };
+          }
+          if (sql.includes('FROM wallet_auth_users')) return { app_user_id: 'usr_2' };
+          return null;
+        },
+        async all() { return { results: [] }; },
+        async run() { executed.push({ sql, values: this.values }); return { success: true, meta: { changes: 1 } }; }
+      };
+    }
+  };
+  const originalFetch = globalThis.fetch;
+  let pushCalls = 0;
+  globalThis.fetch = async () => { pushCalls += 1; return { ok: true, status: 201 }; };
+  try {
+    const response = await postLike({
+      request: req(true, { body: { id: 'like_1', toUserId: 'usr_2', type: 'single_tap_like' } }),
+      env: { DB: db }
+    });
+    assert.equal(response.status, 201);
+    assert.equal(pushCalls, 0, 'a repeat like POST must not send another push notification');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('sending a message resolves an existing canonical pair conversation even when client conversationId differs', async () => {
   const executed = [];
   const db = {

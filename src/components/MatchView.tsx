@@ -713,7 +713,9 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
           <div className="flex items-center gap-3 overflow-x-auto pb-2 pt-1 no-scrollbar -mx-4 px-4">
             {newMatchesAndLikes.map(({ user, conv, type }) => {
-              const isLockedLikedYou = type === 'liked_you' && !storage.hasVipAccess(currentUser);
+              // Full registration already gates this whole page. Seeing who
+              // liked you is NOT a VIP-only feature — remove that extra holdback.
+              const isLockedLikedYou = type === 'liked_you' && currentUser.registrationTier !== 'full';
               const isUnseenLike = type === 'liked_you' && !seenLikeUserIds.has(user.id);
               const likeRecord = likesReceived.find(l => l.fromUserId === user.id);
               const isSuperLike = likeRecord?.type === 'super_like';
@@ -758,7 +760,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
                         : 'bg-white text-[#FF4A70] border border-[#E5D7CE]'
                     }`}>
                       <Heart size={7} className="fill-current shrink-0" />
-                      <span>{isSuperLike ? 'Super' : txText('Liked', 'Aimé')}</span>
+                      <span>{isSuperLike ? 'Super' : type === 'liked_you' ? txText('Liked You', 'Vous a aimé') : type === 'you_liked' ? txText('You Liked', 'Vous avez aimé') : txText('Liked', 'Aimé')}</span>
                     </div>
                   </div>
 

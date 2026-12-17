@@ -937,6 +937,20 @@ class StorageManager {
       let serverConvs = await fetchConversations();
       if (!serverConvs) return false;
 
+      // Fetch likes up front so the one-time local migration never re-posts
+      // likes the server already knows about (which used to re-notify).
+      let likesData: any = null;
+      try {
+        const likesResponse = await fetch('/api/match/likes', { credentials: 'same-origin', cache: 'no-store' });
+        if (likesResponse.ok) likesData = await likesResponse.json().catch(() => null);
+      } catch {
+        // Keep local likes if the server list is unavailable.
+      }
+      const serverLikePairs = new Set<string>(
+        (Array.isArray(likesData?.likes) ? likesData.likes : [])
+          .map((l: any) => `${l.fromUserId}|${l.toUserId}`)
+      );
+
       let migratedAny = false;
       if (!this.matchMigrationDone) {
         this.matchMigrationDone = true;
@@ -966,8 +980,10 @@ class StorageManager {
             // Unknown/demo users fail here and simply stay local-only below.
           }
         }
-        // Upload this account's locally recorded likes once.
+        // Upload this account's locally recorded likes once. Skip pairs the
+        // server already has — re-posting them re-notified the recipient.
         for (const like of this.getLikes().filter((l) => l.fromUserId === me).slice(0, 100)) {
+          if (serverLikePairs.has(`${me}|${like.toUserId}`)) continue;
           try {
             await fetch('/api/match/likes', {
               method: 'POST',
@@ -997,24 +1013,16 @@ class StorageManager {
         this.setItem(STORAGE_KEYS.MATCHES, merged);
       }
 
-      // Likes: merge server copies with any local-only records.
-      try {
-        const likesResponse = await fetch('/api/match/likes', { credentials: 'same-origin', cache: 'no-store' });
-        if (likesResponse.ok) {
-          const likesData = await likesResponse.json().catch(() => ({}));
-          if (Array.isArray(likesData?.likes)) {
-            const serverPairsLikes = new Set<string>(likesData.likes.map((l: LikeRecord) => `${l.fromUserId}|${l.toUserId}`));
-            const localLikes = this.getLikes();
-            const keptLikes = localLikes.filter((l) => !serverPairsLikes.has(`${l.fromUserId}|${l.toUserId}`));
-            const mergedLikes = [...likesData.likes, ...keptLikes];
-            if (JSON.stringify(mergedLikes) !== JSON.stringify(localLikes)) {
-              this.setItem(STORAGE_KEYS.LIKES, mergedLikes);
-              changed = true;
-            }
-          }
+      // Likes: merge the already-fetched server copies with local-only ones.
+      if (Array.isArray(likesData?.likes)) {
+        const serverPairsLikes = new Set<string>(likesData.likes.map((l: LikeRecord) => `${l.fromUserId}|${l.toUserId}`));
+        const localLikes = this.getLikes();
+        const keptLikes = localLikes.filter((l) => !serverPairsLikes.has(`${l.fromUserId}|${l.toUserId}`));
+        const mergedLikes = [...likesData.likes, ...keptLikes];
+        if (JSON.stringify(mergedLikes) !== JSON.stringify(localLikes)) {
+          this.setItem(STORAGE_KEYS.LIKES, mergedLikes);
+          changed = true;
         }
-      } catch {
-        // Keep local likes if the server list is unavailable.
       }
 
       if (changed) {

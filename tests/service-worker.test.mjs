@@ -61,6 +61,18 @@ test('push forwards a lightweight refresh so the in-app list updates immediately
   assert.ok(appTsx.includes('hydrateNotifications();'), 'app must re-hydrate on the refresh signal');
 });
 
+test('match page labels incoming likes as "Liked You" and does not VIP-lock them', () => {
+  const src = readFileSync(new URL('../src/components/MatchView.tsx', import.meta.url), 'utf8');
+  assert.ok(src.includes("type === 'liked_you' ? txText('Liked You'"),
+    'incoming likes must say "Liked You", not just "Liked"');
+  assert.ok(src.includes("const isLockedLikedYou = type === 'liked_you' && currentUser.registrationTier !== 'full'"),
+    'the premium VIP lock must be gone — full registration is the only gate');
+
+  const promo = readFileSync(new URL('../src/components/ReferralPromoModal.tsx', import.meta.url), 'utf8');
+  assert.ok(!promo.includes("txText('See Who Liked You'"),
+    'premium upsell must no longer claim seeing likes is locked');
+});
+
 test('app deep-links Answer into an auto-answering call modal', () => {
   const appTsx = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   const modal = readFileSync(new URL('../src/components/WebRTCCallModal.tsx', import.meta.url), 'utf8');

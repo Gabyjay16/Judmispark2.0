@@ -299,6 +299,57 @@ test('push ciphertext is decryptable with the real RFC 8188 key schedule', async
   assert.deepEqual(decoded, payload);
 });
 
+test('repeated non-message events update one notification row instead of stacking duplicates', async () => {
+  const inserted = [];
+  const updated = [];
+  let existingRow = { id: 'existing-notif' };
+  const env = {
+    VAPID_PUBLIC_KEY,
+    VAPID_PRIVATE_KEY,
+    DB: {
+      prepare(sql) {
+        return {
+          values: [],
+          bind(...values) { this.values = values; return this; },
+          async all() {
+            if (sql.includes('FROM push_subscriptions')) return { results: [] };
+            return { results: [] };
+          },
+          async first() {
+            if (sql.includes('SELECT id FROM push_notifications')) return existingRow;
+            return null;
+          },
+          async run() {
+            if (sql.includes('INSERT INTO push_notifications')) inserted.push(this.values);
+            if (sql.includes('UPDATE push_notifications')) updated.push(this.values);
+            return { success: true, meta: { changes: 1 } };
+          }
+        };
+      }
+    }
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, status: 201 });
+  try {
+    await notifyUser(env, 'user-recipient', {
+      title: 'Someone', senderName: 'Someone', body: 'liked your profile', type: 'match',
+      tag: 'like-a-b'
+    });
+    assert.equal(inserted.length, 0, 'an unread row with the same tag must be updated, not inserted again');
+    assert.equal(updated.length, 1, 'the existing row must be refreshed');
+    assert.equal(updated[0][updated[0].length - 1], 'existing-notif');
+
+    existingRow = null;
+    await notifyUser(env, 'user-recipient', {
+      title: 'Someone', senderName: 'Someone', body: 'liked your profile', type: 'match',
+      tag: 'like-a-b'
+    });
+    assert.equal(inserted.length, 1, 'a fresh event still creates a row');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('notification source labels identify Match, Travel, Job and Event', () => {
   assert.equal(sourceLabelFor('message', 'conv_1'), 'Match');
   assert.equal(sourceLabelFor('message', 'ride_123_private'), 'Travel');

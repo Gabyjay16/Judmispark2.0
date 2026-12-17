@@ -85,10 +85,10 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
     },
     {
       icon: <Eye className="text-amber-400" size={18} />,
-      title: txText('See Who Liked You', 'Voir Qui Vous A Aimé'),
+      title: txText('Priority Likes & Matches', 'Likes et Matchs Prioritaires'),
       desc: txText(
-        'View all people who tapped like on your profile and match with them instantly.',
-        'Consultez les personnes qui ont aimé votre profil et matchez instantanément.'
+        'Your likes and greetings get priority visibility in other members\' Match feeds.',
+        'Vos likes et salutations bénéficient d\'une visibilité prioritaire dans les fils Match des autres membres.'
       )
     },
     {

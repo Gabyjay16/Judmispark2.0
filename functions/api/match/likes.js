@@ -54,27 +54,38 @@ export async function onRequestPost({ request, env }) {
     const likeId = typeof body.id === 'string' && /^like_[A-Za-z0-9_-]{1,140}$/.test(body.id)
       ? body.id
       : `like_${crypto.randomUUID()}`;
+    // Re-syncing local data on every page load must not re-notify. Only a
+    // genuinely new like (or an upgrade to greeting/super-like) rings the
+    // other person. Repeat POSTs with the same pair+type are silent.
+    const previous = await env.DB.prepare(
+      'SELECT type FROM match_likes WHERE from_app_user_id = ? AND to_app_user_id = ? LIMIT 1'
+    ).bind(session.app_user_id, toUserId).first().catch(() => null);
+    const shouldNotify = !previous || (previous.type !== type && (type === 'greeting' || type === 'super_like'));
     const row = await env.DB.prepare(
       `INSERT INTO match_likes (id, from_app_user_id, to_app_user_id, type, created_at)
        VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(from_app_user_id, to_app_user_id)
-       DO UPDATE SET type = excluded.type, created_at = excluded.created_at
+       DO UPDATE SET type = excluded.type, created_at = CASE
+         WHEN excluded.type = 'greeting' OR excluded.type = 'super_like' THEN excluded.created_at
+         ELSE match_likes.created_at END
        RETURNING *`
     ).bind(likeId, session.app_user_id, toUserId, type, now).first();
-    const senderName = session.user?.displayName || 'JudmiSpark Member';
-    const preview = type === 'greeting'
-      ? `${senderName} sent you an instant Hello 👋`
-      : `${senderName} liked your profile ❤️`;
-    await notifyUser(env, toUserId, {
-      title: senderName,
-      senderName,
-      preview,
-      body: preview,
-      fullBody: preview,
-      tag: `like-${session.app_user_id}-${toUserId}`,
-      type: 'match',
-      url: '/?tab=match'
-    }).catch(() => undefined);
+    if (shouldNotify) {
+      const senderName = session.user?.displayName || 'JudmiSpark Member';
+      const preview = type === 'greeting'
+        ? `${senderName} sent you an instant Hello 👋`
+        : `${senderName} liked your profile ❤️`;
+      await notifyUser(env, toUserId, {
+        title: senderName,
+        senderName,
+        preview,
+        body: preview,
+        fullBody: preview,
+        tag: `like-${session.app_user_id}-${toUserId}`,
+        type: 'match',
+        url: '/?tab=match'
+      }).catch(() => undefined);
+    }
     return json({ ok: true, like: likeReply(row) }, 201);
   } catch {
     return json({ error: 'Could not save this like.' }, 503);

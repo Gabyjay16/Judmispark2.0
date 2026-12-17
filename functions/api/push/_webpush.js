@@ -324,26 +324,58 @@ export async function notifyUser(env, appUserId, payload) {
     }
   }
 
-  await env.DB.prepare(
-    `INSERT INTO push_notifications
-     (id, app_user_id, title, body, url, type, created_at, delivered, sender_name, full_body, conversation_id, tag, source, read_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).bind(
-    crypto.randomUUID(),
-    appUserId,
-    displayTitle,
-    displayBody,
-    pushPayload.url,
-    type,
-    new Date().toISOString(),
-    delivered > 0 ? 1 : 0,
-    pushPayload.senderName,
-    pushPayload.fullBody,
-    pushPayload.conversationId || null,
-    pushPayload.tag,
-    source || null,
-    null
-  ).run();
+  const createdAt = new Date().toISOString();
+  // Repeated events from the same source (likes, job inquiries, call outcome)
+  // must fold into one unread row instead of stacking dozens of identical
+  // notifications. Messages keep separate rows so the +N count still works.
+  const existing = type === 'message'
+    ? null
+    : await env.DB.prepare(
+        `SELECT id FROM push_notifications
+          WHERE app_user_id = ? AND tag = ? AND read_at IS NULL
+          ORDER BY created_at DESC LIMIT 1`
+      ).bind(appUserId, pushPayload.tag).first().catch(() => null);
+
+  if (existing) {
+    await env.DB.prepare(
+      `UPDATE push_notifications SET title = ?, body = ?, url = ?, type = ?, created_at = ?,
+         delivered = ?, sender_name = ?, full_body = ?, conversation_id = ?, source = ?
+       WHERE id = ?`
+    ).bind(
+      displayTitle,
+      displayBody,
+      pushPayload.url,
+      type,
+      createdAt,
+      delivered > 0 ? 1 : 0,
+      pushPayload.senderName,
+      pushPayload.fullBody,
+      pushPayload.conversationId || null,
+      source || null,
+      existing.id
+    ).run();
+  } else {
+    await env.DB.prepare(
+      `INSERT INTO push_notifications
+       (id, app_user_id, title, body, url, type, created_at, delivered, sender_name, full_body, conversation_id, tag, source, read_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      crypto.randomUUID(),
+      appUserId,
+      displayTitle,
+      displayBody,
+      pushPayload.url,
+      type,
+      createdAt,
+      delivered > 0 ? 1 : 0,
+      pushPayload.senderName,
+      pushPayload.fullBody,
+      pushPayload.conversationId || null,
+      pushPayload.tag,
+      source || null,
+      null
+    ).run();
+  }
 
   return { delivered, subscriptions: (subs.results || []).length };
 }
