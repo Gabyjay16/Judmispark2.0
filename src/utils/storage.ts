@@ -33,6 +33,8 @@ import {
   JobInquiryThread,
   JobInquiryMessage,
   TravelRide,
+  TravelRequest,
+  TravelRequestAccess,
   RideBooking,
   TripChatMessage,
   EscrowContract,
@@ -103,6 +105,8 @@ const STORAGE_KEYS = {
   JOB_INQUIRIES: 'judmispark_job_inquiries',
   JOB_INQUIRY_MESSAGES: 'judmispark_job_inquiry_messages',
   TRAVEL_RIDES: 'judmispark_travel_rides',
+  TRAVEL_REQUESTS: 'judmispark_travel_requests',
+  TRAVEL_REQUEST_ACCESS: 'judmispark_travel_request_access',
   TRAVEL_REVIEWS: 'judmispark_travel_reviews',
   PASSENGER_RATINGS: 'judmispark_passenger_ratings',
   TRAVEL_ROUTE_ALERTS: 'judmispark_travel_route_alerts',
@@ -1495,6 +1499,8 @@ class StorageManager {
       { name: 'lifestyle_posts', key: STORAGE_KEYS.LIFESTYLE_POSTS, ownerField: 'authorId' },
       { name: 'social_pages', key: STORAGE_KEYS.SOCIAL_PAGES, ownerField: 'ownerId' },
       { name: 'travel_rides', key: STORAGE_KEYS.TRAVEL_RIDES, ownerField: 'driverId' },
+      { name: 'travel_requests', key: STORAGE_KEYS.TRAVEL_REQUESTS, ownerField: 'userId' },
+      { name: 'travel_request_access', key: STORAGE_KEYS.TRAVEL_REQUEST_ACCESS, ownerField: 'userId' },
       { name: 'ride_bookings', key: STORAGE_KEYS.RIDE_BOOKINGS, ownerField: 'passengerId', involvesMe: (item, me) => item.passengerId === me || item.driverId === me },
       { name: 'travel_reviews', key: STORAGE_KEYS.TRAVEL_REVIEWS, ownerField: 'reviewerId' },
       { name: 'passenger_ratings', key: STORAGE_KEYS.PASSENGER_RATINGS, ownerField: 'driverId' },
@@ -5191,6 +5197,66 @@ class StorageManager {
 
   getTravelRides(): TravelRide[] {
     return this.getItem<TravelRide[]>(STORAGE_KEYS.TRAVEL_RIDES, []);
+  }
+
+  // ---- Traveller postings (people looking for a ride) ----
+  getTravelRequests(): TravelRequest[] {
+    return this.getItem<TravelRequest[]>(STORAGE_KEYS.TRAVEL_REQUESTS, []);
+  }
+
+  setTravelRequests(requests: TravelRequest[]): void {
+    const before = this.getTravelRequests();
+    this.setItem(STORAGE_KEYS.TRAVEL_REQUESTS, requests);
+    this.syncCollectionDiff('travel_requests', before, requests, 'userId');
+  }
+
+  addTravelRequest(request: TravelRequest): void {
+    this.setTravelRequests([request, ...this.getTravelRequests()]);
+  }
+
+  // Weekly access pass: 500 CFA grants 7 days of browsing traveller postings.
+  getTravelRequestAccess(): TravelRequestAccess[] {
+    return this.getItem<TravelRequestAccess[]>(STORAGE_KEYS.TRAVEL_REQUEST_ACCESS, []);
+  }
+
+  hasTravelRequestAccess(userId: string): boolean {
+    const now = Date.now();
+    return this.getTravelRequestAccess().some(
+      (a) => a.userId === userId && new Date(a.expiresAt).getTime() > now
+    );
+  }
+
+  purchaseTravelRequestAccess(userId: string, walletId: string): { ok: boolean; message: string } {
+    if (this.hasTravelRequestAccess(userId)) return { ok: true, message: 'Access already active.' };
+    if (this.calculateAvailableBalanceCfa(userId) < 500) {
+      return { ok: false, message: 'You need at least 500 CFA in your wallet.' };
+    }
+    const now = new Date();
+    const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString().slice(0, 10);
+    const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    const access: TravelRequestAccess = {
+      id: `trav_access_${userId}_${weekStart}`,
+      userId,
+      weekStart,
+      expiresAt,
+      createdAt: now.toISOString()
+    };
+    this.addTransaction({
+      id: `tx_trav_access_${Date.now()}`,
+      walletId,
+      userId,
+      transactionType: 'PAYMENT',
+      sparks: 1,
+      cfaAmount: 500,
+      provider: 'INTERNAL',
+      reference: `TRAVACCESS-${weekStart}`,
+      status: 'COMPLETED',
+      createdAt: now.toISOString()
+    });
+    const before = this.getTravelRequestAccess().filter((a) => a.userId !== userId);
+    this.setItem(STORAGE_KEYS.TRAVEL_REQUEST_ACCESS, [access, ...before]);
+    this.syncCollectionDiff('travel_request_access', before, [access, ...before], 'userId');
+    return { ok: true, message: 'Travel requests unlocked for 7 days.' };
   }
 
   setTravelRides(rides: TravelRide[]): void {

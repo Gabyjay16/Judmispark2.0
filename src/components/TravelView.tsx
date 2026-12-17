@@ -6,6 +6,8 @@ import {
   TripChatMessage,
   ChatReplyQuote,
   EscrowPlan,
+  TravelEscrowChoice,
+  TravelRequest,
   PassengerRating
 } from '../types';
 import { storage } from '../utils/storage';
@@ -85,9 +87,21 @@ export const TravelView: React.FC<TravelViewProps> = ({
   onOpenKYC
 }) => {
   const { lang } = useTranslation();
-  const [subTab, setSubTab] = useState<'find' | 'offer' | 'trips'>('find');
+  const [subTab, setSubTab] = useState<'find' | 'requests' | 'offer' | 'trips'>('find');
   const [rides, setRides] = useState<TravelRide[]>(storage.getTravelRides());
   const [bookings, setBookings] = useState<RideBooking[]>(storage.getRideBookings());
+  const [travelRequests, setTravelRequests] = useState<TravelRequest[]>(storage.getTravelRequests());
+  const [hasRequestAccess, setHasRequestAccess] = useState(
+    storage.hasTravelRequestAccess(currentUser.id)
+  );
+  const [requestForm, setRequestForm] = useState({
+    toTown: 'Douala',
+    travelDate: new Date(Date.now() + 86400000).toISOString().split('T')[0],
+    hasSmallLuggage: false,
+    preferredAmountCfa: '6000',
+    escrowPlan: 'any' as TravelEscrowChoice,
+    note: ''
+  });
 
   const currencyMeta = getCurrencyMeta(currentUser);
 
@@ -267,9 +281,74 @@ export const TravelView: React.FC<TravelViewProps> = ({
     return true;
   };
 
+  // Post a traveller request. Posting is a paid feature (500 CFA).
+  const handlePostTravelRequest = () => {
+    if (!requireSimpleAccess()) return;
+    const toTown = requestForm.toTown.trim();
+    if (!toTown || !requestForm.travelDate) {
+      setFeedback({
+        type: 'error',
+        message: lang === 'fr' ? 'Choisissez une destination et une date.' : 'Choose a destination and date.'
+      });
+      return;
+    }
+    const amount = Math.max(500, Math.round(Number(requestForm.preferredAmountCfa) || 0));
+    if (storage.calculateAvailableBalanceCfa(currentUser.id) < 500) {
+      setFeedback({
+        type: 'error',
+        message: lang === 'fr' ? 'Il vous faut au moins 500 CFA pour publier.' : 'You need at least 500 CFA to post.'
+      });
+      return;
+    }
+    const request: TravelRequest = {
+      id: `travreq_${Date.now()}`,
+      userId: currentUser.id,
+      userName: currentUser.displayName,
+      userPhoto: currentUser.profilePicture,
+      fromTown: currentUser.town || '',
+      toTown,
+      travelDate: requestForm.travelDate,
+      hasSmallLuggage: requestForm.hasSmallLuggage,
+      preferredAmountCfa: amount,
+      escrowPlan: requestForm.escrowPlan,
+      note: requestForm.note.trim() || undefined,
+      status: 'open',
+      createdAt: new Date().toISOString()
+    };
+    storage.addTransaction({
+      id: `tx_travreq_${Date.now()}`,
+      walletId: currentUser.walletId,
+      userId: currentUser.id,
+      transactionType: 'PAYMENT',
+      sparks: 1,
+      cfaAmount: 500,
+      provider: 'INTERNAL',
+      reference: `TRAVREQ-${Date.now()}`,
+      status: 'COMPLETED',
+      createdAt: new Date().toISOString()
+    });
+    storage.addTravelRequest(request);
+    setTravelRequests(storage.getTravelRequests());
+    onRefreshUser?.();
+    setFeedback({
+      type: 'success',
+      message: lang === 'fr' ? 'Votre demande de voyage est publiée !' : 'Your travel request is posted!'
+    });
+  };
+
+  const handleUnlockRequestAccess = () => {
+    if (!requireSimpleAccess()) return;
+    const result = storage.purchaseTravelRequestAccess(currentUser.id, currentUser.walletId);
+    setHasRequestAccess(storage.hasTravelRequestAccess(currentUser.id));
+    onRefreshUser?.();
+    setFeedback({ type: result.ok ? 'success' : 'error', message: result.message });
+  };
+
   const refreshAll = () => {
     setRides(storage.getTravelRides());
     setBookings(storage.getRideBookings());
+    setTravelRequests(storage.getTravelRequests());
+    setHasRequestAccess(storage.hasTravelRequestAccess(currentUser.id));
     if (expandedChatRideId) {
       setTripMsgsByRide((prev) => ({
         ...prev,
@@ -1348,7 +1427,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
       )}
 
       {/* Sub-tabs */}
-      <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#F2E7DF] border border-[#E5D7CE] rounded-2xl text-xs font-bold">
+      <div className="grid grid-cols-4 gap-1 p-1 bg-[#F2E7DF] border border-[#E5D7CE] rounded-2xl text-[11px] font-bold">
         <button
           type="button"
           onClick={() => setSubTab('find')}
@@ -1357,6 +1436,18 @@ export const TravelView: React.FC<TravelViewProps> = ({
           }`}
         >
           {lang === 'fr' ? 'Trouver' : 'Find a Ride'}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (!requireSimpleAccess()) return;
+            setSubTab('requests');
+          }}
+          className={`py-2 rounded-xl transition cursor-pointer ${
+            subTab === 'requests' ? 'bg-white text-[#FF4A70] shadow-xs' : 'text-[#8A767E]'
+          }`}
+        >
+          {lang === 'fr' ? 'Je voyage' : 'I Want to Travel'}
         </button>
         <button
           type="button"
@@ -1739,8 +1830,241 @@ export const TravelView: React.FC<TravelViewProps> = ({
         </div>
       )}
 
-      {/* TAB 2: OFFER A RIDE */}
-      {subTab === 'offer' && (
+      {/* TAB: I WANT TO TRAVEL — travellers post where they are going */}
+      {subTab === 'requests' && (
+        <div className="space-y-4">
+          {/* Post form */}
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-3.5 shadow-sm">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
+                  <Luggage size={16} className="text-[#FF4A70]" />
+                  {lang === 'fr' ? 'Je cherche un trajet' : 'I Want to Travel'}
+                </h3>
+                <p className="text-[10px] text-[#8A767E] mt-0.5">
+                  {lang === 'fr'
+                    ? 'Publiez 500 CFA — les conducteurs pourront vous trouver.'
+                    : 'Post for 500 CFA — drivers looking for passengers can find you.'}
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] text-[10px] font-black shrink-0">
+                500 CFA
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8A767E]">
+                  {lang === 'fr' ? 'Départ' : 'From'}
+                </span>
+                <input
+                  value={currentUser.town || ''}
+                  readOnly
+                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[#E5D7CE] bg-[#FAF4F0] text-xs font-bold text-[#2D151E]"
+                />
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8A767E]">
+                  {lang === 'fr' ? 'Destination' : 'Destination'}
+                </span>
+                <select
+                  value={requestForm.toTown}
+                  onChange={(e) => setRequestForm({ ...requestForm, toTown: e.target.value })}
+                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[#E5D7CE] bg-white text-xs font-bold text-[#2D151E]"
+                >
+                  {CAMEROON_TOWN_NAMES.map((t) => (
+                    <option key={t} value={t}>{t}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <label className="block">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#8A767E]">
+                {lang === 'fr' ? 'Date de voyage' : 'Travel date'}
+              </span>
+              <input
+                type="date"
+                value={requestForm.travelDate}
+                min={new Date().toISOString().split('T')[0]}
+                onChange={(e) => setRequestForm({ ...requestForm, travelDate: e.target.value })}
+                className="mt-1 w-full px-3 py-2 rounded-xl border border-[#E5D7CE] bg-white text-xs font-bold text-[#2D151E]"
+              />
+            </label>
+
+            <label className="flex items-center justify-between gap-3 bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl px-3 py-2.5 cursor-pointer">
+              <span className="text-xs font-bold text-[#2D151E] flex items-center gap-1.5">
+                <Luggage size={14} className="text-[#FF4A70]" />
+                {lang === 'fr' ? 'Petit bagage uniquement' : 'Small luggage only'}
+              </span>
+              <input
+                type="checkbox"
+                checked={requestForm.hasSmallLuggage}
+                onChange={(e) => setRequestForm({ ...requestForm, hasSmallLuggage: e.target.checked })}
+                className="w-[18px] h-[18px] accent-[#FF4A70] cursor-pointer"
+              />
+            </label>
+
+            <label className="block">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#8A767E]">
+                {lang === 'fr' ? 'Montant que vous pouvez payer (CFA)' : 'Preferred amount you can pay (CFA)'}
+              </span>
+              <input
+                type="number"
+                min={500}
+                step={100}
+                value={requestForm.preferredAmountCfa}
+                onChange={(e) => setRequestForm({ ...requestForm, preferredAmountCfa: e.target.value })}
+                className="mt-1 w-full px-3 py-2 rounded-xl border border-[#E5D7CE] bg-white text-xs font-bold text-[#2D151E]"
+              />
+            </label>
+
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#8A767E]">
+                {lang === 'fr' ? 'Mode de séquestre souhaité' : 'Escrow service you prefer'}
+              </span>
+              <div className="mt-1.5 grid grid-cols-2 gap-2">
+                {(['any', 'full_hold', 'split_30_70', 'upfront_locked'] as TravelEscrowChoice[]).map((plan) => {
+                  const label = plan === 'any'
+                    ? (lang === 'fr' ? 'Au choix du conducteur' : 'Any — driver decides')
+                    : TRAVEL_ESCROW_OPTIONS[plan].label;
+                  return (
+                    <button
+                      key={plan}
+                      type="button"
+                      onClick={() => setRequestForm({ ...requestForm, escrowPlan: plan })}
+                      className={`text-left px-3 py-2 rounded-xl border text-[11px] font-bold transition cursor-pointer ${
+                        requestForm.escrowPlan === plan
+                          ? 'border-[#FF4A70] bg-[#FF4A70]/10 text-[#FF4A70]'
+                          : 'border-[#E5D7CE] bg-white text-[#7A666F] hover:border-[#FFB3C2]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[10px] text-[#8A767E] mt-1.5">
+                {lang === 'fr'
+                  ? '« Au choix du conducteur » laisse le conducteur décider du séquestre à utiliser.'
+                  : '"Any — driver decides" lets the driver pick the escrow service to use.'}
+              </p>
+            </div>
+
+            <label className="block">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#8A767E]">
+                {lang === 'fr' ? 'Note (facultatif)' : 'Note (optional)'}
+              </span>
+              <textarea
+                value={requestForm.note}
+                onChange={(e) => setRequestForm({ ...requestForm, note: e.target.value })}
+                rows={2}
+                placeholder={lang === 'fr' ? 'Ex. Je voyage avec un seul sac…' : 'e.g. Travelling with one bag…'}
+                className="mt-1 w-full px-3 py-2 rounded-xl border border-[#E5D7CE] bg-white text-xs text-[#2D151E] resize-none"
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={handlePostTravelRequest}
+              className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-xs font-extrabold shadow-md cursor-pointer flex items-center justify-center gap-1.5"
+            >
+              <Plus size={15} />
+              {lang === 'fr' ? 'Publier ma demande (500 CFA)' : 'Post my travel request (500 CFA)'}
+            </button>
+          </div>
+
+          {/* Browse (paid) */}
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-3 shadow-sm">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
+                <Users size={16} className="text-[#FF4A70]" />
+                {lang === 'fr' ? 'Voyageurs cherchant un trajet' : 'Travellers Looking for a Ride'}
+              </h3>
+              <span className="text-[10px] font-bold text-[#8A767E]">{travelRequests.filter(r => r.status === 'open').length}</span>
+            </div>
+
+            {!hasRequestAccess ? (
+              <div className="text-center py-7 space-y-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] px-4">
+                <Lock size={26} className="mx-auto text-[#FF4A70]" />
+                <p className="text-sm font-black text-[#2D151E]">
+                  {lang === 'fr' ? 'Accès hebdomadaire — 500 CFA' : 'Weekly access — 500 CFA'}
+                </p>
+                <p className="text-[11px] text-[#8A767E] leading-relaxed">
+                  {lang === 'fr'
+                    ? 'Payez 500 CFA pour voir qui cherche un trajet cette semaine. Accès valable 7 jours.'
+                    : 'Pay 500 CFA to see who is looking for a ride this week. Access lasts 7 days.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleUnlockRequestAccess}
+                  className="px-5 py-2.5 rounded-full bg-[#2D151E] text-white text-xs font-extrabold cursor-pointer flex items-center gap-1.5 mx-auto"
+                >
+                  <Wallet size={14} />
+                  {lang === 'fr' ? 'Débloquer (500 CFA)' : 'Unlock (500 CFA)'}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {travelRequests.filter(r => r.status === 'open' && r.userId !== currentUser.id).length === 0 ? (
+                  <p className="text-center text-xs text-[#8A767E] py-6">
+                    {lang === 'fr' ? 'Aucun voyageur pour le moment.' : 'No travellers posted yet.'}
+                  </p>
+                ) : (
+                  travelRequests
+                    .filter(r => r.status === 'open' && r.userId !== currentUser.id)
+                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                    .map((req) => (
+                      <div key={req.id} className="rounded-2xl border border-[#E5D7CE] bg-[#FAF4F0] p-3.5 space-y-2">
+                        <div className="flex items-center gap-2.5">
+                          <img src={req.userPhoto} alt={req.userName} className="w-9 h-9 rounded-full object-cover border border-[#FF4A70]/30" />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-black text-[#2D151E] truncate">{req.userName}</p>
+                            <p className="text-[10px] text-[#8A767E] truncate">{req.fromTown} → {req.toTown}</p>
+                          </div>
+                          <span className="text-[10px] font-bold text-[#FF4A70] shrink-0">{formatMoney(req.preferredAmountCfa, currentUser)}</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <span className="px-2 py-0.5 rounded-full bg-white border border-[#E5D7CE] text-[10px] font-bold text-[#7A666F]">
+                            {lang === 'fr' ? 'Date' : 'Date'}: {req.travelDate}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-white border border-[#E5D7CE] text-[10px] font-bold text-[#7A666F]">
+                            {req.hasSmallLuggage
+                              ? (lang === 'fr' ? 'Petit bagage' : 'Small luggage')
+                              : (lang === 'fr' ? 'Gros bagage' : 'Large luggage')}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-white border border-[#E5D7CE] text-[10px] font-bold text-[#7A666F]">
+                            {req.escrowPlan === 'any'
+                              ? (lang === 'fr' ? 'Séquestre: au choix' : 'Escrow: driver decides')
+                              : TRAVEL_ESCROW_OPTIONS[req.escrowPlan].short}
+                          </span>
+                        </div>
+                        {req.note && <p className="text-[11px] text-[#5C454F] italic">“{req.note}”</p>}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!requireSimpleAccess()) return;
+                            setRequestForm((f) => ({ ...f, toTown: req.toTown, travelDate: req.travelDate, note: req.note || '' }));
+                            setSubTab('offer');
+                            setFeedback({
+                              type: 'success',
+                              message: lang === 'fr' ? 'Formulaire pré-rempli pour ce voyage.' : 'Offer form filled for this traveller.'
+                            });
+                          }}
+                          className="w-full py-2 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-[11px] font-extrabold cursor-pointer"
+                        >
+                          {lang === 'fr' ? 'Proposer un trajet' : 'Offer a Ride to them'}
+                        </button>
+                      </div>
+                    ))
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: OFFER A RIDE */}      {subTab === 'offer' && (
         <div className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-4 shadow-sm">
           {!isKYCApproved ? (
             <div className="text-center py-6 space-y-3">

@@ -122,9 +122,9 @@ export const AudioRecorder: React.FC<AudioRecorderProps> = ({
           </div>
           <p className="text-sm font-medium text-[#2D151E] italic bg-white p-3 rounded-xl border border-[#EFE3DB]">
             {lang === 'fr' ? (
-              <>« Bonjour, je m'appelle <span className="text-[#FF4A70] font-bold underline not-italic">{userName}</span>. Bienvenue sur <span className="text-[#FF4A70] font-bold not-italic">JudmiSpark</span> ! »</>
+              <>« Bonjour, je m'appelle <span className="text-[#FF4A70] font-bold underline not-italic">{userName}</span>. Je suis heureux d'être sur <span className="text-[#FF4A70] font-bold not-italic">JudmiSpark</span> ! »</>
             ) : (
-              <>"Hello, my name is <span className="text-[#FF4A70] font-bold underline not-italic">{userName}</span>. Welcome to <span className="text-[#FF4A70] font-bold not-italic">JudmiSpark</span>!"</>
+              <>"Hi, my name is <span className="text-[#FF4A70] font-bold underline not-italic">{userName}</span>. I am happy to be on <span className="text-[#FF4A70] font-bold not-italic">JudmiSpark</span>."</>
             )}
           </p>
           <div className="flex items-start gap-2 mt-3 text-[11px] text-amber-900 bg-amber-50 p-2.5 rounded-xl border border-amber-200">

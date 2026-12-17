@@ -192,15 +192,39 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     if (timelineCount === 0) return;
 
     if (!initialScrollDoneRef.current) {
+      // Pin to the newest message immediately, then keep re-pinning while the
+      // layout settles (avatars/media loading can grow scrollHeight after the
+      // first paint, which otherwise leaves the view showing older messages
+      // and visibly jumping to the bottom a moment later).
+      let cancelled = false;
       const pin = () => {
+        if (cancelled) return;
         const node = messagesScrollRef.current;
         if (node) node.scrollTop = node.scrollHeight;
       };
       pin();
-      requestAnimationFrame(pin);
-      window.setTimeout(pin, 220);
-      initialScrollDoneRef.current = true;
-      return;
+      const raf1 = requestAnimationFrame(pin);
+      const raf2 = requestAnimationFrame(() => requestAnimationFrame(pin));
+      const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(pin) : null;
+      if (observer) observer.observe(el);
+      const timers = [
+        window.setTimeout(pin, 120),
+        window.setTimeout(pin, 350),
+        window.setTimeout(pin, 700),
+        window.setTimeout(() => {
+          if (cancelled) return;
+          pin();
+          initialScrollDoneRef.current = true;
+          observer?.disconnect();
+        }, 900)
+      ];
+      return () => {
+        cancelled = true;
+        cancelAnimationFrame(raf1);
+        cancelAnimationFrame(raf2);
+        timers.forEach(clearTimeout);
+        observer?.disconnect();
+      };
     }
 
     if (timelineCount <= previousCount) return;

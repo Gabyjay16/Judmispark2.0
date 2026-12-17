@@ -688,6 +688,34 @@ export interface WalletTransaction {
 }
 
 export type EscrowPlan = 'full_hold' | 'split_30_70' | 'upfront_locked';
+// A traveller may let the driver choose the escrow plan on their behalf.
+export type TravelEscrowChoice = EscrowPlan | 'any';
+
+// A posting by someone looking for a ride (as opposed to a driver offering one).
+export interface TravelRequest {
+  id: string;
+  userId: string;
+  userName: string;
+  userPhoto: string;
+  fromTown: string;
+  toTown: string;
+  travelDate: string;
+  hasSmallLuggage: boolean;
+  preferredAmountCfa: number;
+  escrowPlan: TravelEscrowChoice;
+  note?: string;
+  status: 'open' | 'matched' | 'cancelled';
+  createdAt: string;
+}
+
+// Weekly pass that unlocks browsing traveller postings.
+export interface TravelRequestAccess {
+  id: string;
+  userId: string;
+  weekStart: string;
+  expiresAt: string;
+  createdAt: string;
+}
 
 export interface EscrowContract {
   id: string;
