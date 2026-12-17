@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { onRequestGet as pushConfig } from '../functions/api/push/config.js';
-import { notifyUser, sourceLabelFor } from '../functions/api/push/_webpush.js';
+import { notifyUser, sourceLabelFor, sendWebPush } from '../functions/api/push/_webpush.js';
 import { onRequestPost as pushRead } from '../functions/api/push/read.js';
 
 const vapid = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -213,6 +213,90 @@ test('oversized grouped payloads are capped under the 4096-byte push limit', asy
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('push ciphertext is decryptable with the real RFC 8188 key schedule', async () => {
+  // Regression: the old code derived one 32-byte value with the
+  // "Content-Encoding: aes128gcm" info string and sliced it into CEK+nonce.
+  // Browsers derive the nonce with a SEPARATE "Content-Encoding: nonce" info
+  // string, so they could not decrypt our payload — FCM still accepted it,
+  // which is why delivered=1 yet no out-of-app alert ever appeared.
+  const receiver = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const rPub = receiver.publicKey.export({ format: 'jwk' });
+  const rPriv = receiver.privateKey.export({ format: 'jwk' });
+  const recipientPublic = Buffer.concat([
+    Buffer.from([4]),
+    Buffer.from(rPub.x, 'base64url'),
+    Buffer.from(rPub.y, 'base64url')
+  ]);
+  const authSecret = Buffer.from('0123456789abcdef');
+  const p256dh = recipientPublic.toString('base64url');
+  const auth = authSecret.toString('base64url');
+
+  const env = { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY: vapidPrivJwk.d };
+  const payload = { title: 'Real', body: 'decryptable by a browser', conversationId: 'conv_x' };
+  const originalFetch = globalThis.fetch;
+  let body = null;
+  globalThis.fetch = async (url, options) => { body = new Uint8Array(options.body); return { ok: true, status: 201 }; };
+  try {
+    const result = await sendWebPush(
+      { endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys: { p256dh, auth } },
+      payload,
+      env
+    );
+    assert.equal(result.ok, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  const te = new TextEncoder();
+  async function hkdf(salt, ikm, info, length) {
+    const key = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+    return new Uint8Array(
+      await crypto.subtle.deriveBits(
+        { name: 'HKDF', hash: 'SHA-256', salt, info },
+        key,
+        length * 8
+      )
+    );
+  }
+  function concat(...arrays) {
+    const total = arrays.reduce((s, a) => s + a.length, 0);
+    const out = new Uint8Array(total);
+    let o = 0;
+    for (const a of arrays) { out.set(a, o); o += a.length; }
+    return out;
+  }
+
+  const salt = body.slice(0, 16);
+  const idlen = body[20];
+  const senderPublic = body.slice(21, 21 + idlen);
+  const ciphertext = body.slice(21 + idlen);
+
+  const privKey = await crypto.subtle.importKey(
+    'jwk',
+    { kty: 'EC', crv: 'P-256', x: rPub.x, y: rPub.y, d: rPriv.d, ext: true },
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    ['deriveBits']
+  );
+  const senderKey = await crypto.subtle.importKey('raw', senderPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const shared = new Uint8Array(
+    await crypto.subtle.deriveBits({ name: 'ECDH', public: senderKey }, privKey, 256)
+  );
+  const info = concat(te.encode('WebPush: info\0'), recipientPublic, senderPublic);
+  const ikm = await hkdf(authSecret, shared, info, 32);
+  // Separate info strings — exactly what a browser does.
+  const cek = await hkdf(salt, ikm, te.encode('Content-Encoding: aes128gcm\0'), 16);
+  const nonce = await hkdf(salt, ikm, te.encode('Content-Encoding: nonce\0'), 12);
+  const aes = await crypto.subtle.importKey('raw', cek, { name: 'AES-GCM' }, false, ['decrypt']);
+  const plain = new Uint8Array(
+    await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce }, aes, ciphertext)
+  );
+  let end = plain.length;
+  while (end > 0 && plain[end - 1] !== 2) end -= 1; // strip delimiter
+  const decoded = JSON.parse(new TextDecoder().decode(plain.slice(0, end - 1)));
+  assert.deepEqual(decoded, payload);
 });
 
 test('notification source labels identify Match, Travel, Job and Event', () => {

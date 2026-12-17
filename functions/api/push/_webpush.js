@@ -152,14 +152,12 @@ async function encryptPayload(payload, subscription) {
   const inputKey = await hkdf(authSecret, sharedSecret, info, 32);
 
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  const cekNonce = await hkdf(
-    salt,
-    inputKey,
-    encoder.encode('Content-Encoding: aes128gcm\0'),
-    32
-  );
-  const cek = cekNonce.slice(0, 16);
-  const nonce = cekNonce.slice(16, 28);
+  // RFC 8188 derives the CEK and the nonce with TWO separate HKDF info
+  // strings. Deriving one 32-byte value and slicing it produces the wrong
+  // nonce, which browsers cannot decrypt (FCM accepts the bytes regardless),
+  // so the push event never fires and no out-of-app alert is shown.
+  const cek = await hkdf(salt, inputKey, encoder.encode('Content-Encoding: aes128gcm\0'), 16);
+  const nonce = await hkdf(salt, inputKey, encoder.encode('Content-Encoding: nonce\0'), 12);
 
   const aesKey = await crypto.subtle.importKey('raw', cek, { name: 'AES-GCM' }, false, ['encrypt']);
   const plaintext = concatBytes(encoder.encode(JSON.stringify(payload)), new Uint8Array([2]));
