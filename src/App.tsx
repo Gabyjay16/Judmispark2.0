@@ -525,8 +525,9 @@ export default function App() {
     if (!('serviceWorker' in navigator)) return;
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type !== 'JP_NOTIFICATIONS_CHANGED' || !isLoggedIn || !currentUser.id) return;
-      void storage.hydrateNotifications();
-      setNotifications(storage.getUserNotifications(currentUser.id));
+      void storage.hydrateNotifications().then(() => {
+        setNotifications(storage.getUserNotifications(currentUser.id));
+      });
     };
     navigator.serviceWorker.addEventListener('message', onMessage);
     return () => navigator.serviceWorker.removeEventListener('message', onMessage);
