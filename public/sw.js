@@ -137,27 +137,8 @@ self.addEventListener('push', (event) => {
     data: notifData
   };
 
-  event.waitUntil((async () => {
-    // Forward to open tabs so the app can show a WhatsApp-style drop-down
-    // banner. The OS notification is still shown below and stays in the
-    // shade; this is only the transient heads-up preview.
-    const bannerPayload = {
-      type: 'JP_MESSAGE_BANNER',
-      title: data.title,
-      body: String(data.body || ''),
-      senderName: data.senderName || data.title,
-      conversationId: data.conversationId || '',
-      url: data.url || '/',
-      typeLabel: data.type || 'general'
-    };
-    try {
-      const windowClients = await clients.matchAll({ type: 'window', includeUncontrolled: true });
-      for (const client of windowClients) client.postMessage(bannerPayload);
-    } catch {
-      // No open clients — the OS notification still covers this case.
-    }
-
-    await self.registration.showNotification(data.title, options).catch(() =>
+  event.waitUntil(
+    self.registration.showNotification(data.title, options).catch(() =>
       self.registration.showNotification(data.title, {
         body: fullBodyText,
         icon: '/pwa-192x192.png',
@@ -165,8 +146,8 @@ self.addEventListener('push', (event) => {
         tag: options.tag,
         data: notifData
       })
-    );
-  })());
+    )
+  );
 });
 
 // Bring the user back into the app at the right conversation.
