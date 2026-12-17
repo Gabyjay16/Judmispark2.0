@@ -90,12 +90,13 @@ export const pushNotifications = {
     if (!('serviceWorker' in navigator)) throw new Error('Service workers are not supported.');
     const existing = await navigator.serviceWorker.getRegistration('/');
     if (!existing) {
-      await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' });
     }
     const registration = await navigator.serviceWorker.ready;
     // Phones can sit on a stale worker (old/missing push handler) for a long
     // time. Ask the browser to fetch the latest sw.js right now; skipWaiting
-    // in the worker activates it immediately.
+    // in the worker activates it immediately. updateViaCache:'none' is set at
+    // registration so update checks bypass the HTTP cache entirely.
     try {
       void registration.update().catch(() => undefined);
     } catch {

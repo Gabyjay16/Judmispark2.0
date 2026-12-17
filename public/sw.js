@@ -1,19 +1,36 @@
 // Service Worker for JudmiSpark PWA & background notifications
 
-self.addEventListener('install', () => {
+const CACHE_VERSION = 'jp-v3'; // bump on every fetch-strategy change
+const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/sw.js',
+  '/pwa-192x192.png', '/pwa-512x512.png', '/favicon.ico'];
+
+self.addEventListener('install', (event) => {
   self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_VERSION).then((cache) =>
+      Promise.allSettled(
+        PRECACHE_URLS.map((u) => cache.add(u).catch(() => undefined))
+      )
+    )
+  );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
-      .then(() => self.clients.claim())
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k))
+      );
+      await self.clients.claim();
+    })()
   );
 });
 
-// Network-first pass-through fetch handler required by Chromium for native PWA
-// installability (beforeinstallprompt), without caching API or stale bundles
-// so Cloudflare Pages updates always serve fresh code.
+// Network-first for navigations (fresh HTML from the server wins), falling
+// back to the precached shell instead of an error page when the network
+// hiccups during a cold start. Cache-first for same-origin statics;
+// /api/ always goes straight to the network. NEVER answer with a 503.
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -25,9 +42,41 @@ self.addEventListener('fetch', (event) => {
   }
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
-  event.respondWith(
-    fetch(req).catch(() => new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } }))
-  );
+
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      (async () => {
+        try {
+          const net = await fetch(req);
+          if (net.ok) {
+            const cache = await caches.open(CACHE_VERSION);
+            void cache.put('/index.html', net.clone()).catch(() => undefined);
+          }
+          return net;
+        } catch {
+          const cache = await caches.open(CACHE_VERSION);
+          const shell = await cache.match('/index.html', { ignoreSearch: true })
+            || await cache.match('/', { ignoreSearch: true });
+          return shell || Response.error();
+        }
+      })()
+    );
+    return;
+  }
+
+  if (url.pathname.startsWith('/assets/') || /\.(?:png|jpe?g|svg|ico|css|js|woff2?|txt|xml)$/i.test(url.pathname)) {
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(CACHE_VERSION);
+        const cached = await cache.match(req, { ignoreSearch: true });
+        const networkPromise = fetch(req).then((res) => {
+          if (res.ok) void cache.put(req, res.clone()).catch(() => undefined);
+          return res;
+        });
+        return cached || networkPromise;
+      })()
+    );
+  }
 });
 
 // Handle incoming Web Push notifications from server
