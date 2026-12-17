@@ -338,6 +338,32 @@ test('reject marks the call declined in history', async () => {
   assert.ok(db.executed.some(({ sql }) => sql.includes('UPDATE call_history') && sql.includes("'declined'")));
 });
 
+test('missed and declined calls leave a final notification behind', async () => {
+  const missedRows = [{
+    call_id: CALL_ID,
+    conversation_id: 'conv_1',
+    caller_app_user_id: 'usr_1',
+    callee_app_user_id: 'usr_2',
+    call_type: 'audio',
+    status: 'missed',
+    started_at: '2026-12-16T10:00:00.000Z',
+    ended_at: '2026-12-16T10:00:45.000Z',
+    duration_seconds: 0
+  }];
+  const db = makeDb({ recipient: recipientRow, historyRows: missedRows });
+  const response = await postSignal({
+    request: post({ type: 'call:end', callId: CALL_ID, toUserId: 'usr_2' }),
+    env: { DB: db }
+  });
+  assert.equal(response.status, 201);
+  assert.ok(db.executed.some(({ sql }) => sql.includes('DELETE FROM push_notifications') && sql.includes('tag')),
+    'the ringing notification row must be replaced, not duplicated');
+  const insert = db.executed.find(({ sql }) => sql.includes('INSERT INTO push_notifications'));
+  assert.ok(insert, 'missed call must insert a notification row');
+  assert.equal(insert.values[5], 'call_missed');
+  assert.equal(insert.values[11], `call-${CALL_ID}`);
+});
+
 test('call history endpoint requires participation and maps direction', async () => {
   const conversation = { id: 'conv_1', user_a_app_user_id: 'usr_1', user_b_app_user_id: 'usr_2' };
   const historyRows = [{

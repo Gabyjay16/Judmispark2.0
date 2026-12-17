@@ -141,7 +141,11 @@ export async function onRequestPost({ request, env }) {
         conversationId: payload.conversationId || callId,
         tag: `call-${callId}`,
         type: 'call',
-        url: '/?tab=match'
+        url: '/?tab=match',
+        callId,
+        callType: payload.callType === 'video' ? 'video' : 'audio',
+        fromUserId: session.app_user_id,
+        fromUserPhoto: session.user?.profilePicture || ''
       }).catch(() => undefined);
     }
 

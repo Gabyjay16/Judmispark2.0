@@ -923,6 +923,7 @@ export interface InAppNotification {
   type: 
     | 'match' 
     | 'message' 
+    | 'call'
     | 'voice_requirement' 
     | 'talk_reply' 
     | 'linkup_reply' 

@@ -25,6 +25,7 @@ interface WebRTCCallModalProps {
   callId: string;
   conversationId: string;
   initialOffer?: RTCSessionDescriptionInit;
+  autoAnswer?: boolean;
   onClose: () => void;
 }
 
@@ -96,6 +97,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   callId,
   conversationId,
   initialOffer,
+  autoAnswer,
   onClose
 }) => {
   const { lang } = useTranslation();
@@ -103,6 +105,10 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   const txText = (en: string, fr: string) => (isFr ? fr : en);
 
   const [status, setStatus] = useState<'ringing' | 'connecting' | 'connected' | 'ended' | 'error'>('ringing');
+  // Offer can arrive after this modal mounts (e.g. the app was woken from an
+  // Answer notification and only got the offer on the next signaling poll).
+  const [offer, setOffer] = useState<RTCSessionDescriptionInit | undefined>(initialOffer);
+  const autoAnsweredRef = useRef(false);
   const [statusNote, setStatusNote] = useState<string>(
     mode === 'incoming'
       ? txText(
@@ -870,6 +876,10 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
   }, [mode, callId]);
 
   useEffect(() => {
+    if (initialOffer && !offer) setOffer(initialOffer);
+  }, [initialOffer, offer]);
+
+  useEffect(() => {
     // Replay ICE/end/reject signals for the primary call that arrived in the
     // same poll batch as the offer (before this modal mounted). Those
     // candidates are the callee's only path back to the caller; dropping them
@@ -885,8 +895,10 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
         if (session) {
           void renegotiateSession(session, signal);
         } else if (signal.callId === callId) {
-          // The primary offer itself (already handled via initialOffer /
-          // outgoing flow) — never treat it as a join offer.
+          // The primary offer itself — never treat it as a join offer. Capture
+          // the SDP so an Answer-from-notification can complete even if the
+          // offer landed after this modal mounted.
+          if (mode === 'incoming' && signal.sdp) setOffer(signal.sdp);
           return;
         } else if (answeredRef.current) {
           void joinFromOffer(signal);
@@ -1043,7 +1055,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
 
   const handleAcceptIncoming = async () => {
     ringtones.stop();
-    if (!initialOffer) return;
+    if (!offer) return;
     if (!navigator.mediaDevices?.getUserMedia) {
       setStatus('error');
       setStatusNote(txText('Browser does not support audio/video calling.', 'Votre navigateur ne prend pas en charge les appels audio/vidéo.'));
@@ -1061,7 +1073,7 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
 
       const session = primarySession();
       const pc = await createPcForSession(session, stream);
-      await pc.setRemoteDescription(new RTCSessionDescription(initialOffer));
+      await pc.setRemoteDescription(new RTCSessionDescription(offer));
       await flushSessionIce(session);
 
       const answer = await pc.createAnswer();
@@ -1095,6 +1107,15 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
       );
     }
   };
+
+  // "Answer" tapped on the OS call notification: auto-accept as soon as the
+  // offer and media permissions are available, without another tap.
+  useEffect(() => {
+    if (!autoAnswer || mode !== 'incoming' || status !== 'ringing') return;
+    if (!offer || autoAnsweredRef.current) return;
+    autoAnsweredRef.current = true;
+    void handleAcceptIncoming();
+  }, [autoAnswer, mode, status, offer]);
 
   const handleRejectIncoming = () => {
     void realtime.sendCallSignal({

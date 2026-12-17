@@ -1,3 +1,5 @@
+import { notifyUser } from '../push/_webpush.js';
+
 // Derives call history from server-side signaling. The client never writes the
 // call log directly: caller/callee and outcome come from authenticated signal
 // rows, so a device cannot fake a completed call or a missed call.
@@ -20,6 +22,66 @@ function previewForCall(row) {
   if (row.status === 'cancelled') return `📞 Cancelled ${kind}`;
   if (row.status === 'failed') return `📞 Failed ${kind}`;
   return `📞 Missed ${kind}`;
+}
+
+// A call that rang but was never answered must leave a notification behind —
+// the ringing push row is replaced with the final outcome so it is not left
+// showing "is calling you" forever.
+async function notifyCallOutcome(env, callId, status, now) {
+  try {
+    const row = await env.DB.prepare(
+      `SELECT conversation_id, caller_app_user_id, callee_app_user_id, call_type, status
+         FROM call_history WHERE call_id = ? LIMIT 1`
+    ).bind(callId).first();
+    if (!row) return;
+    // After the update in recordCallSignalHistory, row.status is final.
+    const finalStatus = row.status;
+    if (finalStatus !== 'missed' && finalStatus !== 'declined') return;
+
+    const recipientId = finalStatus === 'declined'
+      ? row.caller_app_user_id
+      : row.callee_app_user_id;
+    const otherId = finalStatus === 'declined'
+      ? row.callee_app_user_id
+      : row.caller_app_user_id;
+    const other = await env.DB.prepare(
+      'SELECT profile_json FROM wallet_auth_users WHERE app_user_id = ? LIMIT 1'
+    ).bind(otherId).first().catch(() => null);
+    let otherName = 'JudmiSpark Member';
+    try {
+      const profile = JSON.parse(other?.profile_json || '{}');
+      if (profile.displayName) otherName = profile.displayName;
+    } catch {
+      // Keep the fallback name.
+    }
+
+    const kind = row.call_type === 'video' ? 'video call' : 'voice call';
+    const body = finalStatus === 'declined'
+      ? `Declined your ${kind}`
+      : `Missed ${kind} from ${otherName}`;
+    const tag = `call-${callId}`;
+    // Replace the ringing row so the notification list shows one final entry
+    // instead of both "calling you" and "missed call".
+    await env.DB.prepare('DELETE FROM push_notifications WHERE tag = ?')
+      .bind(tag).run().catch(() => undefined);
+
+    await notifyUser(env, recipientId, {
+      title: otherName,
+      senderName: otherName,
+      preview: body,
+      body,
+      fullBody: body,
+      conversationId: row.conversation_id || callId,
+      tag,
+      type: 'call_missed',
+      url: '/?tab=match',
+      callId,
+      callType: row.call_type,
+      fromUserId: otherId
+    });
+  } catch {
+    // Call notifications are best-effort and never break signaling.
+  }
 }
 
 async function refreshConversationPreview(env, callId, now) {
@@ -90,6 +152,7 @@ export async function recordCallSignalHistory(env, {
           WHERE call_id = ?`
       ).bind(now, now, callId).run();
       await refreshConversationPreview(env, callId, now);
+      await notifyCallOutcome(env, callId, 'declined', now);
       return;
     }
 
@@ -113,6 +176,7 @@ export async function recordCallSignalHistory(env, {
           WHERE call_id = ?`
       ).bind(now, fromUserId, now, now, now, callId).run();
       await refreshConversationPreview(env, callId, now);
+      await notifyCallOutcome(env, callId, 'end', now);
     }
   } catch {
     // Call history is best-effort: signaling must keep working even if the

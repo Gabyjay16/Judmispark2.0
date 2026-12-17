@@ -1042,7 +1042,7 @@ class StorageManager {
         userId: me,
         title: row.senderName || row.title || 'JudmiSpark',
         message: row.fullBody || row.body || '',
-        type: (row.type === 'message' ? 'message' : 'match') as InAppNotification['type'],
+        type: row.type === 'message' ? 'message' : row.type === 'call' || row.type === 'call_missed' ? 'call' : 'match',
         relatedId: row.conversationId || '',
         read: Boolean(row.readAt),
         createdAt: row.createdAt

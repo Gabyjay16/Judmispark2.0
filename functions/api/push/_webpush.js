@@ -298,7 +298,13 @@ export async function notifyUser(env, appUserId, payload) {
     conversationId,
     tag: String(payload.tag || `judmi-${type}`).slice(0, 200),
     url: String(payload.url || '/').slice(0, 500),
-    type
+    type,
+    // Call notifications need these to offer Answer/Reject actions and to
+    // route the answer back into the right conversation on the phone.
+    callId: String(payload.callId || '').slice(0, 200),
+    callType: String(payload.callType || '').slice(0, 20),
+    fromUserId: String(payload.fromUserId || '').slice(0, 200),
+    fromUserPhoto: String(payload.fromUserPhoto || '').slice(0, 500)
   };
 
   // Only the wire payload is capped; the stored notification row keeps the

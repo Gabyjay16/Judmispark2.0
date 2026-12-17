@@ -13,7 +13,8 @@ import {
   Smartphone,
   Sparkles,
   HeartHandshake,
-  Mic
+  Mic,
+  Phone
 } from 'lucide-react';
 
 interface NotificationsModalProps {
@@ -120,6 +121,8 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
         return <Heart size={size} className="text-rose-500 fill-rose-400/20" />;
       case 'message':
         return <MessageSquare size={size} className="text-blue-500" />;
+      case 'call':
+        return <Phone size={size} className="text-emerald-600" />;
       case 'voice_requirement':
         return <Mic size={size} className="text-amber-500" />;
       case 'spark_gift':
@@ -207,8 +210,9 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           </span>
           {unread && group.unreadCount > 1 && (
             <span className="inline-flex items-center mt-1.5 text-[10px] font-bold text-rose-600 bg-rose-100/80 border border-rose-200 rounded-full px-2 py-0.5">
-              {group.unreadCount} {txText('new', 'nouveaux')}
+              +{group.unreadCount}
               {notif.type === 'message' ? txText(' messages', ' messages') : ''}
+              {notif.type === 'call' ? txText(' calls', ' appels') : ''}
             </span>
           )}
         </span>

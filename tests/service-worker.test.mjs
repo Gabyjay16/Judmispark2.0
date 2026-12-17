@@ -42,3 +42,31 @@ test('notification Reply posts to the Match API and does not open the app', () =
   assert.ok(swSource.includes("'Reply not sent'"), 'failed reply must surface a notification explaining why');
 });
 
+test('call notifications expose Answer and Reject actions', () => {
+  assert.ok(swSource.includes("data.type === 'call'"), 'call notifications must be special-cased');
+  assert.ok(swSource.includes("action: 'answer', title: 'Answer'"), 'Answer action must be present');
+  assert.ok(swSource.includes("action: 'reject', title: 'Reject'"), 'Reject action must be present');
+  assert.ok(swSource.includes("action === 'answer' && data.callId"),
+    'Answer must deep-link into the app with the call id');
+  assert.ok(swSource.includes("type: 'reject',"), 'Reject must post a call:reject signal from the worker');
+  assert.ok(swSource.includes("fetch('/api/calls/signals'"), 'reject must go through call signaling');
+});
+
+test('push forwards a lightweight refresh so the in-app list updates immediately', () => {
+  assert.ok(swSource.includes("type: 'JP_NOTIFICATIONS_CHANGED'"),
+    'push must signal open tabs to refresh their notification list');
+  assert.ok(swSource.includes('client.postMessage({ type:'), 'refresh signal must be posted to window clients');
+  const appTsx = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.ok(appTsx.includes("JP_NOTIFICATIONS_CHANGED"), 'app must listen for the refresh signal');
+  assert.ok(appTsx.includes('hydrateNotifications();'), 'app must re-hydrate on the refresh signal');
+});
+
+test('app deep-links Answer into an auto-answering call modal', () => {
+  const appTsx = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const modal = readFileSync(new URL('../src/components/WebRTCCallModal.tsx', import.meta.url), 'utf8');
+  assert.ok(appTsx.includes("params.get('action') !== 'answer'"), 'app must detect the answer deep link');
+  assert.ok(appTsx.includes('autoAnswer: true'), 'app must pass autoAnswer to the call modal');
+  assert.ok(modal.includes('autoAnswer?: boolean'), 'call modal must accept autoAnswer');
+  assert.ok(modal.includes('autoAnsweredRef.current = true'), 'auto-answer must only fire once');
+});
+

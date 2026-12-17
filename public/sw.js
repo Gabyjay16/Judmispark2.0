@@ -110,7 +110,11 @@ self.addEventListener('push', (event) => {
     senderName: data.senderName || data.title,
     conversationId: data.conversationId || '',
     type: data.type || 'general',
-    source: data.source || ''
+    source: data.source || '',
+    callId: data.callId || '',
+    callType: data.callType || '',
+    fromUserId: data.fromUserId || '',
+    fromUserPhoto: data.fromUserPhoto || ''
   };
 
   const options = {
@@ -120,25 +124,42 @@ self.addEventListener('push', (event) => {
     tag: data.tag || `judmi-${data.type || 'general'}`,
     renotify: true,
     vibrate: data.type === 'message' ? [120, 80, 120] : [200, 100, 200],
-    actions: data.type === 'message'
+    actions: data.type === 'call'
       ? [
-          // Chrome/Android render a text input inline in the notification;
-          // browsers without inline-reply support show "Reply" as a button
-          // that opens the chat instead.
-          { action: 'reply', title: 'Reply', placeholder: 'Type a reply…', type: 'text' },
+          { action: 'answer', title: 'Answer' },
+          { action: 'reject', title: 'Reject' },
           { action: 'open', title: 'Open' }
         ]
-      : data.type === 'job_inquiry'
+      : data.type === 'message'
         ? [
-            { action: 'reply', title: 'Reply' },
+            // Chrome/Android render a text input inline in the notification;
+            // browsers without inline-reply support show "Reply" as a button
+            // that opens the chat instead.
+            { action: 'reply', title: 'Reply', placeholder: 'Type a reply…', type: 'text' },
             { action: 'open', title: 'Open' }
           ]
-        : [{ action: 'open', title: 'View' }],
+        : data.type === 'job_inquiry'
+          ? [
+              { action: 'reply', title: 'Reply' },
+              { action: 'open', title: 'Open' }
+            ]
+          : [{ action: 'open', title: 'View' }],
     data: notifData
   };
 
-  event.waitUntil(
-    self.registration.showNotification(data.title, options).catch(() =>
+  event.waitUntil((async () => {
+    // Ask open tabs to refresh their in-app notification list right away so a
+    // new message shows up without waiting for the 20s polling cycle.
+    try {
+      const windowClients = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of windowClients) {
+        client.postMessage({ type: 'JP_NOTIFICATIONS_CHANGED' });
+      }
+    } catch {
+      // No open clients — the OS notification still covers this case.
+    }
+
+    await self.registration.showNotification(data.title, options).catch(() =>
       self.registration.showNotification(data.title, {
         body: fullBodyText,
         icon: '/pwa-192x192.png',
@@ -146,8 +167,8 @@ self.addEventListener('push', (event) => {
         tag: options.tag,
         data: notifData
       })
-    )
-  );
+    );
+  })());
 });
 
 // Bring the user back into the app at the right conversation.
@@ -205,6 +226,38 @@ self.addEventListener('notificationclick', (event) => {
   const action = event.action || '';
 
   event.waitUntil((async () => {
+    if (data.type === 'call') {
+      if (action === 'reject' && data.callId && data.fromUserId) {
+        // Decline straight from the notification without waking the app.
+        await fetch('/api/calls/signals', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            callId: data.callId,
+            toUserId: data.fromUserId,
+            type: 'reject',
+            payload: {}
+          })
+        }).catch(() => undefined);
+        return;
+      }
+      if (action === 'answer' && data.callId) {
+        // WebRTC needs a live page for media: open the app at a URL that
+        // auto-answers when the incoming offer is picked up.
+        const params = new URLSearchParams({
+          call: data.callId,
+          action: 'answer',
+          callType: data.callType || 'audio',
+          from: data.fromUserId || '',
+          conv: conversationId || ''
+        });
+        return focusApp(`/?${params.toString()}`);
+      }
+      // Tap body / Open: let the app's normal incoming-call screen take over.
+      return focusApp(finalUrl);
+    }
+
     if (action === 'reply' && data.type === 'message' && conversationId) {
       const text = typeof event.reply === 'string' ? event.reply.trim() : '';
       if (text) {

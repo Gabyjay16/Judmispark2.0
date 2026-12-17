@@ -175,6 +175,7 @@ export default function App() {
     callId: string;
     conversationId: string;
     initialOffer?: RTCSessionDescriptionInit;
+    autoAnswer?: boolean;
   } | null>(null);
 
   // Deep linking state
@@ -515,6 +516,43 @@ export default function App() {
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [isLoggedIn, currentUser.id]);
+
+  // A push arriving while the app is open: refresh the in-app list/badge
+  // immediately instead of waiting for the 20s polling cycle. No banner —
+  // the OS notification is the out-of-app alert.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type !== 'JP_NOTIFICATIONS_CHANGED' || !isLoggedIn || !currentUser.id) return;
+      void storage.hydrateNotifications();
+      setNotifications(storage.getUserNotifications(currentUser.id));
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, [isLoggedIn, currentUser.id]);
+
+  // "Answer" on an out-of-app call notification opens the app at /?call=...
+  // Auto-accept once the incoming offer is available from call signaling.
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser.id) return;
+    const params = new URLSearchParams(window.location.search);
+    const callId = params.get('call');
+    if (!callId || params.get('action') !== 'answer') return;
+    const fromId = params.get('from') || '';
+    const caller = storage.getUsers().find((u) => u.id === fromId);
+    if (!caller) return;
+    const callType = params.get('callType') === 'video' ? 'video' : 'audio';
+    const conversationId = params.get('conv') || `conv_${caller.id}`;
+    setActiveCall({
+      mode: 'incoming',
+      peerUser: caller,
+      callType,
+      callId,
+      conversationId,
+      autoAnswer: true
+    });
+    window.history.replaceState({ judmiApp: true }, '', window.location.pathname + '#tab=matches');
   }, [isLoggedIn, currentUser.id]);
 
   // Keep Match conversations/likes/notifications current across devices:
@@ -1465,6 +1503,7 @@ export default function App() {
           callId={activeCall.callId}
           conversationId={activeCall.conversationId}
           initialOffer={activeCall.initialOffer}
+          autoAnswer={activeCall.autoAnswer}
           onClose={() => setActiveCall(null)}
         />
       )}
