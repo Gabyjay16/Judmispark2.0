@@ -65,8 +65,7 @@ test('match page labels incoming likes as "Liked You" and does not VIP-lock them
   const src = readFileSync(new URL('../src/components/MatchView.tsx', import.meta.url), 'utf8');
   assert.ok(src.includes("type === 'liked_you' ? txText('Liked You'"),
     'incoming likes must say "Liked You", not just "Liked"');
-  assert.ok(src.includes("const isLockedLikedYou = type === 'liked_you' && currentUser.registrationTier !== 'full'"),
-    'the premium VIP lock must be gone — full registration is the only gate');
+  assert.ok(!src.includes('isLockedLikedYou'), 'the VIP lock on incoming likes must be fully removed');
 
   const promo = readFileSync(new URL('../src/components/ReferralPromoModal.tsx', import.meta.url), 'utf8');
   assert.ok(!promo.includes("txText('See Who Liked You'"),

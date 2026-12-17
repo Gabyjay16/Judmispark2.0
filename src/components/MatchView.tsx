@@ -26,8 +26,7 @@ import {
   ChevronDown,
   AlertTriangle,
   Flame,
-  UserCheck,
-  Crown
+  UserCheck
 } from 'lucide-react';
 
 interface MatchViewProps {
@@ -58,8 +57,6 @@ export const MatchView: React.FC<MatchViewProps> = ({
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showConfirmDeleteModal, setShowConfirmDeleteModal] = useState(false);
   const [blockingTarget, setBlockingTarget] = useState<{ conv: MatchConversation; user: UserProfile } | null>(null);
-  const [showLikedYouLockModal, setShowLikedYouLockModal] = useState(false);
-  
   // Track seen like profiles so they stop bouncing once opened
   const [seenLikeUserIds, setSeenLikeUserIds] = useState<Set<string>>(() => new Set());
 
@@ -713,9 +710,6 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
           <div className="flex items-center gap-3 overflow-x-auto pb-2 pt-1 no-scrollbar -mx-4 px-4">
             {newMatchesAndLikes.map(({ user, conv, type }) => {
-              // Full registration already gates this whole page. Seeing who
-              // liked you is NOT a VIP-only feature — remove that extra holdback.
-              const isLockedLikedYou = type === 'liked_you' && currentUser.registrationTier !== 'full';
               const isUnseenLike = type === 'liked_you' && !seenLikeUserIds.has(user.id);
               const likeRecord = likesReceived.find(l => l.fromUserId === user.id);
               const isSuperLike = likeRecord?.type === 'super_like';
@@ -724,30 +718,17 @@ export const MatchView: React.FC<MatchViewProps> = ({
                   key={user.id}
                   type="button"
                   id={`like-avatar-${user.id}`}
-                  onClick={() => {
-                    if (isLockedLikedYou) {
-                      setShowLikedYouLockModal(true);
-                      return;
-                    }
-                    markLikeAsSeenAndOpenProfile(user);
-                  }}
+                  onClick={() => markLikeAsSeenAndOpenProfile(user)}
                   className="flex flex-col items-center gap-1 shrink-0 group focus:outline-none transition active:scale-95 cursor-pointer"
                 >
                   <div className="relative">
                     <div className="w-14 h-14 rounded-full p-0.5 bg-gradient-to-tr from-[#F73B66] via-[#FF5864] to-[#FF874F] group-hover:scale-105 transition-transform duration-200 shadow-md shadow-rose-500/20 overflow-hidden">
                       <img 
                         src={user.profilePicture} 
-                        alt={isLockedLikedYou ? txText('Secret admirer', 'Admirateur secret') : user.displayName}
-                        className={`w-full h-full rounded-full object-cover border-2 border-white ${
-                          isLockedLikedYou ? 'blur-md scale-110' : ''
-                        }`} 
+                        alt={user.displayName}
+                        className="w-full h-full rounded-full object-cover border-2 border-white" 
                       />
                     </div>
-                    {isLockedLikedYou && (
-                      <div className="absolute inset-0 flex items-center justify-center rounded-full bg-black/25 pointer-events-none">
-                        <Lock size={16} className="text-white drop-shadow" />
-                      </div>
-                    )}
 
                     {/* Compact Liked badge placed neatly at bottom edge */}
                     <div className={`absolute -bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full text-[8px] font-bold leading-none flex items-center gap-0.5 shadow-xs border border-white whitespace-nowrap ${
@@ -766,10 +747,10 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
                   <div className="text-center w-16">
                     <p className="text-[11px] font-bold text-[#2D151E] truncate group-hover:text-[#FF4A70] transition">
-                      {isLockedLikedYou ? txText('VIP Lock', 'Verrou VIP') : user.displayName}
+                      {user.displayName}
                     </p>
                     <p className="text-[9px] text-[#8A767E] truncate">
-                      {isLockedLikedYou ? txText('Upgrade', 'Débloquer') : user.town}
+                      {user.town}
                     </p>
                   </div>
                 </button>
@@ -1052,52 +1033,6 @@ export const MatchView: React.FC<MatchViewProps> = ({
           >
             <X size={14} />
           </button>
-        </div>
-      )}
-      {/* Liked You Premium Upgrade Lock Modal */}
-      {showLikedYouLockModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setShowLikedYouLockModal(false)}
-        >
-          <div
-            className="bg-white border border-[#EFE3DB] rounded-3xl p-6 max-w-xs w-full text-center space-y-4 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-500 border border-amber-200 flex items-center justify-center mx-auto">
-              <Crown size={28} />
-            </div>
-            <div className="space-y-1">
-              <h3 className="text-base font-black text-[#2D151E]">
-                {txText('See Who Liked You', 'Voir qui vous a aimé')}
-              </h3>
-              <p className="text-xs text-[#8A767E] leading-relaxed">
-                {txText(
-                  'Upgrade to Premium VIP or invite a friend to instantly reveal everyone who has already liked your profile.',
-                  'Passez à VIP Premium ou invitez un ami pour révéler instantanément tous ceux qui ont aimé votre profil.'
-                )}
-              </p>
-            </div>
-            <div className="flex gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setShowLikedYouLockModal(false)}
-                className="flex-1 py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-xs font-bold text-[#2D151E] cursor-pointer"
-              >
-                {txText('Later', 'Plus tard')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowLikedYouLockModal(false);
-                  onOpenPremium?.();
-                }}
-                className="flex-1 py-2.5 rounded-full bg-gradient-to-r from-[#F39C24] to-[#E99020] text-white text-xs font-extrabold shadow-md cursor-pointer"
-              >
-                {txText('Unlock VIP', 'Débloquer VIP')}
-              </button>
-            </div>
-          </div>
         </div>
       )}
     </div>
