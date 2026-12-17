@@ -281,7 +281,8 @@ export const TravelView: React.FC<TravelViewProps> = ({
     return true;
   };
 
-  // Post a traveller request. Posting is a paid feature (500 CFA).
+  // Posting a traveller request is free. Only browsing the postings (weekly
+  // access) costs 500 CFA — that is where drivers find people to travel with.
   const handlePostTravelRequest = () => {
     if (!requireSimpleAccess()) return;
     const toTown = requestForm.toTown.trim();
@@ -292,14 +293,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
       });
       return;
     }
-    const amount = Math.max(500, Math.round(Number(requestForm.preferredAmountCfa) || 0));
-    if (storage.calculateAvailableBalanceCfa(currentUser.id) < 500) {
-      setFeedback({
-        type: 'error',
-        message: lang === 'fr' ? 'Il vous faut au moins 500 CFA pour publier.' : 'You need at least 500 CFA to post.'
-      });
-      return;
-    }
+    const amount = Math.max(0, Math.round(Number(requestForm.preferredAmountCfa) || 0));
     const request: TravelRequest = {
       id: `travreq_${Date.now()}`,
       userId: currentUser.id,
@@ -315,18 +309,6 @@ export const TravelView: React.FC<TravelViewProps> = ({
       status: 'open',
       createdAt: new Date().toISOString()
     };
-    storage.addTransaction({
-      id: `tx_travreq_${Date.now()}`,
-      walletId: currentUser.walletId,
-      userId: currentUser.id,
-      transactionType: 'PAYMENT',
-      sparks: 1,
-      cfaAmount: 500,
-      provider: 'INTERNAL',
-      reference: `TRAVREQ-${Date.now()}`,
-      status: 'COMPLETED',
-      createdAt: new Date().toISOString()
-    });
     storage.addTravelRequest(request);
     setTravelRequests(storage.getTravelRequests());
     onRefreshUser?.();
@@ -1843,12 +1825,12 @@ export const TravelView: React.FC<TravelViewProps> = ({
                 </h3>
                 <p className="text-[10px] text-[#8A767E] mt-0.5">
                   {lang === 'fr'
-                    ? 'Publiez 500 CFA — les conducteurs pourront vous trouver.'
-                    : 'Post for 500 CFA — drivers looking for passengers can find you.'}
+                    ? 'Gratuit — les conducteurs pourront vous trouver.'
+                    : 'Free — drivers looking for passengers can find you.'}
                 </p>
               </div>
-              <span className="px-2.5 py-1 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] text-[10px] font-black shrink-0">
-                500 CFA
+              <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black shrink-0">
+                {lang === 'fr' ? 'Gratuit' : 'Free'}
               </span>
             </div>
 
@@ -1970,7 +1952,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
               className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-xs font-extrabold shadow-md cursor-pointer flex items-center justify-center gap-1.5"
             >
               <Plus size={15} />
-              {lang === 'fr' ? 'Publier ma demande (500 CFA)' : 'Post my travel request (500 CFA)'}
+              {lang === 'fr' ? 'Publier ma demande (gratuit)' : 'Post my travel request (Free)'}
             </button>
           </div>
 
@@ -1992,8 +1974,8 @@ export const TravelView: React.FC<TravelViewProps> = ({
                 </p>
                 <p className="text-[11px] text-[#8A767E] leading-relaxed">
                   {lang === 'fr'
-                    ? 'Payez 500 CFA pour voir qui cherche un trajet cette semaine. Accès valable 7 jours.'
-                    : 'Pay 500 CFA to see who is looking for a ride this week. Access lasts 7 days.'}
+                    ? 'Conducteurs et propriétaires de véhicules : payez 500 CFA par semaine pour voir qui cherche un trajet et voyager avec vous. Accès valable 7 jours.'
+                    : 'Drivers and car owners: pay 500 CFA per week to see who is looking for a ride to travel with you. Access lasts 7 days.'}
                 </p>
                 <button
                   type="button"

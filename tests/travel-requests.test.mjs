@@ -22,15 +22,21 @@ test('server registers travel_requests and private access collections', () => {
     'the paid access pass must be private to its owner');
 });
 
-test('posting a travel request and weekly access both cost wallet money', () => {
+test('posting a travel request is free; only browsing costs 500 CFA weekly', () => {
   const storage = read('src/utils/storage.ts');
+  const travel = read('src/components/TravelView.tsx');
   assert.ok(storage.includes('TRAVEL_REQUESTS:'));
   assert.ok(storage.includes('TRAVEL_REQUEST_ACCESS:'));
   assert.ok(storage.includes('purchaseTravelRequestAccess(userId: string'));
   assert.ok(storage.includes('calculateAvailableBalanceCfa(userId) < 500'),
-    'weekly access must require 500 CFA');
+    'weekly browsing access must require 500 CFA');
   assert.ok(storage.includes('7 * 24 * 60 * 60 * 1000'),
     'access must last 7 days');
+  assert.ok(travel.includes('Post my travel request (Free)'),
+    'posting must be clearly free in the UI');
+  assert.ok(!travel.includes('Publier ma demande (500 CFA)'));
+  assert.ok(!travel.includes('Post for 500 CFA'),
+    'there must be no posting fee');
   assert.ok(storage.includes("name: 'travel_requests'") && storage.includes("name: 'travel_request_access'"),
     'both collections must hydrate across devices');
 });
