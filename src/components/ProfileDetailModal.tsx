@@ -430,9 +430,9 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
             </div>
           )}
 
-          {/* Permanent Registration Voice Note */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs">
+          {/* Permanent Registration Voice Note — centered */}
+          <div className="space-y-1.5 flex flex-col items-center text-center">
+            <div className="flex items-center justify-center flex-wrap gap-x-2 gap-y-1 text-xs">
               <span className="font-bold text-[#2D151E] flex items-center gap-1.5">
                 <span>{txText('Permanent Voice Introduction', 'Introduction Vocale Permanente')}</span>
                 <span className="text-emerald-600 text-[10px]">{txText('Verified ✓', 'Vérifiée ✓')}</span>
@@ -441,13 +441,15 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
                 <Lock size={10} /> {txText('Tamper-Proof', 'Inaltérable')}
               </span>
             </div>
-            <AudioPlayer
-              audioUrl={user.registrationVoiceUrl}
-              duration={user.registrationVoiceDuration || 4}
-              userName={user.displayName}
-              isRegistrationVoice={true}
-              seed={user.id}
-            />
+            <div className="w-full max-w-md mx-auto">
+              <AudioPlayer
+                audioUrl={user.registrationVoiceUrl}
+                duration={user.registrationVoiceDuration || 4}
+                userName={user.displayName}
+                isRegistrationVoice={true}
+                seed={user.id}
+              />
+            </div>
           </div>
 
           {/* Interests */}

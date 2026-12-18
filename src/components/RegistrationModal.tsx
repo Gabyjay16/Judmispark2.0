@@ -218,6 +218,12 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   });
 
   const [recordedVoice, setRecordedVoice] = useState<RecordedAudioData | null>(null);
+  // Simple/Google accounts must upload a real profile photo during full
+  // registration — a default/Google avatar must never satisfy the requirement.
+  const [profilePhotoUploaded, setProfilePhotoUploaded] = useState(false);
+  // Simple (nickname/password) and Google accounts start on the 'simple' tier.
+  // They must upload a real photo as part of completing full registration.
+  const requiresPhotoUpload = !existingUser || existingUser.registrationTier !== 'full';
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -228,6 +234,9 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     setMode(initialMode);
     setStep(1);
     setError(null);
+    // A new full registration always requires a freshly uploaded photo, so start
+    // with the upload flag cleared on every open.
+    setProfilePhotoUploaded(false);
     if (existingUser) {
       const country = getCountryByName(existingUser.nationality || 'Cameroon');
       setFormData(prev => ({
@@ -241,7 +250,9 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         confirmPin: '',
         nationality: country.name,
         town: existingUser.town || country.towns[0] || 'Bamenda',
-        profilePhotoUrl: existingUser.profilePicture || '',
+        // Do NOT pre-fill from a default/Google avatar: simple and Google users
+        // must upload a real photo to complete full registration.
+        profilePhotoUrl: existingUser.registrationTier === 'full' ? (existingUser.profilePicture || '') : '',
         bio: existingUser.bio || '',
         relationshipIntentions: existingUser.relationshipIntentions || ['Relationship']
       }));
@@ -424,6 +435,12 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       setError(lang === 'fr' ? 'Veuillez renseigner votre nom complet' : 'Please enter your full name');
       return;
     }
+    if (requiresPhotoUpload && !profilePhotoUploaded) {
+      setError(lang === 'fr'
+        ? 'Vous devez téléverser une photo de profil pour terminer l’inscription complète.'
+        : 'You must upload a profile photo to complete full registration.');
+      return;
+    }
     if (!formData.profilePhotoUrl) {
       setError(lang === 'fr' ? 'Une photo de profil est obligatoire.' : 'A profile photo is required.');
       return;
@@ -450,6 +467,12 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   };
 
   const handleFinalSubmit = async () => {
+    if (requiresPhotoUpload && !profilePhotoUploaded) {
+      setError(lang === 'fr'
+        ? 'Vous devez téléverser une photo de profil pour terminer l’inscription complète.'
+        : 'You must upload a profile photo to complete full registration.');
+      return;
+    }
     if (!recordedVoice) {
       setError(lang === 'fr' ? "Un enregistrement vocal de présentation est obligatoire." : 'A permanent registration voice recording is required before completing registration.');
       return;
@@ -923,6 +946,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                           void processAndUploadMediaFile(file, { publicUpload: true }).then((url) => {
                             if (url) {
                               setFormData(prev => ({ ...prev, profilePhotoUrl: url }));
+                              setProfilePhotoUploaded(true);
                             }
                           });
                         }}

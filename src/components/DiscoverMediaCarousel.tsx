@@ -458,7 +458,7 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
         {/* Match Highlights Ribbon */}
         {matchReasons.length > 0 && (
           <div className="flex flex-wrap items-center gap-1 mb-1.5">
-            {matchReasons.slice(0, 2).map((reason, rIdx) => (
+            {matchReasons.map((reason, rIdx) => (
               <span 
                 key={rIdx}
                 className="text-[10px] font-bold bg-black/75 backdrop-blur-md text-rose-300 border border-rose-500/30 px-2 py-0.5 rounded-full shadow-sm"

@@ -57,8 +57,9 @@ export function calculateMatchScore(currentUser: UserProfile, candidate: UserPro
   if (sharedInterests.length > 0) {
     const interestPoints = Math.min(25, sharedInterests.length * 8);
     score += interestPoints;
-    const highlightInterests = sharedInterests.slice(0, 2).join(', ');
-    reasons.push(`${sharedInterests.length} shared hobby${sharedInterests.length > 1 ? 's' : ''} (${highlightInterests}${sharedInterests.length > 2 ? '...' : ''})`);
+    // Show every shared interest so mutual interests are fully visible on the card.
+    const highlightInterests = sharedInterests.join(', ');
+    reasons.push(`${sharedInterests.length} shared hobby${sharedInterests.length > 1 ? 's' : ''} (${highlightInterests})`);
   }
 
   const candidateIntents: string[] = candidate.relationshipIntentions || [candidate.relationshipIntention];

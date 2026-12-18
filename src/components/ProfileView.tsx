@@ -607,17 +607,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <span>{txText('Voice & Media', 'Voix & Médias')}</span>
           </h4>
 
-          {/* Registration Voice Playback */}
-          <div className="pt-2 border-t border-[#F0E2DA]">
+          {/* Registration Voice Playback — centered */}
+          <div className="pt-2 border-t border-[#F0E2DA] flex flex-col items-center text-center">
             <span className="text-[10px] font-bold tracking-wider text-[#8A767E] uppercase block mb-1.5">
               {txText('YOUR PERMANENT VOICE INTRODUCTION:', 'VOTRE INTRODUCTION VOCALE PERMANENTE :')}
             </span>
-            <AudioPlayer
-              audioUrl={currentUser.registrationVoiceUrl}
-              duration={currentUser.registrationVoiceDuration || 5}
-              userName={currentUser.displayName}
-              seed={currentUser.id}
-            />
+            <div className="w-full max-w-md mx-auto">
+              <AudioPlayer
+                audioUrl={currentUser.registrationVoiceUrl}
+                duration={currentUser.registrationVoiceDuration || 5}
+                userName={currentUser.displayName}
+                seed={currentUser.id}
+              />
+            </div>
           </div>
 
           {/* Photos & Videos toggle button */}

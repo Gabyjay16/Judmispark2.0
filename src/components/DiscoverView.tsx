@@ -30,7 +30,6 @@ import {
   Trash2,
   Info,
   Sliders,
-  Star,
   Gift,
   RotateCcw
 } from 'lucide-react';
@@ -105,9 +104,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     }
   }, [feedbackToast]);
 
-  // Load profiles excluding currentUser, swiped, and blocked, sorted by matching algorithm.
-  // Also refresh when storage hydrates from the server so a profile-picture change
-  // by any member (including this one) is reflected everywhere.
+  // Load profiles excluding only currentUser and blocked members. Swiped profiles are
+  // NOT removed: discovery loops back to the start once everyone has been seen, and
+  // members added later appear on the next refresh. The displayed profile is never
+  // changed automatically by hydration — only the user browsing changes it.
   useEffect(() => {
     loadProfiles();
     const onHydrated = () => loadProfiles();
@@ -117,16 +117,35 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
   const loadProfiles = () => {
     const allUsers = storage.getUsers();
-    const swiped = new Set(storage.getSwipedIds());
     const blocked = new Set(storage.getBlockedIds());
+    const previousId = rankedProfiles[currentIndex]?.profile.id;
 
-    const ranked = filterAndRankProfiles(allUsers, currentUser, filters, swiped, blocked);
+    // Never exclude swiped IDs — profiles loop back around instead of disappearing.
+    let ranked = filterAndRankProfiles(allUsers, currentUser, filters, new Set(), blocked);
+    // Discovery must never be empty: if the active filters exclude everyone, fall
+    // back to all eligible members with the default filters, then (last resort) to
+    // every other member so there is always someone on screen.
+    if (ranked.length === 0) {
+      ranked = filterAndRankProfiles(allUsers, currentUser, DEFAULT_DISCOVER_FILTERS, new Set(), blocked);
+    }
+    if (ranked.length === 0) {
+      ranked = filterAndRankProfiles(allUsers, currentUser, DEFAULT_DISCOVER_FILTERS, new Set(), new Set());
+    }
 
     setRankedProfiles(ranked);
-    setCurrentIndex(0);
+    // Keep the same profile on screen across refreshes so hydration never swaps it.
+    if (previousId) {
+      const idx = ranked.findIndex((r) => r.profile.id === previousId);
+      if (idx >= 0) setCurrentIndex(idx);
+      else setCurrentIndex((prev) => Math.min(prev, Math.max(0, ranked.length - 1)));
+    } else {
+      setCurrentIndex(0);
+    }
   };
 
-  const currentScored = rankedProfiles[currentIndex];
+  // Guard against an out-of-range index so discovery always shows a member.
+  const safeIndex = rankedProfiles.length > 0 && currentIndex >= rankedProfiles.length ? 0 : currentIndex;
+  const currentScored = rankedProfiles[safeIndex];
   const currentProfile = currentScored?.profile;
 
   const goToNextProfile = () => {
@@ -360,54 +379,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     }
   };
 
-  const handleSuperLike = (target: UserProfile) => {
-    if (currentUser.registrationTier !== 'full') {
-      setFeedbackToast({
-        id: Date.now(),
-        type: 'removed',
-        title: txText('Full registration required', 'Inscription complète requise'),
-        subtitle: txText(
-          'Complete full registration to like and match with people',
-          'Terminez l’inscription complète pour aimer et matcher avec les gens'
-        )
-      });
-      return;
-    }
-    storage.addSwipedId(target.id);
-    setLikedProfileIds(prev => new Set(prev).add(target.id));
-    storage.addLike(currentUser.id, target.id, 'super_like');
-    storage.addNotification({
-      id: `notif_super_${Date.now()}`,
-      userId: target.id,
-      title: txText(
-        `⭐ Super Like from ${currentUser.displayName}!`,
-        `⭐ Super Like de ${currentUser.displayName} !`
-      ),
-      message: txText(
-        `${currentUser.displayName} sent you a priority Super Like on Discover.`,
-        `${currentUser.displayName} vous a envoyé un Super Like prioritaire sur Découvrir.`
-      ),
-      type: 'match',
-      relatedId: currentUser.id,
-      read: false,
-      createdAt: new Date().toISOString()
-    });
-    try {
-      confetti({ particleCount: 40, spread: 60, origin: { y: 0.8 } });
-    } catch {
-      // ignore
-    }
-    setFeedbackToast({
-      id: Date.now(),
-      type: 'greeting',
-      title: txText(`Super Liked ${target.displayName}! ⭐`, `Super Like envoyé à ${target.displayName} ! ⭐`),
-      subtitle: txText(
-        'They received a priority Super Like alert',
-        'Une alerte Super Like prioritaire lui a été envoyée'
-      )
-    });
-  };
-
   const handleRewindPass = () => {
     if (!hasVip) {
       setFeedbackToast({
@@ -460,24 +431,20 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     }
 
     if (type === 'pass') {
-      const removedName = currentProfile.displayName;
+      const passedName = currentProfile.displayName;
       storage.recordPass(currentProfile.id);
 
-      // Immediately filter this card out from the current discovery list
-      const nextRanked = rankedProfiles.filter(p => p.profile.id !== currentProfile.id);
-      setRankedProfiles(nextRanked);
-
-      if (currentIndex >= nextRanked.length) {
-        setCurrentIndex(Math.max(0, nextRanked.length - 1));
-      }
+      // Keep the card in the list. Discovery loops back to the start once every
+      // member has been seen, so the feed is never exhausted or blank.
+      setCurrentIndex(prev => (prev + 1 < rankedProfiles.length ? prev + 1 : 0));
 
       setFeedbackToast({
         id: Date.now(),
         type: 'removed',
-        title: txText('Card removed', 'Carte retirée'),
+        title: txText('Profile skipped', 'Profil passé'),
         subtitle: txText(
-          `${removedName}'s card removed${hasVip ? ' (Rewind available 24h)' : ''}`,
-          `Carte de ${removedName} retirée${hasVip ? ' (Retour disponible 24h)' : ''}`
+          `${passedName} skipped${hasVip ? ' (Rewind available 24h)' : ''}`,
+          `${passedName} passé${hasVip ? ' (Retour disponible 24h)' : ''}`
         )
       });
 
@@ -491,7 +458,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
   const handleDismissAd = () => {
     setActiveAd(null);
-    setCurrentIndex(prev => prev + 1);
+    setCurrentIndex(prev => (rankedProfiles.length > 0 ? (prev + 1 < rankedProfiles.length ? prev + 1 : 0) : 0));
   };
 
   const handleAdClick = () => {
@@ -680,8 +647,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           <div className="p-2.5 space-y-1.5 bg-white shrink-0 flex flex-col justify-between">
             {currentProfile.registrationTier === 'full' ? (
               <>
-            {/* Permanent Voice Introduction Player */}
-            <div>
+            {/* Permanent Voice Introduction Player — centered */}
+            <div className="flex justify-center">
               <AudioPlayer
                 audioUrl={currentProfile.registrationVoiceUrl}
                 duration={currentProfile.registrationVoiceDuration || 4}
@@ -692,30 +659,37 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               />
             </div>
 
-            {/* Interests Chips */}
-            <div className="flex flex-wrap gap-1">
-              {currentProfile.interests.slice(0, 3).map(interest => {
-                const isShared = (currentScored?.match.sharedInterests || [])
-                  .some(si => si.toLowerCase().trim() === interest.toLowerCase().trim());
-                return (
-                  <span
-                    key={interest}
-                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border transition ${
-                      isShared
-                        ? 'bg-[#FF4A70]/10 text-[#FF4A70] border-[#FF4A70]/30 font-bold'
-                        : 'bg-[#FAF4F0] text-[#7A666F] border-[#E9DDD5]'
-                    }`}
-                  >
-                    {isShared ? `⚡ ${interest}` : interest}
-                  </span>
-                );
-              })}
-              {currentProfile.interests.length > 3 && (
-                <span className="text-[10px] font-medium text-[#8A767E] px-1 py-0.5">
-                  +{currentProfile.interests.length - 3}
-                </span>
-              )}
-            </div>
+            {/* Interests Chips — show ALL mutual interests so nothing is hidden.
+                Shared (mutual) interests are listed first and highlighted. */}
+            {(() => {
+              const shared = new Set(
+                (currentScored?.match.sharedInterests || []).map(s => s.toLowerCase().trim())
+              );
+              const ordered = [...currentProfile.interests].sort((a, b) => {
+                const aShared = shared.has(a.toLowerCase().trim()) ? 0 : 1;
+                const bShared = shared.has(b.toLowerCase().trim()) ? 0 : 1;
+                return aShared - bShared;
+              });
+              return (
+                <div className="flex flex-wrap justify-center gap-1">
+                  {ordered.map(interest => {
+                    const isShared = shared.has(interest.toLowerCase().trim());
+                    return (
+                      <span
+                        key={interest}
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border transition ${
+                          isShared
+                            ? 'bg-[#FF4A70]/10 text-[#FF4A70] border-[#FF4A70]/30 font-bold'
+                            : 'bg-[#FAF4F0] text-[#7A666F] border-[#E9DDD5]'
+                        }`}
+                      >
+                        {isShared ? `⚡ ${interest}` : interest}
+                      </span>
+                    );
+                  })}
+                </div>
+              );
+            })()}
 
               </>
             ) : (
@@ -735,7 +709,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               </div>
             )}
 
-            {/* Action Buttons: Rewind, Pass (X), Super Like, Next, Gift, Like (Heart) */}
+            {/* Action Buttons: Rewind, Pass (X), Next, Gift, Like (Heart) */}
             <div className="flex items-center justify-center gap-2 pt-1 border-t border-[#F2E7DF]">
               {/* Rewind Pass (Premium) */}
               <button
@@ -756,16 +730,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 title={txText('Pass', 'Passer')}
               >
                 <X size={20} className="group-hover:rotate-90 transition-transform" />
-              </button>
-
-              {/* Super Like */}
-              <button
-                type="button"
-                onClick={() => handleSuperLike(currentProfile)}
-                className="w-10 h-10 rounded-full bg-sky-50 hover:bg-sky-100 text-sky-600 flex items-center justify-center border border-sky-200 transition hover:scale-105 active:scale-95 cursor-pointer"
-                title="Super Like"
-              >
-                <Star size={17} className="fill-sky-500 text-sky-500" />
               </button>
 
               {/* Swap Button */}
@@ -876,12 +840,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             <Sparkles size={32} />
           </div>
           <h3 className="text-lg font-extrabold text-[#2D151E] mb-1">
-            {txText('No Matching Profiles Right Now', 'Aucun profil correspondant pour le moment')}
+            {txText('Finding members for you…', 'Recherche de membres pour vous…')}
           </h3>
           <p className="text-xs text-[#8A767E] max-w-xs mb-4">
             {txText(
-              `No profiles found matching your active filter (${filterSummary}). Try broadening your age limit or location.`,
-              `Aucun profil trouvé pour votre filtre actif (${filterSummary}). Essayez d’élargir la tranche d’âge ou la ville.`
+              'New members are joining all the time. Refresh to see who is here now — discovery loops back to the start automatically.',
+              'De nouveaux membres arrivent tout le temps. Actualisez pour voir qui est là — la découverte recommence automatiquement du début.'
             )}
           </p>
 
