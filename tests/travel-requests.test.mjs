@@ -57,6 +57,24 @@ test('travel page offers post form with date, destination, luggage, amount and e
   assert.ok(travel.includes('500 CFA'));
 });
 
+test('I Want to Travel tap lives inside Find a Ride beside the 500 CFA route alert', () => {
+  const travel = read('src/components/TravelView.tsx');
+  assert.ok(travel.includes('Post a travel date (Free)') || travel.includes('Je poste une date de voyage'),
+    'there must be a button to post a travel date');
+  assert.ok(travel.includes('showTravelPostForm'),
+    'post form is revealed by the button');
+  assert.ok(travel.includes('Weekly access — 500 CFA') || travel.includes('Accès hebdomadaire — 500 CFA'),
+    'browse paywall shows the 500 CFA fee first');
+  // the tap is rendered within the find tab (beside the route alert), before the requests view
+  const findIdx = travel.indexOf("subTab === 'find'");
+  const requestsIdx = travel.indexOf("subTab === 'requests'");
+  const findSection = travel.slice(findIdx, requestsIdx);
+  assert.ok(findSection.includes('Route Alert') || findSection.includes('Alerte Trajet'),
+    'the 500 CFA route alert must be inside the Find a Ride tab');
+  assert.ok(findSection.includes("'Je voyage' : 'I Want to Travel'"),
+    'the I Want to Travel tap must be inside the Find a Ride tab, beside the route alert');
+});
+
 test('chat pins to the newest message through layout settling', () => {
   const chat = read('src/components/ChatModal.tsx');
   assert.ok(chat.includes('new ResizeObserver(pin)'),

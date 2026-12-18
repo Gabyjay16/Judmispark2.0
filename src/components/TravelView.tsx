@@ -102,6 +102,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
     escrowPlan: 'any' as TravelEscrowChoice,
     note: ''
   });
+  const [showTravelPostForm, setShowTravelPostForm] = useState(false);
 
   const currencyMeta = getCurrencyMeta(currentUser);
 
@@ -1423,18 +1424,6 @@ export const TravelView: React.FC<TravelViewProps> = ({
           type="button"
           onClick={() => {
             if (!requireSimpleAccess()) return;
-            setSubTab('requests');
-          }}
-          className={`py-2 rounded-xl transition cursor-pointer ${
-            subTab === 'requests' ? 'bg-white text-[#FF4A70] shadow-xs' : 'text-[#8A767E]'
-          }`}
-        >
-          {lang === 'fr' ? 'Je voyage' : 'I Want to Travel'}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            if (!requireSimpleAccess()) return;
             setSubTab('offer');
           }}
           className={`py-2 rounded-xl transition cursor-pointer ${
@@ -1555,21 +1544,36 @@ export const TravelView: React.FC<TravelViewProps> = ({
                   </span>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!requireSimpleAccess()) return;
-                  if (filterFrom) setAlertFrom(filterFrom);
-                  if (filterTo) setAlertTo(filterTo);
-                  setIsAlertDrawerOpen(true);
-                }}
-                className="py-1.5 px-3 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[#2D151E] text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <BellRing size={12} className="text-[#FF4A70]" />
-                <span>
-                  {lang === 'fr' ? 'Alerte Trajet' : 'Route Alert'} ({formatMoney(500, currentUser)})
-                </span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!requireSimpleAccess()) return;
+                    if (filterFrom) setAlertFrom(filterFrom);
+                    if (filterTo) setAlertTo(filterTo);
+                    setIsAlertDrawerOpen(true);
+                  }}
+                  className="py-1.5 px-3 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[#2D151E] text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <BellRing size={12} className="text-[#FF4A70]" />
+                  <span>
+                    {lang === 'fr' ? 'Alerte Trajet' : 'Route Alert'} ({formatMoney(500, currentUser)})
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!requireSimpleAccess()) return;
+                    setSubTab('requests');
+                  }}
+                  className="py-1.5 px-3 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-[#2D151E] text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Luggage size={12} className="text-[#FF4A70]" />
+                  <span>
+                    {lang === 'fr' ? 'Je voyage' : 'I Want to Travel'}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1815,7 +1819,116 @@ export const TravelView: React.FC<TravelViewProps> = ({
       {/* TAB: I WANT TO TRAVEL — travellers post where they are going */}
       {subTab === 'requests' && (
         <div className="space-y-4">
-          {/* Post form */}
+          {/* Browse (paid) */}
+          <div className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-3 shadow-sm">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
+                <Users size={16} className="text-[#FF4A70]" />
+                {lang === 'fr' ? 'Voyageurs cherchant un trajet' : 'Travellers Looking for a Ride'}
+              </h3>
+              <span className="text-[10px] font-bold text-[#8A767E]">{travelRequests.filter(r => r.status === 'open').length}</span>
+            </div>
+
+            {!hasRequestAccess ? (
+              <div className="text-center py-7 space-y-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] px-4">
+                <Lock size={26} className="mx-auto text-[#FF4A70]" />
+                <p className="text-sm font-black text-[#2D151E]">
+                  {lang === 'fr' ? 'Accès hebdomadaire — 500 CFA' : 'Weekly access — 500 CFA'}
+                </p>
+                <p className="text-[11px] text-[#8A767E] leading-relaxed">
+                  {lang === 'fr'
+                    ? 'Conducteurs et propriétaires de véhicules : payez 500 CFA par semaine pour voir qui cherche un trajet et voyager avec vous. Accès valable 7 jours.'
+                    : 'Drivers and car owners: pay 500 CFA per week to see who is looking for a ride to travel with you. Access lasts 7 days.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleUnlockRequestAccess}
+                  className="px-5 py-2.5 rounded-full bg-[#2D151E] text-white text-xs font-extrabold cursor-pointer flex items-center gap-1.5 mx-auto"
+                >
+                  <Wallet size={14} />
+                  {lang === 'fr' ? 'Débloquer (500 CFA)' : 'Unlock (500 CFA)'}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {travelRequests.filter(r => r.status === 'open' && r.userId !== currentUser.id).length === 0 ? (
+                  <p className="text-center text-xs text-[#8A767E] py-6">
+                    {lang === 'fr' ? 'Aucun voyageur pour le moment.' : 'No travellers posted yet.'}
+                  </p>
+                ) : (
+                  travelRequests
+                    .filter(r => r.status === 'open' && r.userId !== currentUser.id)
+                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                    .map((req) => (
+                      <div key={req.id} className="rounded-2xl border border-[#E5D7CE] bg-[#FAF4F0] p-3.5 space-y-2">
+                        <div className="flex items-center gap-2.5">
+                          <img src={req.userPhoto} alt={req.userName} className="w-9 h-9 rounded-full object-cover border border-[#FF4A70]/30" />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-black text-[#2D151E] truncate">{req.userName}</p>
+                            <p className="text-[10px] text-[#8A767E] truncate">{req.fromTown} → {req.toTown}</p>
+                          </div>
+                          <span className="text-[10px] font-bold text-[#FF4A70] shrink-0">{formatMoney(req.preferredAmountCfa, currentUser)}</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <span className="px-2 py-0.5 rounded-full bg-white border border-[#E5D7CE] text-[10px] font-bold text-[#7A666F]">
+                            {lang === 'fr' ? 'Date' : 'Date'}: {req.travelDate}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-white border border-[#E5D7CE] text-[10px] font-bold text-[#7A666F]">
+                            {req.hasSmallLuggage
+                              ? (lang === 'fr' ? 'Petit bagage' : 'Small luggage')
+                              : (lang === 'fr' ? 'Gros bagage' : 'Large luggage')}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-white border border-[#E5D7CE] text-[10px] font-bold text-[#7A666F]">
+                            {req.escrowPlan === 'any'
+                              ? (lang === 'fr' ? 'Séquestre: au choix' : 'Escrow: driver decides')
+                              : TRAVEL_ESCROW_OPTIONS[req.escrowPlan].short}
+                          </span>
+                        </div>
+                        {req.note && <p className="text-[11px] text-[#5C454F] italic">“{req.note}”</p>}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!requireSimpleAccess()) return;
+                            setRequestForm((f) => ({ ...f, toTown: req.toTown, travelDate: req.travelDate, note: req.note || '' }));
+                            setSubTab('offer');
+                            setFeedback({
+                              type: 'success',
+                              message: lang === 'fr' ? 'Formulaire pré-rempli pour ce voyage.' : 'Offer form filled for this traveller.'
+                            });
+                          }}
+                          className="w-full py-2 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-[11px] font-extrabold cursor-pointer"
+                        >
+                          {lang === 'fr' ? 'Proposer un trajet' : 'Offer a Ride to them'}
+                        </button>
+                      </div>
+                    ))
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Post a travel date entry button */}
+          <button
+            type="button"
+            onClick={() => {
+              if (!requireSimpleAccess()) return;
+              setShowTravelPostForm((v) => !v);
+            }}
+            className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-xs font-extrabold shadow-md cursor-pointer flex items-center justify-center gap-1.5"
+          >
+            <Plus size={16} />
+            {lang === 'fr'
+              ? showTravelPostForm
+                ? 'Masquer le formulaire'
+                : 'Je poste une date de voyage (gratuit)'
+              : showTravelPostForm
+              ? 'Hide post form'
+              : 'Post a travel date (Free)'}
+            {showTravelPostForm ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </button>
+
+          {/* Post form (revealed by the button above) */}
+          {showTravelPostForm && (
           <div className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-3.5 shadow-sm">
             <div className="flex items-center justify-between">
               <div>
@@ -1955,94 +2068,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
               {lang === 'fr' ? 'Publier ma demande (gratuit)' : 'Post my travel request (Free)'}
             </button>
           </div>
-
-          {/* Browse (paid) */}
-          <div className="bg-white border border-[#EFE3DB] rounded-3xl p-5 space-y-3 shadow-sm">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
-                <Users size={16} className="text-[#FF4A70]" />
-                {lang === 'fr' ? 'Voyageurs cherchant un trajet' : 'Travellers Looking for a Ride'}
-              </h3>
-              <span className="text-[10px] font-bold text-[#8A767E]">{travelRequests.filter(r => r.status === 'open').length}</span>
-            </div>
-
-            {!hasRequestAccess ? (
-              <div className="text-center py-7 space-y-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE] px-4">
-                <Lock size={26} className="mx-auto text-[#FF4A70]" />
-                <p className="text-sm font-black text-[#2D151E]">
-                  {lang === 'fr' ? 'Accès hebdomadaire — 500 CFA' : 'Weekly access — 500 CFA'}
-                </p>
-                <p className="text-[11px] text-[#8A767E] leading-relaxed">
-                  {lang === 'fr'
-                    ? 'Conducteurs et propriétaires de véhicules : payez 500 CFA par semaine pour voir qui cherche un trajet et voyager avec vous. Accès valable 7 jours.'
-                    : 'Drivers and car owners: pay 500 CFA per week to see who is looking for a ride to travel with you. Access lasts 7 days.'}
-                </p>
-                <button
-                  type="button"
-                  onClick={handleUnlockRequestAccess}
-                  className="px-5 py-2.5 rounded-full bg-[#2D151E] text-white text-xs font-extrabold cursor-pointer flex items-center gap-1.5 mx-auto"
-                >
-                  <Wallet size={14} />
-                  {lang === 'fr' ? 'Débloquer (500 CFA)' : 'Unlock (500 CFA)'}
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {travelRequests.filter(r => r.status === 'open' && r.userId !== currentUser.id).length === 0 ? (
-                  <p className="text-center text-xs text-[#8A767E] py-6">
-                    {lang === 'fr' ? 'Aucun voyageur pour le moment.' : 'No travellers posted yet.'}
-                  </p>
-                ) : (
-                  travelRequests
-                    .filter(r => r.status === 'open' && r.userId !== currentUser.id)
-                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-                    .map((req) => (
-                      <div key={req.id} className="rounded-2xl border border-[#E5D7CE] bg-[#FAF4F0] p-3.5 space-y-2">
-                        <div className="flex items-center gap-2.5">
-                          <img src={req.userPhoto} alt={req.userName} className="w-9 h-9 rounded-full object-cover border border-[#FF4A70]/30" />
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-black text-[#2D151E] truncate">{req.userName}</p>
-                            <p className="text-[10px] text-[#8A767E] truncate">{req.fromTown} → {req.toTown}</p>
-                          </div>
-                          <span className="text-[10px] font-bold text-[#FF4A70] shrink-0">{formatMoney(req.preferredAmountCfa, currentUser)}</span>
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          <span className="px-2 py-0.5 rounded-full bg-white border border-[#E5D7CE] text-[10px] font-bold text-[#7A666F]">
-                            {lang === 'fr' ? 'Date' : 'Date'}: {req.travelDate}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full bg-white border border-[#E5D7CE] text-[10px] font-bold text-[#7A666F]">
-                            {req.hasSmallLuggage
-                              ? (lang === 'fr' ? 'Petit bagage' : 'Small luggage')
-                              : (lang === 'fr' ? 'Gros bagage' : 'Large luggage')}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full bg-white border border-[#E5D7CE] text-[10px] font-bold text-[#7A666F]">
-                            {req.escrowPlan === 'any'
-                              ? (lang === 'fr' ? 'Séquestre: au choix' : 'Escrow: driver decides')
-                              : TRAVEL_ESCROW_OPTIONS[req.escrowPlan].short}
-                          </span>
-                        </div>
-                        {req.note && <p className="text-[11px] text-[#5C454F] italic">“{req.note}”</p>}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!requireSimpleAccess()) return;
-                            setRequestForm((f) => ({ ...f, toTown: req.toTown, travelDate: req.travelDate, note: req.note || '' }));
-                            setSubTab('offer');
-                            setFeedback({
-                              type: 'success',
-                              message: lang === 'fr' ? 'Formulaire pré-rempli pour ce voyage.' : 'Offer form filled for this traveller.'
-                            });
-                          }}
-                          className="w-full py-2 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-[11px] font-extrabold cursor-pointer"
-                        >
-                          {lang === 'fr' ? 'Proposer un trajet' : 'Offer a Ride to them'}
-                        </button>
-                      </div>
-                    ))
-                )}
-              </div>
-            )}
-          </div>
+          )}
         </div>
       )}
 
