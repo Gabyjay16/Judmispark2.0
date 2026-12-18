@@ -1410,7 +1410,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
       )}
 
       {/* Sub-tabs */}
-      <div className="grid grid-cols-4 gap-1 p-1 bg-[#F2E7DF] border border-[#E5D7CE] rounded-2xl text-[11px] font-bold">
+      <div className="grid grid-cols-3 gap-1 p-1 bg-[#F2E7DF] border border-[#E5D7CE] rounded-2xl text-[11px] font-bold">
         <button
           type="button"
           onClick={() => setSubTab('find')}
