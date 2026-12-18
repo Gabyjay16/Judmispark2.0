@@ -105,14 +105,19 @@ test('online alert access is a paid 25 CFA / 7-day weekly pass', () => {
   assert.ok(shared.includes('online_alert_access: { ownerField: \'userId\', mineOnly: true }'));
 });
 
-test('chat rows have a bell toggle that charges 25 CFA on first use', () => {
+test('chat rows have a bell toggle with a first-time explanation box', () => {
   const m = read('src/components/MatchView.tsx');
   assert.ok(m.includes('BellRing') && m.includes('Bell,'));
   assert.ok(m.includes('handleToggleOnlineBell'));
-  assert.ok(m.includes('purchaseOnlineAlertAccess(currentUser.id, currentUser.walletId)'));
   assert.ok(m.includes('toggleOnlineAlertForUser(currentUser.id, user.id)'));
   assert.ok(m.includes('watchedBells.has(otherUser.id)'));
   assert.ok(m.includes('e.stopPropagation()'));
+  // first ever tap opens an explanation box, not a direct charge
+  assert.ok(m.includes('onlineBellIntroUser'));
+  assert.ok(m.includes('judmispark_online_bell_intro_seen_'));
+  assert.ok(m.includes('handlePayOnlineBellIntro'));
+  assert.ok(m.includes('Pay 25 CFA & continue') || m.includes('Payer 25 CFA et continuer'));
+  assert.ok(m.includes('purchaseOnlineAlertAccess(currentUser.id, currentUser.walletId)'));
 });
 
 test('server notifies online watchers and warns 6h before expiry', () => {

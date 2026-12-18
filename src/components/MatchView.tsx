@@ -28,7 +28,8 @@ import {
   Flame,
   UserCheck,
   Bell,
-  BellRing
+  BellRing,
+  CreditCard
 } from 'lucide-react';
 
 interface MatchViewProps {
@@ -67,27 +68,62 @@ export const MatchView: React.FC<MatchViewProps> = ({
   const [watchedBells, setWatchedBells] = useState<Set<string>>(() => {
     return new Set(storage.getOnlineAlertAccessForUser(currentUser.id)?.watchedUserIds || []);
   });
+  // The very first bell tap opens a short explanation box; paying there starts
+  // the pass, and from then on taps toggle the bell (the mechanism below).
+  const bellIntroKey = `judmispark_online_bell_intro_seen_${currentUser.id}`;
+  const [onlineBellIntroUser, setOnlineBellIntroUser] = useState<UserProfile | null>(null);
+
+  const syncWatchedBells = () => {
+    setWatchedBells(new Set(storage.getOnlineAlertAccessForUser(currentUser.id)?.watchedUserIds || []));
+  };
+
+  const handlePayOnlineBellIntro = () => {
+    const result = storage.purchaseOnlineAlertAccess(currentUser.id, currentUser.walletId);
+    if (!result.ok) {
+      setToastMessage(result.message);
+      return;
+    }
+    try { localStorage.setItem(bellIntroKey, '1'); } catch { /* ignore */ }
+    setOnlineBellIntroUser(null);
+    setToastMessage(
+      lang === 'fr'
+        ? '✅ Alertes en ligne activées pour 7 jours. Touchez la cloche pour choisir qui suivre.'
+        : '✅ Online alerts active for 7 days. Tap the bell to choose who to watch.'
+    );
+  };
 
   const handleToggleOnlineBell = (user: UserProfile) => {
     if (!storage.hasOnlineAlertAccess(currentUser.id)) {
-      const result = storage.purchaseOnlineAlertAccess(currentUser.id, currentUser.walletId);
-      if (!result.ok) {
-        setToastMessage(result.message);
+      let seenIntro = false;
+      try { seenIntro = localStorage.getItem(bellIntroKey) === '1'; } catch { /* ignore */ }
+      if (!seenIntro) {
+        // First ever tap: explain how it works before asking for payment.
+        setOnlineBellIntroUser(user);
         return;
       }
+      // Pass expired but they already know how it works: renew, then watch them.
+      const renewed = storage.purchaseOnlineAlertAccess(currentUser.id, currentUser.walletId);
+      if (!renewed.ok) {
+        setToastMessage(renewed.message);
+        return;
+      }
+      const enabled = storage.toggleOnlineAlertForUser(currentUser.id, user.id);
+      syncWatchedBells();
       setToastMessage(
         lang === 'fr'
-          ? 'Alertes en ligne activées pour 7 jours (25 CFA). Touchez à nouveau pour activer ce contact.'
-          : 'Online alerts active for 7 days (25 CFA). Tap again to watch this contact.'
+          ? 'Alertes en ligne renouvelées pour 7 jours (25 CFA).'
+          : 'Online alerts renewed for 7 days (25 CFA).'
       );
+      if (!enabled.ok) setToastMessage(enabled.message);
       return;
     }
+    // Active pass: toggle this contact's bell.
     const result = storage.toggleOnlineAlertForUser(currentUser.id, user.id);
     if (!result.ok) {
       setToastMessage(result.message);
       return;
     }
-    setWatchedBells(new Set(storage.getOnlineAlertAccessForUser(currentUser.id)?.watchedUserIds || []));
+    syncWatchedBells();
     setToastMessage(
       result.enabled
         ? (lang === 'fr' ? `🔔 Vous serez alerté quand ${user.displayName} sera en ligne.` : `🔔 You'll be notified when ${user.displayName} comes online.`)
@@ -1056,6 +1092,64 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 className="flex-1 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white shadow-md shadow-rose-600/25 transition cursor-pointer"
               >
                 {txText('Block User', 'Bloquer')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* First-time "online alert" explanation box */}
+      {onlineBellIntroUser && (
+        <div
+          className="fixed inset-0 z-[110] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setOnlineBellIntroUser(null)}
+        >
+          <div
+            className="bg-white border border-[#EFE3DB] rounded-3xl p-5 max-w-sm w-full text-center space-y-3.5 shadow-2xl animate-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-14 h-14 rounded-2xl bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/25 flex items-center justify-center mx-auto">
+              <BellRing size={26} />
+            </div>
+            <div>
+              <h3 className="text-base font-black text-[#2D151E]">
+                {txText('Know when a contact comes online', 'Sachez quand un contact est en ligne')}
+              </h3>
+              <p className="text-xs text-[#8A767E] mt-1.5 leading-relaxed text-left">
+                {txText(
+                  'Turn on the bell on any chat and we will alert you the moment that person comes online — even if the app is closed.',
+                  'Activez la cloche sur n’importe quelle discussion et nous vous alerterons dès que cette personne est en ligne — même si l’application est fermée.'
+                )}
+              </p>
+            </div>
+            <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-3 text-left space-y-1.5">
+              <p className="text-[11px] text-[#5C454F] flex items-center gap-1.5">
+                <Bell size={12} className="text-[#FF4A70] shrink-0" />
+                {txText('One payment works for ALL your chats — switch each bell on/off.', 'Un seul paiement pour TOUTES vos discussions — activez chaque cloche.')}
+              </p>
+              <p className="text-[11px] text-[#5C454F] flex items-center gap-1.5">
+                <Clock size={12} className="text-[#FF4A70] shrink-0" />
+                {txText('Valid 7 days, then resets. We warn you 6 hours before it expires.', 'Valable 7 jours, puis réinitialisé. Nous vous prévenons 6 heures avant l’expiration.')}
+              </p>
+              <p className="text-[11px] font-black text-[#2D151E] flex items-center gap-1.5">
+                <CreditCard size={12} className="text-[#FF4A70] shrink-0" />
+                {txText('Cost: 25 CFA per week', 'Coût : 25 CFA par semaine')}
+              </p>
+            </div>
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setOnlineBellIntroUser(null)}
+                className="flex-1 py-2.5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-xs font-bold text-[#2D151E] transition cursor-pointer"
+              >
+                {txText('Cancel', 'Annuler')}
+              </button>
+              <button
+                type="button"
+                onClick={handlePayOnlineBellIntro}
+                className="flex-1 py-2.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-xs font-extrabold text-white shadow-md cursor-pointer"
+              >
+                {txText('Pay 25 CFA & continue', 'Payer 25 CFA et continuer')}
               </button>
             </div>
           </div>
