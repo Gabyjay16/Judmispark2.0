@@ -1,4 +1,5 @@
 import { getWalletSession, isSameOrigin, json } from './wallet/auth/_shared.js';
+import { notifyOnlineWatchers, notifyExpiringAccesses } from './presence/_online_alerts.js';
 
 const ONLINE_WINDOW_MS = 90_000;
 
@@ -45,6 +46,13 @@ export async function onRequestPost({ request, env }) {
   const body = await request.json().catch(() => ({}));
   const page = typeof body?.page === 'string' ? body.page.trim().slice(0, 100) : '';
   try {
+    // Capture the previous last-seen time so we can tell a genuine "came
+    // online" transition from a routine 20s heartbeat.
+    const before = await env.DB.prepare(
+      'SELECT profile_json FROM wallet_auth_users WHERE account_id = ? LIMIT 1'
+    ).bind(session.account_id).first();
+    const previousLastSeenAt = parseProfile(before?.profile_json).lastSeenAt || null;
+
     if (page) {
       await env.DB.prepare(
         `UPDATE wallet_auth_users
@@ -60,6 +68,23 @@ export async function onRequestPost({ request, env }) {
           WHERE account_id = ?`
       ).bind(now, now, session.account_id).run();
     }
+
+    // Online-alert bells: notify watchers when this member comes online, and
+    // warn owners whose 25 CFA weekly pass expires within 6 hours. Fire-and-
+    // forget so a notification failure never breaks the heartbeat response.
+    void notifyOnlineWatchers(env, session.app_user_id, previousLastSeenAt);
+    let onlineIds = [];
+    try {
+      const onlineRows = await env.DB.prepare(
+        `SELECT app_user_id FROM wallet_auth_users
+          WHERE json_extract(profile_json, '$.lastSeenAt') >= ?`
+      ).bind(new Date(Date.now() - ONLINE_WINDOW_MS).toISOString()).all();
+      onlineIds = (onlineRows.results || []).map((r) => r.app_user_id);
+    } catch {
+      // Presence analytics are best-effort (e.g. minimal DB stub in tests).
+    }
+    void notifyExpiringAccesses(env, onlineIds);
+
     return json({ lastSeenAt: now });
   } catch {
     return json({ error: 'Heartbeat could not be saved.' }, 503);

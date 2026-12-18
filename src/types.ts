@@ -717,6 +717,20 @@ export interface TravelRequestAccess {
   createdAt: string;
 }
 
+// Weekly pass (25 CFA) that lets a member switch on "notify me when this
+// contact comes online" bells on every chat. `watchedUserIds` are the contacts
+// whose bells are on; `expiryWarnedAt` prevents duplicate expiry notices.
+export interface OnlineAlertAccess {
+  id: string;
+  userId: string;
+  weekStart: string;
+  expiresAt: string;
+  createdAt: string;
+  feePaidCfa: number;
+  watchedUserIds: string[];
+  expiryWarnedAt?: string;
+}
+
 export interface EscrowContract {
   id: string;
   clientId: string;
@@ -968,6 +982,8 @@ export interface InAppNotification {
     | 'travel_update'
     | 'travel_alert'
     | 'travel_route_alert'
+    | 'online_alert'
+    | 'online_alert_expiry'
     | 'job_inquiry'
     | 'job_alert'
     | 'saved_listing_alert'

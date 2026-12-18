@@ -636,6 +636,74 @@ export default function App() {
     };
   }, [isLoggedIn, currentUser.id]);
 
+  // "Notify me when a contact comes online" bells: show an in-app popup when a
+  // watched contact transitions to online. Server push covers the closed-app
+  // case via the presence heartbeat (functions/api/presence.js).
+  const onlineWatchedPrevRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser.id) return;
+    const checkOnline = () => {
+      const access = storage.getOnlineAlertAccessForUser(currentUser.id);
+      if (!access) {
+        onlineWatchedPrevRef.current = new Set();
+        return;
+      }
+      const nowOnline = new Set<string>();
+      for (const uid of access.watchedUserIds) {
+        if (!realtime.isUserOnline(uid)) continue;
+        nowOnline.add(uid);
+        if (!onlineWatchedPrevRef.current.has(uid)) {
+          const user = storage.getUsers().find((u) => u.id === uid);
+          const name = user?.displayName || 'A contact';
+          showToast(
+            lang === 'fr' ? `🔔 ${name} est maintenant en ligne` : `🔔 ${name} is now online`
+          );
+          storage.addNotification({
+            id: `notif_online_${uid}_${Date.now()}`,
+            userId: currentUser.id,
+            title: lang === 'fr' ? `${name} est en ligne` : `${name} is online`,
+            message: lang === 'fr' ? `${name} vient d’arriver en ligne.` : `${name} just came online.`,
+            type: 'online_alert',
+            relatedId: uid,
+            read: false,
+            createdAt: new Date().toISOString()
+          });
+        }
+      }
+      onlineWatchedPrevRef.current = nowOnline;
+
+      // Six hours before expiry, warn once (popup when on the app; the server
+      // sends a push for off-app owners on its heartbeat).
+      const msLeft = new Date(access.expiresAt).getTime() - Date.now();
+      if (msLeft > 0 && msLeft <= 6 * 60 * 60 * 1000 && !access.expiryWarnedAt) {
+        showToast(
+          lang === 'fr'
+            ? '⚠️ Vos alertes en ligne (25 CFA) expirent dans 6 heures.'
+            : '⚠️ Your online alerts (25 CFA) expire in 6 hours.'
+        );
+        storage.addNotification({
+          id: `notif_online_expiry_${Date.now()}`,
+          userId: currentUser.id,
+          title: lang === 'fr' ? 'Alertes en ligne bientôt expirées' : 'Online alerts expiring soon',
+          message: lang === 'fr'
+            ? 'Renouvelez pour 25 CFA afin de garder vos alertes en ligne activées.'
+            : 'Renew for 25 CFA to keep your online alerts on.',
+          type: 'online_alert_expiry',
+          read: false,
+          createdAt: new Date().toISOString()
+        });
+        storage.setOnlineAlertExpiryWarned(currentUser.id);
+      }
+    };
+    const unsub = realtime.subscribe(checkOnline);
+    const timer = setInterval(checkOnline, 15_000);
+    checkOnline();
+    return () => {
+      unsub();
+      clearInterval(timer);
+    };
+  }, [isLoggedIn, currentUser.id, lang]);
+
   // 90-second activity heartbeat & page visit duration tracking
   useEffect(() => {
     if (!isLoggedIn) return;

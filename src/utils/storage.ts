@@ -35,6 +35,7 @@ import {
   TravelRide,
   TravelRequest,
   TravelRequestAccess,
+  OnlineAlertAccess,
   RideBooking,
   TripChatMessage,
   EscrowContract,
@@ -107,6 +108,7 @@ const STORAGE_KEYS = {
   TRAVEL_RIDES: 'judmispark_travel_rides',
   TRAVEL_REQUESTS: 'judmispark_travel_requests',
   TRAVEL_REQUEST_ACCESS: 'judmispark_travel_request_access',
+  ONLINE_ALERT_ACCESS: 'judmispark_online_alert_access',
   TRAVEL_REVIEWS: 'judmispark_travel_reviews',
   PASSENGER_RATINGS: 'judmispark_passenger_ratings',
   TRAVEL_ROUTE_ALERTS: 'judmispark_travel_route_alerts',
@@ -1501,6 +1503,7 @@ class StorageManager {
       { name: 'travel_rides', key: STORAGE_KEYS.TRAVEL_RIDES, ownerField: 'driverId' },
       { name: 'travel_requests', key: STORAGE_KEYS.TRAVEL_REQUESTS, ownerField: 'userId' },
       { name: 'travel_request_access', key: STORAGE_KEYS.TRAVEL_REQUEST_ACCESS, ownerField: 'userId' },
+      { name: 'online_alert_access', key: STORAGE_KEYS.ONLINE_ALERT_ACCESS, ownerField: 'userId' },
       { name: 'ride_bookings', key: STORAGE_KEYS.RIDE_BOOKINGS, ownerField: 'passengerId', involvesMe: (item, me) => item.passengerId === me || item.driverId === me },
       { name: 'travel_reviews', key: STORAGE_KEYS.TRAVEL_REVIEWS, ownerField: 'reviewerId' },
       { name: 'passenger_ratings', key: STORAGE_KEYS.PASSENGER_RATINGS, ownerField: 'driverId' },
@@ -5257,6 +5260,93 @@ class StorageManager {
     this.setItem(STORAGE_KEYS.TRAVEL_REQUEST_ACCESS, [access, ...before]);
     this.syncCollectionDiff('travel_request_access', before, [access, ...before], 'userId');
     return { ok: true, message: 'Travel requests unlocked for 7 days.' };
+  }
+
+  // ---- "Notify me when this contact comes online" bells (25 CFA / 7 days) ----
+  getOnlineAlertAccess(): OnlineAlertAccess[] {
+    return this.getItem<OnlineAlertAccess[]>(STORAGE_KEYS.ONLINE_ALERT_ACCESS, []);
+  }
+
+  getOnlineAlertAccessForUser(userId: string): OnlineAlertAccess | null {
+    const now = Date.now();
+    return (
+      this.getOnlineAlertAccess().find(
+        (a) => a.userId === userId && new Date(a.expiresAt).getTime() > now
+      ) || null
+    );
+  }
+
+  hasOnlineAlertAccess(userId: string): boolean {
+    return this.getOnlineAlertAccessForUser(userId) !== null;
+  }
+
+  isOnlineAlertWatched(userId: string, targetUserId: string): boolean {
+    const access = this.getOnlineAlertAccessForUser(userId);
+    return Boolean(access && access.watchedUserIds.includes(targetUserId));
+  }
+
+  // Pay 25 CFA for a 7-day pass enabling online-alert bells on all chats.
+  purchaseOnlineAlertAccess(userId: string, walletId: string): { ok: boolean; message: string } {
+    if (this.hasOnlineAlertAccess(userId)) return { ok: true, message: 'Online alerts already active.' };
+    if (this.calculateAvailableBalanceCfa(userId) < 25) {
+      return { ok: false, message: 'You need at least 25 CFA in your wallet.' };
+    }
+    const now = new Date();
+    const weekStart = now.toISOString().slice(0, 10);
+    const access: OnlineAlertAccess = {
+      id: `online_alert_${userId}_${weekStart}_${Date.now()}`,
+      userId,
+      weekStart,
+      expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+      createdAt: now.toISOString(),
+      feePaidCfa: 25,
+      watchedUserIds: []
+    };
+    this.addTransaction({
+      id: `tx_online_alert_${Date.now()}`,
+      walletId,
+      userId,
+      transactionType: 'PAYMENT',
+      sparks: 0,
+      cfaAmount: 25,
+      provider: 'INTERNAL',
+      reference: `ONLINEALERT-${weekStart}`,
+      status: 'COMPLETED',
+      note: 'Online alerts: 25 CFA / 7 days',
+      createdAt: now.toISOString()
+    });
+    const before = this.getOnlineAlertAccess().filter((a) => a.userId !== userId);
+    this.setItem(STORAGE_KEYS.ONLINE_ALERT_ACCESS, [access, ...before]);
+    this.syncCollectionDiff('online_alert_access', before, [access, ...before], 'userId');
+    return { ok: true, message: 'Online alerts enabled for 7 days.' };
+  }
+
+  // Toggle a bell for one contact. Requires an active (paid, unexpired) pass.
+  toggleOnlineAlertForUser(userId: string, targetUserId: string): { ok: boolean; enabled: boolean; message: string } {
+    const access = this.getOnlineAlertAccessForUser(userId);
+    if (!access) {
+      return { ok: false, enabled: false, message: 'Online alerts require a 25 CFA weekly pass.' };
+    }
+    const enabled = !access.watchedUserIds.includes(targetUserId);
+    const updated: OnlineAlertAccess = {
+      ...access,
+      watchedUserIds: enabled
+        ? [...access.watchedUserIds, targetUserId]
+        : access.watchedUserIds.filter((id) => id !== targetUserId)
+    };
+    const all = this.getOnlineAlertAccess().map((a) => (a.id === access.id ? updated : a));
+    this.setItem(STORAGE_KEYS.ONLINE_ALERT_ACCESS, all);
+    this.syncCollectionDiff('online_alert_access', [access], [updated], 'userId');
+    return { ok: true, enabled, message: enabled ? 'Online alert on.' : 'Online alert off.' };
+  }
+
+  setOnlineAlertExpiryWarned(userId: string): void {
+    const access = this.getOnlineAlertAccessForUser(userId);
+    if (!access || access.expiryWarnedAt) return;
+    const updated = { ...access, expiryWarnedAt: new Date().toISOString() };
+    const all = this.getOnlineAlertAccess().map((a) => (a.id === access.id ? updated : a));
+    this.setItem(STORAGE_KEYS.ONLINE_ALERT_ACCESS, all);
+    this.syncCollectionDiff('online_alert_access', [access], [updated], 'userId');
   }
 
   setTravelRides(rides: TravelRide[]): void {

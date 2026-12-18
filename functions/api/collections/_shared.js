@@ -7,6 +7,7 @@ export const COLLECTIONS = {
   travel_rides: { ownerField: 'driverId' },
   travel_requests: { ownerField: 'userId' },
   travel_request_access: { ownerField: 'userId', mineOnly: true },
+  online_alert_access: { ownerField: 'userId', mineOnly: true },
   ride_bookings: { ownerField: 'passengerId', driverField: 'driverId' },
   travel_reviews: { ownerField: 'reviewerId' },
   passenger_ratings: { ownerField: 'driverId' },

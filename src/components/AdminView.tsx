@@ -26,6 +26,7 @@ import {
   Users,
   Megaphone,
   CreditCard,
+  TrendingUp,
   FileText,
   Plus,
   Bell,
@@ -60,7 +61,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
   const canReviewKyc = isSuperAdmin || Boolean(currentUser.canReviewKyc);
 
   const [activeTab, setActiveTab] = useState<
-    'finance' | 'kyc' | 'disputes' | 'users' | 'broadcasts' | 'voice_reports' | 'support' | 'ads' | 'analytics' | 'audit'
+    'finance' | 'finance_desk' | 'kyc' | 'disputes' | 'users' | 'broadcasts' | 'voice_reports' | 'support' | 'ads' | 'analytics' | 'audit'
   >(!canApprove && canBroadcast ? 'broadcasts' : !canApprove && canReviewKyc ? 'kyc' : 'finance');
 
   const [financeSubTab, setFinanceSubTab] = useState<'topups' | 'withdrawals' | 'intl_manual' | 'payment_info' | 'ledger'>('topups');
@@ -93,6 +94,22 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
   const [manualAdjDirection, setManualAdjDirection] = useState<'add' | 'deduct'>('add');
   const [manualAdjAmount, setManualAdjAmount] = useState('');
   const [manualAdjReason, setManualAdjReason] = useState('');
+
+  // Finance Desk: platform revenue + total wallet money + top-up periods
+  const [financeData, setFinanceData] = useState<{
+    revenue: { source: string; label: string; count: number; amountCfa: number }[];
+    totalRevenueCfa: number;
+    totalWalletMoneyCfa: number;
+    topups: {
+      totalCfa: number; totalCount: number; thisWeekCfa: number; lastWeekCfa: number;
+      customCfa: number; from: string; to: string;
+      recent: { id: string; amountCfa: number; provider: string; createdAt: string; userName: string }[];
+    };
+    generatedAt: string;
+  } | null>(null);
+  const [financeFrom, setFinanceFrom] = useState('');
+  const [financeTo, setFinanceTo] = useState('');
+  const [financeLoading, setFinanceLoading] = useState(false);
 
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [paymentInfo, setPaymentInfoState] = useState<PaymentInfoConfig>(storage.getPaymentInfo());
@@ -266,9 +283,27 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
     };
   }, []);
 
+  const refreshFinanceDesk = async (from?: string, to?: string) => {
+    setFinanceLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (from) params.set('from', from);
+      if (to) params.set('to', to);
+      const response = await fetch(`/api/admin/finance${params.size ? `?${params}` : ''}`, {
+        credentials: 'same-origin', cache: 'no-store'
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok && data) setFinanceData(data);
+    } catch {
+      // Finance desk data is best-effort.
+    } finally {
+      setFinanceLoading(false);
+    }
+  };
+
   useEffect(() => {
-    if (activeTab === 'kyc') void refreshKycFromServer();
-  }, [activeTab]);
+    if (activeTab === 'finance_desk') void refreshFinanceDesk(financeFrom, financeTo);
+  }, [activeTab, financeFrom, financeTo]);
 
   const handleRequestNotificationPermission = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -703,6 +738,18 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
           >
             <CreditCard size={13} />
             <span>{txText('Finances', 'Finances')} ({pendingTopUps.length + pendingWithdrawals.length})</span>
+          </button>
+        )}
+        {isSuperAdmin && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('finance_desk')}
+            className={`px-3 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'finance_desk' ? 'bg-[#FF4A70] text-white' : 'text-[#8A767E]'
+            }`}
+          >
+            <TrendingUp size={13} />
+            <span>{txText('Finance Desk', 'Bureau Financier')}</span>
           </button>
         )}
         {(canApprove || canReviewKyc) && (
@@ -1345,6 +1392,129 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                 );
               })}
             </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB: FINANCE DESK — all platform revenue + wallet totals */}
+      {activeTab === 'finance_desk' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h4 className="text-sm font-black text-[#2D151E] flex items-center gap-1.5">
+                <TrendingUp size={16} className="text-[#FF4A70]" />
+                {txText('Finance Desk', 'Bureau Financier')}
+              </h4>
+              <p className="text-[10px] text-[#8A767E] mt-0.5">
+                {txText(
+                  'Every payment to the platform is shown as Revenue. Wallet totals come from confirmed on-chain ledger data.',
+                  'Tous les paiements vers la plateforme sont affichés comme Revenu. Les totaux des portefeuilles proviennent du registre confirmé.'
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void refreshFinanceDesk(financeFrom, financeTo)}
+              className="py-1.5 px-3 rounded-full bg-[#2D151E] text-white text-[11px] font-bold cursor-pointer"
+            >
+              {financeLoading ? txText('Refreshing…', 'Actualisation…') : txText('Refresh', 'Actualiser')}
+            </button>
+          </div>
+
+          {!financeData ? (
+            <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">
+              {financeLoading ? txText('Loading finance data…', 'Chargement des données financières…') : txText('Finance data unavailable.', 'Données financières indisponibles.')}
+            </div>
+          ) : (
+            <>
+              {/* Headline cards */}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="bg-gradient-to-br from-[#FF4A70] to-[#FF874F] text-white rounded-2xl p-3.5 shadow-sm">
+                  <p className="text-[10px] font-bold opacity-90 uppercase tracking-wider">{txText('Total Revenue', 'Revenu Total')}</p>
+                  <p className="text-xl font-black mt-1">{financeData.totalRevenueCfa.toLocaleString()} <span className="text-xs font-bold">CFA</span></p>
+                  <p className="text-[10px] opacity-85 mt-1">{txText('All platform payments', 'Tous les paiements plateforme')}</p>
+                </div>
+                <div className="bg-white border border-[#EFE3DB] rounded-2xl p-3.5 shadow-sm">
+                  <p className="text-[10px] font-bold text-[#8A767E] uppercase tracking-wider">{txText('Money in All Wallets', 'Argent dans tous les portefeuilles')}</p>
+                  <p className="text-xl font-black text-[#2D151E] mt-1">{financeData.totalWalletMoneyCfa.toLocaleString()} <span className="text-xs font-bold">CFA</span></p>
+                  <p className="text-[10px] text-[#8A767E] mt-1">{txText('Confirmed ledger balance', 'Solde confirmé du registre')}</p>
+                </div>
+              </div>
+
+              {/* Top-ups by period */}
+              <div className="grid grid-cols-3 gap-2">
+                <div className="bg-white border border-[#EFE3DB] rounded-2xl p-3 text-center">
+                  <p className="text-[10px] font-bold text-[#8A767E]">{txText('Top-ups This Week', 'Dépôts cette semaine')}</p>
+                  <p className="text-sm font-black text-emerald-700 mt-1">{financeData.topups.thisWeekCfa.toLocaleString()}</p>
+                </div>
+                <div className="bg-white border border-[#EFE3DB] rounded-2xl p-3 text-center">
+                  <p className="text-[10px] font-bold text-[#8A767E]">{txText('Top-ups Last Week', 'Dépôts la semaine dernière')}</p>
+                  <p className="text-sm font-black text-[#2D151E] mt-1">{financeData.topups.lastWeekCfa.toLocaleString()}</p>
+                </div>
+                <div className="bg-white border border-[#EFE3DB] rounded-2xl p-3 text-center">
+                  <p className="text-[10px] font-bold text-[#8A767E]">{txText('All-Time Top-ups', 'Dépôts totaux')}</p>
+                  <p className="text-sm font-black text-[#2D151E] mt-1">{financeData.topups.totalCfa.toLocaleString()}</p>
+                </div>
+              </div>
+
+              {/* Custom date range */}
+              <div className="bg-white border border-[#EFE3DB] rounded-2xl p-3 space-y-2">
+                <p className="text-[11px] font-bold text-[#2D151E]">
+                  {txText('Top-ups for a given date range', 'Dépôts pour une période donnée')}
+                </p>
+                <div className="flex items-end gap-2 flex-wrap">
+                  <label className="block">
+                    <span className="block text-[10px] text-[#8A767E] mb-1">{txText('From', 'Du')}</span>
+                    <input type="date" value={financeFrom} onChange={(e) => setFinanceFrom(e.target.value)}
+                      className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs" />
+                  </label>
+                  <label className="block">
+                    <span className="block text-[10px] text-[#8A767E] mb-1">{txText('To', 'Au')}</span>
+                    <input type="date" value={financeTo} onChange={(e) => setFinanceTo(e.target.value)}
+                      className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs" />
+                  </label>
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs font-black text-emerald-700">
+                    {financeData.topups.customCfa.toLocaleString()} CFA
+                  </div>
+                </div>
+              </div>
+
+              {/* Revenue breakdown */}
+              <div className="bg-white border border-[#EFE3DB] rounded-2xl p-3 space-y-2">
+                <p className="text-[11px] font-bold text-[#2D151E]">
+                  {txText('Revenue breakdown', 'Détail du revenu')}
+                </p>
+                {financeData.revenue.map((r) => (
+                  <div key={r.source} className="flex items-center justify-between gap-2 text-xs border-b border-[#F2E7DF] pb-1.5 last:border-0">
+                    <div className="min-w-0">
+                      <p className="font-bold text-[#2D151E]">{r.label}</p>
+                      <p className="text-[10px] text-[#8A767E]">{r.count} {txText('payments', 'paiements')}</p>
+                    </div>
+                    <strong className="text-emerald-700 shrink-0">{r.amountCfa.toLocaleString()} CFA</strong>
+                  </div>
+                ))}
+              </div>
+
+              {/* Recent top-ups */}
+              <div className="bg-white border border-[#EFE3DB] rounded-2xl p-3 space-y-2">
+                <p className="text-[11px] font-bold text-[#2D151E]">
+                  {txText('Recent top-ups', 'Dépôts récents')}
+                </p>
+                {financeData.topups.recent.length === 0 ? (
+                  <p className="text-[10px] text-[#8A767E] text-center py-3">{txText('No top-ups yet.', 'Aucun dépôt pour le moment.')}</p>
+                ) : (
+                  financeData.topups.recent.slice(0, 20).map((row) => (
+                    <div key={row.id} className="flex items-center justify-between gap-2 text-xs border-b border-[#F2E7DF] pb-1.5 last:border-0">
+                      <div className="min-w-0">
+                        <p className="font-bold text-[#2D151E] truncate">{row.userName || row.id}</p>
+                        <p className="text-[10px] text-[#8A767E]">{new Date(row.createdAt).toLocaleString()} • {row.provider}</p>
+                      </div>
+                      <strong className="text-[#2D151E] shrink-0">{row.amountCfa.toLocaleString()} CFA</strong>
+                    </div>
+                  ))
+                )}
+              </div>
+            </>
           )}
         </div>
       )}

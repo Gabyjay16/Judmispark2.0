@@ -26,7 +26,9 @@ import {
   ChevronDown,
   AlertTriangle,
   Flame,
-  UserCheck
+  UserCheck,
+  Bell,
+  BellRing
 } from 'lucide-react';
 
 interface MatchViewProps {
@@ -59,6 +61,39 @@ export const MatchView: React.FC<MatchViewProps> = ({
   const [blockingTarget, setBlockingTarget] = useState<{ conv: MatchConversation; user: UserProfile } | null>(null);
   // Track seen like profiles so they stop bouncing once opened
   const [seenLikeUserIds, setSeenLikeUserIds] = useState<Set<string>>(() => new Set());
+
+  // Per-chat "notify me when they come online" bells. The 25 CFA / 7-day pass
+  // is shared across all chats; the watched-user set is mirrored from storage.
+  const [watchedBells, setWatchedBells] = useState<Set<string>>(() => {
+    return new Set(storage.getOnlineAlertAccessForUser(currentUser.id)?.watchedUserIds || []);
+  });
+
+  const handleToggleOnlineBell = (user: UserProfile) => {
+    if (!storage.hasOnlineAlertAccess(currentUser.id)) {
+      const result = storage.purchaseOnlineAlertAccess(currentUser.id, currentUser.walletId);
+      if (!result.ok) {
+        setToastMessage(result.message);
+        return;
+      }
+      setToastMessage(
+        lang === 'fr'
+          ? 'Alertes en ligne activées pour 7 jours (25 CFA). Touchez à nouveau pour activer ce contact.'
+          : 'Online alerts active for 7 days (25 CFA). Tap again to watch this contact.'
+      );
+      return;
+    }
+    const result = storage.toggleOnlineAlertForUser(currentUser.id, user.id);
+    if (!result.ok) {
+      setToastMessage(result.message);
+      return;
+    }
+    setWatchedBells(new Set(storage.getOnlineAlertAccessForUser(currentUser.id)?.watchedUserIds || []));
+    setToastMessage(
+      result.enabled
+        ? (lang === 'fr' ? `🔔 Vous serez alerté quand ${user.displayName} sera en ligne.` : `🔔 You'll be notified when ${user.displayName} comes online.`)
+        : (lang === 'fr' ? `🔕 Alerte en ligne désactivée pour ${user.displayName}.` : `🔕 Online alert off for ${user.displayName}.`)
+    );
+  };
 
   const markLikeAsSeenAndOpenProfile = (user: UserProfile) => {
     setSeenLikeUserIds(prev => {
@@ -606,6 +641,21 @@ export const MatchView: React.FC<MatchViewProps> = ({
               </button>
             ) : (
               <div className="flex flex-col items-end gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleToggleOnlineBell(otherUser);
+                  }}
+                  title={txText('Notify me when they come online (25 CFA / week)', 'M’alerter quand ils sont en ligne (25 CFA / semaine)')}
+                  className={`w-7 h-7 rounded-full flex items-center justify-center border cursor-pointer transition ${
+                    watchedBells.has(otherUser.id)
+                      ? 'bg-[#FF4A70] text-white border-[#FF4A70] shadow-sm'
+                      : 'bg-white text-[#8A767E] border-[#E5D7CE] hover:text-[#FF4A70]'
+                  }`}
+                >
+                  {watchedBells.has(otherUser.id) ? <BellRing size={13} className="fill-current" /> : <Bell size={13} />}
+                </button>
                 <span className="text-[10px] font-semibold text-[#8A767E] block">
                   {new Date(conv.lastMessageAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </span>
