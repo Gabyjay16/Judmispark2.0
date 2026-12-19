@@ -74,8 +74,26 @@ export async function onRequestGet({ request, env }) {
     }
 
     const messages = rows.map(messageReply);
+
+    // Read receipts: marking messages as read (read_at) does not change seq, so
+    // an afterSeq-only poll never sees the update. Return the ids of every read
+    // message sent by the other party so the sender can flip single ticks to
+    // double ticks live, without waiting for a full remount.
+    let readIds = [];
+    try {
+      const readResult = await env.DB.prepare(
+        `SELECT id FROM match_messages
+          WHERE conversation_id = ? AND sender_app_user_id = ? AND read_at IS NOT NULL
+          ORDER BY seq DESC LIMIT 300`
+      ).bind(conversationId, session.app_user_id).all();
+      readIds = (readResult.results || []).map((r) => r.id);
+    } catch {
+      // Read receipts are best-effort.
+    }
+
     return json({
       messages,
+      readIds,
       latestSeq: messages.length ? messages[messages.length - 1].seq : afterSeq
     });
   } catch {

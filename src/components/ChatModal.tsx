@@ -100,6 +100,38 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 
   const roomId = `match_${currentConv.id}`;
   const presence = useUserPresence(otherUser.id, roomId, otherUser.lastSeenAt, currentUser.id);
+  // D1-backed typing so "typing…" also works on the deployed app (the WS
+  // realtime server is only available in the local/dev Node server).
+  const [d1Typing, setD1Typing] = useState(false);
+  const d1TypingSentRef = useRef(false);
+  const d1TypingClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const setD1TypingIn = (conversationId: string, active: boolean) => {
+    void fetch('/api/presence', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ typingIn: active ? conversationId : '' })
+    }).catch(() => undefined);
+  };
+
+  useEffect(() => {
+    let active = true;
+    const poll = () => {
+      void fetch(`/api/presence?userId=${encodeURIComponent(otherUser.id)}`, {
+        credentials: 'same-origin', cache: 'no-store'
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: any) => {
+          if (!active) return;
+          setD1Typing(Boolean(data?.typingIn && data.typingIn === currentConv.id));
+        })
+        .catch(() => undefined);
+    };
+    const timer = setInterval(poll, 1200);
+    poll();
+    return () => { active = false; clearInterval(timer); };
+  }, [otherUser.id, currentConv.id]);
+
   const isBlocked =
     currentConv.status === 'blocked' || storage.getBlockedIds().includes(otherUser.id);
 
@@ -131,18 +163,28 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           const data = await response.json().catch(() => ({}));
           const incoming: ChatMessage[] = Array.isArray(data?.messages) ? data.messages : [];
           if (typeof data?.latestSeq === 'number') lastSeqRef.current = data.latestSeq;
-          if (!incoming.length) {
-            // A call that just ended adds a history entry without a message.
-            void loadCallHistory();
-            return;
-          }
+          const readIdSet = new Set<string>(Array.isArray(data?.readIds) ? data.readIds : []);
+
+          // Apply read receipts even when there are no new messages — read_at
+          // writes do not advance seq, so this is the only way single ticks
+          // become double ticks live on the sender's screen.
           setMessages((prev) => {
             const byId = new Map(prev.map((m) => [m.id, m]));
             for (const msg of incoming) byId.set(msg.id, msg);
+            for (const [id, msg] of byId) {
+              if (msg.senderId === currentUser.id && readIdSet.has(id) && !msg.read) {
+                byId.set(id, { ...msg, read: true });
+              }
+            }
             return [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
           });
           const localById = new Map(storage.getMessages().map((m) => [m.id, m]));
           for (const msg of incoming) localById.set(msg.id, msg);
+          for (const [id, msg] of localById) {
+            if (msg.senderId === currentUser.id && readIdSet.has(id) && !msg.read) {
+              localById.set(id, { ...msg, read: true });
+            }
+          }
           storage.setMessages([...localById.values()], { skipSync: true });
           syncConvCountsFromMessages(
             [...localById.values()]
@@ -171,6 +213,14 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   useEffect(() => {
     return () => {
       realtime.sendTyping(roomId, currentUser.id, currentUser.displayName, false);
+      if (d1TypingSentRef.current) {
+        void fetch('/api/presence', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ typingIn: '' })
+        }).catch(() => undefined);
+      }
+      if (d1TypingClearTimerRef.current) clearTimeout(d1TypingClearTimerRef.current);
     };
   }, [roomId, currentUser.id, currentUser.displayName]);
 
@@ -332,6 +382,11 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         const localOnlyMine = local.filter(m => !serverIds.has(m.id) && m.senderId === currentUser.id);
         const mergedMessages = [...serverMessages, ...localOnlyMine].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         setMessages(mergedMessages);
+        // Persist the server's authoritative `read` flags so the ticks survive
+        // a remount or an offline render (hydration alone does not carry them).
+        const allById = new Map(storage.getMessages().map((m) => [m.id, m]));
+        for (const m of mergedMessages) allById.set(m.id, m);
+        storage.setMessages([...allById.values()], { skipSync: true });
         syncConvCountsFromMessages(mergedMessages);
         void fetch('/api/match/messages', {
           method: 'POST',
@@ -471,6 +526,9 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     }
     setInlineError(null);
     realtime.sendTyping(roomId, currentUser.id, currentUser.displayName, false);
+    d1TypingSentRef.current = false;
+    if (d1TypingClearTimerRef.current) clearTimeout(d1TypingClearTimerRef.current);
+    setD1TypingIn(currentConv.id, false);
 
     // Optimistic send: use skipSync so ChatModal owns the single upload+send
     // flow and never races storage.syncChatMessageToServer.
@@ -900,14 +958,16 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               </span>
               <span
                 className={`block text-[11px] truncate mt-0.5 ${
-                  presence.isTyping
+                  presence.isTyping || d1Typing
                     ? 'text-emerald-600 font-semibold'
                     : presence.isOnline
                     ? 'text-emerald-600'
                     : 'text-[#8A767E]'
                 }`}
               >
-                {presence.statusText}
+                {presence.isTyping || d1Typing
+                  ? (lang === 'fr' ? 'écrit...' : 'typing...')
+                  : presence.statusText}
               </span>
             </span>
           </button>
@@ -1400,7 +1460,24 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 onChange={(e) => {
                   const val = e.target.value;
                   setInputText(val);
-                  realtime.sendTyping(roomId, currentUser.id, currentUser.displayName, val.trim().length > 0);
+                  const active = val.trim().length > 0;
+                  realtime.sendTyping(roomId, currentUser.id, currentUser.displayName, active);
+                  // D1 fallback for the deployed app. Send "typing" once, then
+                  // stop after 4s of inactivity (the server also auto-expires).
+                  if (active && !d1TypingSentRef.current) {
+                    d1TypingSentRef.current = true;
+                    setD1TypingIn(currentConv.id, true);
+                  } else if (!active) {
+                    d1TypingSentRef.current = false;
+                    setD1TypingIn(currentConv.id, false);
+                  }
+                  if (d1TypingClearTimerRef.current) clearTimeout(d1TypingClearTimerRef.current);
+                  if (active) {
+                    d1TypingClearTimerRef.current = setTimeout(() => {
+                      d1TypingSentRef.current = false;
+                      setD1TypingIn(currentConv.id, false);
+                    }, 4000);
+                  }
                 }}
                 placeholder={
                   selectedPhotoUrl

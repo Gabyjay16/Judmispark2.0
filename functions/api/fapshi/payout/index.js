@@ -13,6 +13,7 @@ import {
   payoutProviderHeaders,
   payoutReply
 } from '../_shared.js';
+import { getFloat, notifyAdminsFloatLow, queueMessage } from '../_payout_queue.js';
 
 const REQUEST_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -22,6 +23,7 @@ export async function onRequestPost({ request, env }) {
   }
   const session = await getWalletSession(request, env).catch(() => null);
   if (!session) return fapshiJson({ error: 'Sign in to your wallet before requesting a withdrawal.' }, 401);
+  const lang = session.user?.preferredLanguage === 'fr' ? 'fr' : 'en';
   if (!fapshiPayoutEnabled(env)) {
     return fapshiJson({ error: 'Mobile money withdrawals are not configured or have been disabled by the server.' }, 503);
   }
@@ -120,6 +122,30 @@ export async function onRequestPost({ request, env }) {
       return fapshiJson({ error: 'Insufficient confirmed wallet balance for this withdrawal.' }, 400);
     }
 
+    // If the admin-managed payout float cannot cover this withdrawal, keep the
+    // request as PROCESSING (funds already held by the insert above), tell the
+    // user it may take up to an hour, and alert admins to top up the payout
+    // account. It will be sent automatically once float is restored.
+    const float = await getFloat(env);
+    if (float < netCfa) {
+      await env.DB.prepare(
+        `UPDATE fapshi_payouts SET status = 'PROCESSING', provider_message = ?, updated_at = ?
+          WHERE id = ? AND account_id = ?`
+      ).bind('Queued: awaiting payout account float', new Date().toISOString(), payoutId, session.account_id).run();
+      void notifyAdminsFloatLow(env, { id: payoutId, netCfa });
+      return fapshiJson({
+        payoutId,
+        status: 'PROCESSING',
+        processing: true,
+        message: queueMessage(netCfa, lang),
+        grossCfa,
+        feeCfa,
+        netCfa,
+        phone,
+        medium: medium || undefined
+      }, 202);
+    }
+
     const baseUrl = fapshiPayoutBaseUrl(env);
     let response;
     try {
@@ -187,6 +213,11 @@ export async function onRequestPost({ request, env }) {
       payoutId,
       session.account_id
     ).run();
+    // Consume the float that actually funded this payout.
+    await env.DB.prepare(
+      `UPDATE payout_float SET balance_cfa = MAX(0, balance_cfa - ?), updated_at = ?
+        WHERE id = 'primary'`
+    ).bind(netCfa, new Date().toISOString()).run().catch(() => undefined);
 
     return fapshiJson({
       payoutId,

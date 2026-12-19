@@ -29,7 +29,13 @@ export async function onRequestGet({ request, env }) {
     const lastSeenAt = typeof profile.lastSeenAt === 'string' ? profile.lastSeenAt : null;
     const lastSeenMs = lastSeenAt ? new Date(lastSeenAt).getTime() : NaN;
     const isOnline = Number.isFinite(lastSeenMs) && Date.now() - lastSeenMs < ONLINE_WINDOW_MS;
-    return json({ userId, lastSeenAt, isOnline });
+    // D1-backed typing state so "typing…" works on the deployed app, where the
+    // WebSocket realtime server is not available. Auto-expire after 8s.
+    const rawTyping = profile.typingIn;
+    const typingAt = typeof profile.typingAt === 'string' ? Date.parse(profile.typingAt) : NaN;
+    const typingIn = typeof rawTyping === 'string' && rawTyping &&
+      Number.isFinite(typingAt) && Date.now() - typingAt < 8000 ? rawTyping : '';
+    return json({ userId, lastSeenAt, isOnline, typingIn });
   } catch {
     return json({ error: 'Presence is temporarily unavailable.' }, 503);
   }
@@ -45,6 +51,8 @@ export async function onRequestPost({ request, env }) {
   const now = new Date().toISOString();
   const body = await request.json().catch(() => ({}));
   const page = typeof body?.page === 'string' ? body.page.trim().slice(0, 100) : '';
+  const hasTyping = Object.prototype.hasOwnProperty.call(body || {}, 'typingIn');
+  const typingIn = typeof body?.typingIn === 'string' ? body.typingIn.trim().slice(0, 200) : '';
   try {
     // Capture the previous last-seen time so we can tell a genuine "came
     // online" transition from a routine 20s heartbeat.
@@ -67,6 +75,14 @@ export async function onRequestPost({ request, env }) {
                 updated_at = ?
           WHERE account_id = ?`
       ).bind(now, now, session.account_id).run();
+    }
+    // Persist typing state on the same row when supplied (set/stop typing).
+    if (hasTyping) {
+      await env.DB.prepare(
+        `UPDATE wallet_auth_users
+            SET profile_json = json_set(COALESCE(profile_json, '{}'), '$.typingIn', ?, '$.typingAt', ?)
+          WHERE account_id = ?`
+      ).bind(typingIn, typingIn ? now : '', session.account_id).run();
     }
 
     // Online-alert bells: notify watchers when this member comes online, and

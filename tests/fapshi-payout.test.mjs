@@ -97,6 +97,7 @@ test('payout holds D1 funds and sends the net amount to Fapshi', async () => {
           async first() {
             if (sql.includes('FROM wallet_sessions')) return sessionRow();
             if (sql.includes('SELECT attempts')) return { attempts: 1 };
+            if (sql.includes('FROM payout_float')) return { balance_cfa: 100000 };
             if (sql.includes('FROM fapshi_payouts') && sql.includes('client_request_id = ?')) return null;
             return null;
           },

@@ -172,16 +172,17 @@ export async function onRequestPost({ request, env }) {
       ).all().catch(() => ({ results: [] }));
       for (const agentRow of agents.results || []) {
         if (agentRow.app_user_id === session.app_user_id) continue;
+        const senderName = session.user?.displayName || 'A user';
         await notifyUser(env, agentRow.app_user_id, {
-          title: session.user?.displayName || 'Member',
-          senderName: session.user?.displayName || 'Member',
-          preview: `💬 ${preview}`,
-          body: `💬 ${preview}`,
-          fullBody: preview,
+          title: `Support message from ${senderName}`,
+          senderName,
+          preview: `A user is messaging platform admin: ${preview}`,
+          body: `A user is messaging platform admin: ${preview}`,
+          fullBody: `A user (${senderName}) sent a support message: ${preview}`,
           conversationId: threadUserId,
           tag: `support-${threadUserId}`,
           type: 'admin_support',
-          url: '/?tab=admin'
+          url: '/?tab=admin&supportThread=' + encodeURIComponent(threadUserId)
         }).catch(() => undefined);
       }
     }

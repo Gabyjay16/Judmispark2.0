@@ -1077,16 +1077,35 @@ class StorageManager {
       if (!response.ok) return;
       const data = await response.json().catch(() => ({}));
       if (!Array.isArray(data?.notifications) || !data.notifications.length) return;
-      const serverNotifs: InAppNotification[] = data.notifications.map((row: any) => ({
-        id: row.id,
-        userId: me,
-        title: row.senderName || row.title || 'JudmiSpark',
-        message: row.fullBody || row.body || '',
-        type: row.type === 'message' ? 'message' : row.type === 'call' || row.type === 'call_missed' ? 'call' : 'match',
-        relatedId: row.conversationId || '',
-        read: Boolean(row.readAt),
-        createdAt: row.createdAt
-      }));
+      // Preserve the server type so support/wallet/system notifications reach
+      // their dedicated handlers instead of all becoming generic "match" rows.
+      const knownTypes = new Set([
+        'match', 'message', 'call', 'voice_requirement', 'talk_reply', 'linkup_reply',
+        'event_join', 'spark_received', 'spark_gift', 'withdrawal_status', 'wallet_topup',
+        'wallet_update', 'admin_alert', 'premium_unlocked', 'kyc_status', 'escrow_update',
+        'travel_update', 'travel_alert', 'travel_route_alert', 'online_alert',
+        'online_alert_expiry', 'job_inquiry', 'job_alert', 'saved_listing_alert',
+        'savings_invite', 'allowance_due', 'allowance_request', 'admin_support',
+        'admin_welcome', 'welcome', 'broadcast', 'page_message', 'system'
+      ]);
+      const serverNotifs: InAppNotification[] = data.notifications.map((row: any) => {
+        const t = String(row.type || '');
+        const type = t === 'call_missed'
+          ? 'call'
+          : knownTypes.has(t)
+            ? (t as InAppNotification['type'])
+            : 'match';
+        return {
+          id: row.id,
+          userId: me,
+          title: row.senderName || row.title || 'JudmiSpark',
+          message: row.fullBody || row.body || '',
+          type,
+          relatedId: row.conversationId || '',
+          read: Boolean(row.readAt),
+          createdAt: row.createdAt
+        };
+      });
       const local = this.getNotifications();
       // Merge, never blindly replace: server rows are the cross-device
       // truth, BUT a locally read notification stays read (read on either

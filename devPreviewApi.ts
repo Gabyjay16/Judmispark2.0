@@ -513,6 +513,13 @@ export function createDevPreviewRouter(): Router {
         const idx = messages.findIndex((m) => m.id === body.messageId && m.senderId === user.id);
         if (idx >= 0) messages.splice(idx, 1);
       }
+      if (body.action === 'read' && body.conversationId) {
+        // Mark messages addressed to the reader as read so the sender sees
+        // double ticks (matches the production D1 handler).
+        for (const m of messages) {
+          if (m.conversationId === body.conversationId && m.receiverId === user.id) m.read = true;
+        }
+      }
       return res.json({ ok: true });
     }
     const receiverId = String(body.withUserId || body.receiverId || '');

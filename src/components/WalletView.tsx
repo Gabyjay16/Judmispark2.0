@@ -1424,7 +1424,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
       payoutRequestIds.current.delete(requestedWithdrawCfa);
       setFeedback({
         type: 'success',
-        message: lang === 'fr'
+        message: data?.processing && data?.message
+          ? data.message
+          : lang === 'fr'
           ? `Retrait de ${formatMoney(Number(data.netCfa) || netWithdrawCfa, currentUser)} envoyé à ${normalizedWithdrawPhone}. Statut : ${data.status || 'PENDING'}.`
           : `Withdrawal of ${formatMoney(Number(data.netCfa) || netWithdrawCfa, currentUser)} submitted to ${normalizedWithdrawPhone}. Status: ${data.status || 'PENDING'}.`
       });
@@ -3002,7 +3004,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
             ) : (
               <div className="space-y-2">
                 {payoutHistory.map((item) => {
-                  const pending = ['CREATING', 'CREATED', 'PENDING', 'UNKNOWN'].includes(item.status);
+                  const pending = ['CREATING', 'CREATED', 'PENDING', 'UNKNOWN', 'PROCESSING'].includes(item.status);
                   const failed = ['FAILED', 'CREATE_FAILED', 'EXPIRED'].includes(item.status);
                   return (
                     <div
@@ -3029,7 +3031,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
                               : 'bg-amber-100 text-amber-800'
                           }`}
                         >
-                          {item.status === 'EXPIRED' ? 'FAILED' : item.status}
+                          {item.status === 'EXPIRED'
+                            ? 'FAILED'
+                            : item.status === 'PROCESSING'
+                            ? (lang === 'fr' ? 'EN COURS (≤1h)' : 'PROCESSING (≤1h)')
+                            : item.status}
                         </span>
                         {pending && (
                           <button

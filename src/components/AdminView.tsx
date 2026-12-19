@@ -52,9 +52,10 @@ import {
 interface AdminViewProps {
   currentUser: UserProfile;
   onExitAdmin: () => void;
+  initialSupportThread?: { userId: string; userName: string } | null;
 }
 
-export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }) => {
+export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin, initialSupportThread }) => {
   const isSuperAdmin = currentUser.role === 'admin';
   const canApprove = storage.canUserApproveWallets(currentUser);
   const canBroadcast = isSuperAdmin || Boolean(currentUser.canSendBroadcasts);
@@ -110,6 +111,11 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
   const [financeFrom, setFinanceFrom] = useState('');
   const [financeTo, setFinanceTo] = useState('');
   const [financeLoading, setFinanceLoading] = useState(false);
+  const [payoutQueue, setPayoutQueue] = useState<{
+    floatCfa: number; updatedAt: string | null;
+    queued: { id: string; userId: string; netCfa: number; phone: string; medium: string; recipientName: string; status: string; createdAt: string }[];
+  } | null>(null);
+  const [floatAmount, setFloatAmount] = useState('');
 
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [paymentInfo, setPaymentInfoState] = useState<PaymentInfoConfig>(storage.getPaymentInfo());
@@ -301,8 +307,58 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
     }
   };
 
+  // Deep link from a support notification: open the Support Inbox and the
+  // specific member thread so the admin sees who messaged them immediately.
   useEffect(() => {
-    if (activeTab === 'finance_desk') void refreshFinanceDesk(financeFrom, financeTo);
+    if (!initialSupportThread?.userId) return;
+    setActiveTab('support');
+    setActiveSupportThread({
+      userId: initialSupportThread.userId,
+      userName: initialSupportThread.userName || storage.getUsers().find((u) => u.id === initialSupportThread.userId)?.displayName || 'Member'
+    });
+  }, [initialSupportThread?.userId]);
+
+  const refreshPayoutQueue = async () => {
+    try {
+      const response = await fetch('/api/admin/payouts', { credentials: 'same-origin', cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok && data) setPayoutQueue(data);
+    } catch {
+      // best effort
+    }
+  };
+
+  const handleTopUpFloat = async () => {
+    const amountCfa = Math.round(Number(floatAmount) || 0);
+    if (amountCfa <= 0) {
+      setBanner({ type: 'error', message: txText('Enter an amount to add to the payout account.', 'Entrez un montant à ajouter.') });
+      return;
+    }
+    try {
+      const response = await fetch('/api/admin/payouts', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amountCfa })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data?.error || 'Could not add float');
+      setFloatAmount('');
+      setBanner({
+        type: 'success',
+        message: txText(`Payout float topped up; ${data.sent || 0} queued withdrawal(s) sent automatically.`, `Float rechargé ; ${data.sent || 0} retrait(s) envoyés automatiquement.`)
+      });
+      void refreshPayoutQueue();
+      void refreshFinanceDesk(financeFrom, financeTo);
+    } catch (e: any) {
+      setBanner({ type: 'error', message: e?.message || 'Could not top up the payout account.' });
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'finance_desk') {
+      void refreshFinanceDesk(financeFrom, financeTo);
+      void refreshPayoutQueue();
+    }
   }, [activeTab, financeFrom, financeTo]);
 
   const handleRequestNotificationPermission = async () => {
@@ -1493,6 +1549,53 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin }
                     <strong className="text-emerald-700 shrink-0">{r.amountCfa.toLocaleString()} CFA</strong>
                   </div>
                 ))}
+              </div>
+
+              {/* Fapshi payout float + queued withdrawals */}
+              <div className="bg-white border border-[#EFE3DB] rounded-2xl p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <p className="text-[11px] font-bold text-[#2D151E]">
+                    {txText('Fapshi Payout Account', 'Compte Payout Fapshi')}
+                  </p>
+                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                    {(payoutQueue?.floatCfa || 0).toLocaleString()} CFA
+                  </span>
+                </div>
+                <p className="text-[10px] text-[#8A767E] leading-relaxed">
+                  {txText(
+                    'When a withdrawal is requested and this float is short, the payout is marked PROCESSING (user is told it may take up to 1 hour) and you are alerted. After adding money here, queued payouts are sent to the user’s MoMo automatically.',
+                    'Lorsqu’un retrait est demandé et que ce solde est insuffisant, le paiement est marqué EN COURS (l’utilisateur est informé que cela peut prendre 1 heure) et vous êtes alerté. Après avoir ajouté de l’argent, les retraits en attente sont envoyés automatiquement.'
+                  )}
+                </p>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number" min={1} step={100}
+                    value={floatAmount}
+                    onChange={(e) => setFloatAmount(e.target.value)}
+                    placeholder={txText('Amount to add (CFA)', 'Montant à ajouter (CFA)')}
+                    className="flex-1 bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleTopUpFloat()}
+                    className="py-2 px-4 rounded-full bg-[#2D151E] text-white text-[11px] font-bold cursor-pointer shrink-0"
+                  >
+                    {txText('Add & Send', 'Ajouter et envoyer')}
+                  </button>
+                </div>
+                {(payoutQueue?.queued || []).length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <p className="text-[10px] font-bold text-[#8A767E]">
+                      {txText('Queued withdrawals (processing)', 'Retraits en attente (en cours)')}
+                    </p>
+                    {payoutQueue!.queued.map((q) => (
+                      <div key={q.id} className="flex items-center justify-between gap-2 text-[11px] border-b border-[#F2E7DF] pb-1 last:border-0">
+                        <span className="text-[#2D151E] truncate">{q.recipientName || q.phone}</span>
+                        <span className="font-bold text-amber-700 shrink-0">{q.netCfa.toLocaleString()} CFA</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Recent top-ups */}

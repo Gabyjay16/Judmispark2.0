@@ -153,6 +153,9 @@ export default function App() {
   const [isReferralPromoOpen, setIsReferralPromoOpen] = useState(false);
   const [isKYCOpen, setIsKYCOpen] = useState(false);
   const [isSupportChatOpen, setIsSupportChatOpen] = useState(false);
+  // Set when an admin taps a "user messaging admin" support notification, so
+  // AdminView opens the Support Inbox with that member's thread.
+  const [adminSupportThread, setAdminSupportThread] = useState<{ userId: string; userName: string } | null>(null);
   const [activeChat, setActiveChat] = useState<{
     conversation: MatchConversation;
     otherUser: UserProfile;
@@ -942,6 +945,7 @@ export default function App() {
           notif.relatedId &&
           notif.relatedId !== currentUser.id
         ) {
+          setAdminSupportThread({ userId: notif.relatedId!, userName: notif.title || 'Member' });
           setActiveTab('admin');
         } else {
           setIsSupportChatOpen(true);
@@ -1434,7 +1438,11 @@ export default function App() {
         )}
 
         {activeTab === 'admin' && (
-          <AdminView currentUser={currentUser} onExitAdmin={() => setActiveTab('profile')} />
+          <AdminView
+            currentUser={currentUser}
+            onExitAdmin={() => { setAdminSupportThread(null); setActiveTab('profile'); }}
+            initialSupportThread={adminSupportThread}
+          />
         )}
       </main>
 
