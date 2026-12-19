@@ -114,7 +114,11 @@ test('payout holds D1 funds and sends the net amount to Fapshi', async () => {
   const originalFetch = globalThis.fetch;
   let providerBody = null;
   globalThis.fetch = async (url, options) => {
-    assert.match(String(url), /sandbox\.fapshi\.com\/payout$/);
+    const u = String(url);
+    if (u.endsWith('/balance')) {
+      return { ok: true, async json() { return { service: 'payout', balance: 100000, currency: 'XAF' }; } };
+    }
+    assert.match(u, /sandbox\.fapshi\.com\/payout$/);
     assert.equal(options.method, 'POST');
     providerBody = JSON.parse(options.body);
     return {

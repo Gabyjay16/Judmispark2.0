@@ -68,3 +68,19 @@ test('withdrawal queues as PROCESSING with a 1-hour notice and auto-sends after 
   const mig = read('migrations/0020_payout_float.sql');
   assert.ok(mig.includes('payout_float'));
 });
+
+test('payout float comes from the real Fapshi GET /balance API', () => {
+  const q = read('functions/api/fapshi/_payout_queue.js');
+  assert.ok(q.includes("`${baseUrl}/balance`"), 'queries GET /balance');
+  assert.ok(q.includes('payoutProviderHeaders(env)'), 'uses payout apiuser/apikey headers');
+  assert.ok(q.includes('typeof data.balance !== \'number\''), 'parses response.balance');
+  assert.ok(q.includes('BALANCE_TTL_MS'), 'caches the real balance briefly');
+  assert.ok(q.includes('force'), 'supports force refresh');
+  const a = read('functions/api/admin/payouts.js');
+  assert.ok(a.includes('getFloat(env, force)'), 'admin action force-refreshes the real balance');
+  assert.ok(a.includes('getFloat(env)'), 'GET shows the real balance');
+  const app = read('src/App.tsx');
+  assert.ok(app.includes("JSON.stringify({ auto: true })"), 'admins auto-process the queue every poll');
+  const av = read('src/components/AdminView.tsx');
+  assert.ok(av.includes('Refresh balance & send queued') || av.includes('Actualiser le solde et envoyer'));
+});

@@ -571,6 +571,17 @@ export default function App() {
       void storage.hydrateMarketplace();
       void storage.hydrateJobInquiries();
       void storage.hydrateAdminTools();
+      // Admins: auto-send queued payouts as soon as the Fapshi payout balance
+      // can cover them — the admin funds Fapshi externally, the app detects it.
+      if (storage.canUserApproveWallets(currentUser)) {
+        void fetch('/api/admin/payouts', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ auto: true })
+        }).then((r) => r.json().catch(() => ({})))
+          .then((data: any) => { if (data?.sent > 0) void storage.hydrateAdminTools(); })
+          .catch(() => undefined);
+      }
     };
     const interval = setInterval(refresh, 20_000);
     const onVisible = () => {

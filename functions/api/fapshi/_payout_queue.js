@@ -9,27 +9,45 @@ import {
 } from './_shared.js';
 
 const QUEUE_WINDOW_MS = 60 * 60 * 1000; // tell the user "up to 1 hour"
+const BALANCE_TTL_MS = 30_000;
 
-export async function getFloat(env) {
+// Query Fapshi's real payout-service balance (GET /balance with payout
+// credentials). Cached in D1 for BALANCE_TTL_MS so we don't hit the provider on
+// every request; on any provider failure we fall back to the last known value.
+export async function getFloat(env, force = false) {
+  let cached = 0;
+  let cachedAt = 0;
   try {
     const row = await env.DB.prepare(
-      'SELECT balance_cfa FROM payout_float WHERE id = ?'
+      'SELECT balance_cfa, updated_at FROM payout_float WHERE id = ?'
     ).bind('primary').first();
-    return Math.max(0, Number(row?.balance_cfa || 0));
+    cached = Math.max(0, Number(row?.balance_cfa || 0));
+    cachedAt = row?.updated_at ? Date.parse(row.updated_at) : 0;
   } catch {
-    return 0;
+    // No cached row yet.
   }
-}
+  const baseUrl = fapshiPayoutBaseUrl(env);
+  if (!baseUrl || !env.FAPSHI_PAYOUT_API_USER || !env.FAPSHI_PAYOUT_API_KEY) return cached;
+  if (!force && Number.isFinite(cachedAt) && cachedAt && Date.now() - cachedAt < BALANCE_TTL_MS) return cached;
 
-export async function addFloat(env, amountCfa) {
-  const amount = Math.max(0, Math.round(Number(amountCfa) || 0));
-  const row = await env.DB.prepare('SELECT balance_cfa FROM payout_float WHERE id = ?').bind('primary').first();
-  const next = Math.max(0, Number(row?.balance_cfa || 0)) + amount;
-  await env.DB.prepare(
-    `INSERT INTO payout_float (id, balance_cfa, updated_at) VALUES ('primary', ?, ?)
-     ON CONFLICT(id) DO UPDATE SET balance_cfa = excluded.balance_cfa, updated_at = excluded.updated_at`
-  ).bind(next, new Date().toISOString()).run();
-  return next;
+  try {
+    const response = await fetch(`${baseUrl}/balance`, {
+      method: 'GET',
+      headers: payoutProviderHeaders(env)
+    });
+    if (!response.ok) return cached;
+    const data = await response.json().catch(() => null);
+    if (!data || typeof data.balance !== 'number') return cached;
+    const balance = Math.max(0, Math.round(data.balance));
+    // Persist as the new cached value with a fresh timestamp.
+    await env.DB.prepare(
+      `INSERT INTO payout_float (id, balance_cfa, updated_at) VALUES ('primary', ?, ?)
+       ON CONFLICT(id) DO UPDATE SET balance_cfa = excluded.balance_cfa, updated_at = excluded.updated_at`
+    ).bind(balance, new Date().toISOString()).run().catch(() => undefined);
+    return balance;
+  } catch {
+    return cached;
+  }
 }
 
 export async function notifyAdminsFloatLow(env, payout) {

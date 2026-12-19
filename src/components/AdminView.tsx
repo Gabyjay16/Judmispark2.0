@@ -115,7 +115,6 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin, 
     floatCfa: number; updatedAt: string | null;
     queued: { id: string; userId: string; netCfa: number; phone: string; medium: string; recipientName: string; status: string; createdAt: string }[];
   } | null>(null);
-  const [floatAmount, setFloatAmount] = useState('');
 
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [paymentInfo, setPaymentInfoState] = useState<PaymentInfoConfig>(storage.getPaymentInfo());
@@ -328,29 +327,26 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin, 
     }
   };
 
-  const handleTopUpFloat = async () => {
-    const amountCfa = Math.round(Number(floatAmount) || 0);
-    if (amountCfa <= 0) {
-      setBanner({ type: 'error', message: txText('Enter an amount to add to the payout account.', 'Entrez un montant à ajouter.') });
-      return;
-    }
+  const handleCheckPayoutBalance = async () => {
     try {
       const response = await fetch('/api/admin/payouts', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amountCfa })
+        body: JSON.stringify({ forceRefresh: true })
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data?.error || 'Could not add float');
-      setFloatAmount('');
+      if (!response.ok) throw new Error(data?.error || 'Could not refresh the payout balance');
       setBanner({
         type: 'success',
-        message: txText(`Payout float topped up; ${data.sent || 0} queued withdrawal(s) sent automatically.`, `Float rechargé ; ${data.sent || 0} retrait(s) envoyés automatiquement.`)
+        message: txText(
+          `Fapshi balance ${Number(data.floatCfa || 0).toLocaleString()} CFA; ${data.sent || 0} queued withdrawal(s) sent automatically.`,
+          `Solde Fapshi ${Number(data.floatCfa || 0).toLocaleString()} CFA ; ${data.sent || 0} retrait(s) envoyés automatiquement.`
+        )
       });
       void refreshPayoutQueue();
       void refreshFinanceDesk(financeFrom, financeTo);
     } catch (e: any) {
-      setBanner({ type: 'error', message: e?.message || 'Could not top up the payout account.' });
+      setBanner({ type: 'error', message: e?.message || 'Could not refresh the payout balance.' });
     }
   };
 
@@ -1563,24 +1559,17 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin, 
                 </div>
                 <p className="text-[10px] text-[#8A767E] leading-relaxed">
                   {txText(
-                    'When a withdrawal is requested and this float is short, the payout is marked PROCESSING (user is told it may take up to 1 hour) and you are alerted. After adding money here, queued payouts are sent to the user’s MoMo automatically.',
-                    'Lorsqu’un retrait est demandé et que ce solde est insuffisant, le paiement est marqué EN COURS (l’utilisateur est informé que cela peut prendre 1 heure) et vous êtes alerté. Après avoir ajouté de l’argent, les retraits en attente sont envoyés automatiquement.'
+                    'Live balance of your Fapshi payout service (GET /balance). Fund it in the Fapshi dashboard/app (transfer from collections or top up) — the app cannot move money between services. When a withdrawal is requested and this balance is short, it is marked PROCESSING (user is told up to 1 hour) and you are alerted. Once you fund Fapshi, queued payouts are sent automatically.',
+                    'Solde en direct de votre service Fapshi payout (GET /balance). Alimentez-le depuis le tableau de bord Fapshi (transfert depuis collections ou recharge) — l’application ne peut pas transférer d’argent entre services. Lorsqu’un retrait est demandé et que ce solde est insuffisant, il est marqué EN COURS (l’utilisateur est informé d’un délai d’1 heure) et vous êtes alerté. Une fois Fapshi alimenté, les retraits en attente sont envoyés automatiquement.'
                   )}
                 </p>
                 <div className="flex items-center gap-2">
-                  <input
-                    type="number" min={1} step={100}
-                    value={floatAmount}
-                    onChange={(e) => setFloatAmount(e.target.value)}
-                    placeholder={txText('Amount to add (CFA)', 'Montant à ajouter (CFA)')}
-                    className="flex-1 bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2 text-xs"
-                  />
                   <button
                     type="button"
-                    onClick={() => void handleTopUpFloat()}
-                    className="py-2 px-4 rounded-full bg-[#2D151E] text-white text-[11px] font-bold cursor-pointer shrink-0"
+                    onClick={() => void handleCheckPayoutBalance()}
+                    className="py-2 px-4 rounded-full bg-[#2D151E] text-white text-[11px] font-bold cursor-pointer"
                   >
-                    {txText('Add & Send', 'Ajouter et envoyer')}
+                    {txText('Refresh balance & send queued', 'Actualiser le solde et envoyer')}
                   </button>
                 </div>
                 {(payoutQueue?.queued || []).length > 0 && (

@@ -2,7 +2,7 @@
 // Adding float automatically sends every PROCESSING payout whose funds are
 // still verifiably held in the user's wallet — no manual per-payout action.
 import { getWalletSession, isSameOrigin, json, readJson } from '../wallet/auth/_shared.js';
-import { addFloat, getFloat, initiatePayout, notifyUserPayout } from '../fapshi/_payout_queue.js';
+import { getFloat, initiatePayout, notifyUserPayout } from '../fapshi/_payout_queue.js';
 
 function isAdmin(session) {
   const u = session?.user || {};
@@ -14,16 +14,15 @@ export async function onRequestGet({ request, env }) {
   if (!session) return json({ error: 'Sign in.' }, 401);
   if (!isAdmin(session)) return json({ error: 'Admin access required.' }, 403);
   try {
-    const [floatRow, queue] = await Promise.all([
-      env.DB.prepare('SELECT balance_cfa, updated_at FROM payout_float WHERE id = ?').bind('primary').first().catch(() => null),
+    const [floatCfa, queue] = await Promise.all([
+      getFloat(env),
       env.DB.prepare(
         `SELECT id, app_user_id, net_cfa, phone, medium, recipient_name, external_id, status, created_at
            FROM fapshi_payouts WHERE status = 'PROCESSING' ORDER BY created_at ASC LIMIT 100`
       ).all().catch(() => ({ results: [] }))
     ]);
     return json({
-      floatCfa: Math.max(0, Number(floatRow?.balance_cfa || 0)),
-      updatedAt: floatRow?.updated_at || null,
+      floatCfa,
       queued: (queue.results || []).map((r) => ({
         id: r.id, userId: r.app_user_id, netCfa: Number(r.net_cfa), phone: r.phone,
         medium: r.medium, recipientName: r.recipient_name, externalId: r.external_id,
@@ -46,11 +45,12 @@ export async function onRequestPost({ request, env }) {
   const parsed = await readJson(request, 16_384);
   if (parsed.error) return json({ error: parsed.error }, 400);
   const body = parsed.value || {};
-  const amountCfa = Math.round(Number(body.amountCfa) || 0);
+  const force = body.forceRefresh === true || body.auto === true;
 
   try {
-    if (amountCfa > 0) await addFloat(env, amountCfa);
-    const float = await getFloat(env);
+    // The admin funds the Fapshi payout service externally (dashboard/app);
+    // the app reads the REAL balance and sends queued payouts automatically.
+    const float = await getFloat(env, force);
 
     const queued = await env.DB.prepare(
       `SELECT * FROM fapshi_payouts WHERE status = 'PROCESSING' ORDER BY created_at ASC LIMIT 100`
