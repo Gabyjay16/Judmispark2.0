@@ -181,10 +181,14 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
     // Server folds several messages from one chat into a single notification
     // whose body ends with "+N other messages" (WhatsApp-style). Count those
     // extra messages so the badge still shows the real number of new messages.
-    const foldedExtra = notif.type === 'message'
+    const isChat = ['message', 'page_message', 'job_inquiry', 'admin_support', 'travel_update', 'talk_reply'].includes(notif.type);
+    const foldedExtra = isChat
       ? Number(String(notif.message || '').match(/\+(\d+) other messages?/)?.[1] || 0)
       : 0;
-    const extraMessages = foldedExtra + Math.max(0, group.unreadCount - 1);
+    // The server already folds chat messages into one row, so group.unreadCount
+    // is 1 for chats; use the server's +N count and only add local extras when
+    // there is no server count.
+    const extraMessages = foldedExtra > 0 ? foldedExtra : Math.max(0, group.unreadCount - 1);
     return (
       <button
         key={group.key}
@@ -212,13 +216,13 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
               {timeAgoLabel(notif.createdAt, isFr)}
             </span>
           </span>
-          <span className={`block text-xs leading-snug line-clamp-2 mt-0.5 ${unread ? 'text-[#5C454F] font-medium' : 'text-[#8A767E]'}`}>
+          <span className={`block text-xs leading-snug ${isChat ? 'line-clamp-4' : 'line-clamp-2'} mt-0.5 ${unread ? 'text-[#5C454F] font-medium' : 'text-[#8A767E]'}`}>
             {notif.message}
           </span>
-          {unread && (extraMessages > 0 || group.unreadCount > 1) && (
+          {unread && (extraMessages > 0 || (!isChat && group.unreadCount > 1)) && (
             <span className="inline-flex items-center mt-1.5 text-[10px] font-bold text-rose-600 bg-rose-100/80 border border-rose-200 rounded-full px-2 py-0.5">
-              +{Math.max(extraMessages, group.unreadCount)}
-              {notif.type === 'message' ? txText(' messages', ' messages') : ''}
+              +{Math.max(extraMessages, group.unreadCount - 1)}
+              {isChat ? txText(' messages', ' messages') : ''}
               {notif.type === 'call' ? txText(' calls', ' appels') : ''}
             </span>
           )}

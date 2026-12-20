@@ -1,6 +1,6 @@
 // Service Worker for JudmiSpark PWA & background notifications
 
-const CACHE_VERSION = 'jp-v3'; // bump on every fetch-strategy change
+const CACHE_VERSION = 'jp-v4'; // bump on every fetch-strategy change
 const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/sw.js',
   '/pwa-192x192.png', '/pwa-512x512.png', '/favicon.ico'];
 
@@ -97,12 +97,10 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  // Collapsed: first message + "+N other messages". Expanding the notification
-  // reveals the remaining messages listed below.
-  const extraMessages = Array.isArray(data.messages) ? data.messages.slice(1) : [];
-  const fullBodyText = extraMessages.length
-    ? `${data.body}\n${extraMessages.map((text) => `• ${text}`).join('\n')}`
-    : data.body;
+  // body is already the folded WhatsApp-style preview (first 3 messages +
+  // "+N other messages"). Do not append the full message list here — that is
+  // what made the OS notification show "+N" AND every message underneath.
+  const fullBodyText = data.body;
 
   const notifData = {
     url: data.url || '/',

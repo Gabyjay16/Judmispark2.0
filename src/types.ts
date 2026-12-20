@@ -456,7 +456,7 @@ export interface JobListing {
   description: string;
   salaryBudgetText: string;
   salaryCfa?: number;
-  employmentType?: 'Full-time' | 'Part-time';
+  employmentType?: 'Full-time' | 'Part-time' | 'One-time gig';
   town: TownLocation;
   category: string;
   photos?: string[]; // Up to 8 photos

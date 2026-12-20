@@ -126,6 +126,12 @@ const STORAGE_KEYS = {
   PAGE_TRAFFIC: 'judmispark_page_traffic',
 };
 
+// Chat-like notification types are folded WhatsApp-style into one row per
+// conversation; their folded preview lives in `body` (full_body is a JSON list).
+const CHAT_NOTIFICATION_TYPES = new Set([
+  'message', 'page_message', 'job_inquiry', 'admin_support', 'travel_update', 'talk_reply'
+]);
+
 // Only account-private, low-risk preferences are currently persisted through
 // /api/app/state. All other domains still require dedicated server APIs.
 const SERVER_ACCOUNT_STATE_KEYS = new Set<string>([
@@ -1099,9 +1105,9 @@ class StorageManager {
           id: row.id,
           userId: me,
           title: row.senderName || row.title || 'JudmiSpark',
-          // Message rows keep the folded WhatsApp-style preview in `body`
+          // Chat rows keep the folded WhatsApp-style preview in `body`
           // (full_body is a JSON message list used by the push layer).
-          message: type === 'message' ? (row.body || row.fullBody || '') : (row.fullBody || row.body || ''),
+          message: CHAT_NOTIFICATION_TYPES.has(type) ? (row.body || row.fullBody || '') : (row.fullBody || row.body || ''),
           type,
           relatedId: row.conversationId || '',
           read: Boolean(row.readAt),

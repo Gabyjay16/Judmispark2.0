@@ -131,6 +131,7 @@ test('raw 32-byte base64url VAPID private keys are supported for Web Push', asyn
             }
             return { results: [] };
           },
+          async first() { return null; },
           async run() {
             return { success: true, meta: { changes: 1 } };
           }
@@ -409,7 +410,8 @@ test('push read endpoint marks only the signed-in user notifications read', asyn
   });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).marked, 3);
-  assert.ok(executed.some(({ sql }) => sql.includes('read_at IS NULL')));
+  assert.ok(executed.some(({ sql, values }) =>
+    sql.includes('DELETE FROM push_notifications') && sql.includes('conversation_id') && values[1] === 'conv_123'));
 });
 
 test('push read endpoint clear action deletes the signed-in user rows so they cannot resurrect', async () => {
@@ -462,7 +464,7 @@ test('push read endpoint clear action deletes the signed-in user rows so they ca
   executed.length = 0;
   const allRead = await post({});
   assert.equal(allRead.status, 200);
-  // Mark-all-read (no conversationId, not clear) updates every unread row
-  // for the signed-in user without deleting anything.
-  assert.ok(executed.some(({ sql }) => sql.includes('UPDATE push_notifications') && sql.includes('read_at IS NULL') && !sql.includes('conversation_id')));
+  // Mark-all-read deletes all the signed-in user's rows so none resurrect.
+  assert.ok(executed.some(({ sql, values }) =>
+    sql.includes('DELETE FROM push_notifications') && !sql.includes('conversation_id') && values[0] === 'usr_1'));
 });

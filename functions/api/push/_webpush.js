@@ -264,10 +264,18 @@ export async function notifyUser(env, appUserId, payload) {
   const source = String(payload.source || sourceLabelFor(type, conversationId)).slice(0, 60);
   const pushTitle = source && payload.senderName ? `${senderName} · ${source}` : displayTitle;
 
+  // Every chat-like notification (match, page/event, job inquiry, support,
+  // trip, talk) carries a stable conversation id. Fold them all WhatsApp-style
+  // into one row per conversation regardless of their notification type.
+  const CHAT_TYPES = new Set([
+    'message', 'page_message', 'job_inquiry', 'admin_support', 'travel_update', 'talk_reply'
+  ]);
+  const isChat = CHAT_TYPES.has(type) && Boolean(conversationId);
+
   // Group unread messages from the same conversation (WhatsApp-style):
-  // headline is the first unread message, plus "+N other messages".
+  // headline is the first 3 messages, plus "+N other messages".
   let groupedBodies = [];
-  if (conversationId && type === 'message') {
+  if (isChat) {
     try {
       // One stored row per conversation holds the full message list in
       // full_body (newline separated) — read it back so a new message appends
@@ -288,10 +296,15 @@ export async function notifyUser(env, appUserId, payload) {
     }
   }
   const messages = [...groupedBodies, displayBody].filter(Boolean).slice(0, 20);
-  const otherCount = Math.max(0, messages.length - 1);
-  const groupedBody = otherCount > 0
-    ? `${messages[0]}\n+${otherCount} other message${otherCount === 1 ? '' : 's'}`
-    : displayBody;
+  // WhatsApp-style preview: show the first 3 messages, then "+N other messages"
+  // for the rest. The full list is kept in full_body for the in-app detail view.
+  const previewCount = 3;
+  const shown = messages.slice(0, previewCount);
+  const otherCount = Math.max(0, messages.length - previewCount);
+  const groupedBody = [
+    ...shown,
+    ...(otherCount > 0 ? [`+${otherCount} other message${otherCount === 1 ? '' : 's'}`] : [])
+  ].join('\n');
   // Stored history keeps the FULL text of each message (not just the preview),
   // so the in-app list can show complete content when the chat is opened later.
   const storedMessages = [...groupedBodies, String(payload.fullBody || payload.body || displayBody)].filter(Boolean).slice(0, 20);
@@ -338,14 +351,12 @@ export async function notifyUser(env, appUserId, payload) {
   // WhatsApp-style: all unread messages in one conversation fold into a single
   // notification row that is updated as new messages arrive (with a +N count),
   // rather than stacking one row per message. Non-message events fold by tag.
-  const existing = type === 'message' && conversationId
+  const existing = isChat
     ? await env.DB.prepare(
         `SELECT id FROM push_notifications
-          WHERE app_user_id = ? AND conversation_id = ? AND type = 'message' AND read_at IS NULL
+          WHERE app_user_id = ? AND conversation_id = ? AND read_at IS NULL
           ORDER BY created_at DESC LIMIT 1`
       ).bind(appUserId, conversationId).first().catch(() => null)
-    : type === 'message'
-    ? null
     : await env.DB.prepare(
         `SELECT id FROM push_notifications
           WHERE app_user_id = ? AND tag = ? AND read_at IS NULL
@@ -355,8 +366,8 @@ export async function notifyUser(env, appUserId, payload) {
   if (existing) {
     // Folded messages store the full list in full_body and the grouped preview
     // (first message + "+N") in body, so the in-app list shows one row per chat.
-    const storedFullBody = type === 'message' ? JSON.stringify(storedMessages) : pushPayload.fullBody;
-    const storedBody = type === 'message' ? groupedBody : displayBody;
+    const storedFullBody = isChat ? JSON.stringify(storedMessages) : pushPayload.fullBody;
+    const storedBody = isChat ? groupedBody : displayBody;
     await env.DB.prepare(
       `UPDATE push_notifications SET title = ?, body = ?, url = ?, type = ?, created_at = ?,
          delivered = ?, sender_name = ?, full_body = ?, conversation_id = ?, source = ?
@@ -383,13 +394,13 @@ export async function notifyUser(env, appUserId, payload) {
       crypto.randomUUID(),
       appUserId,
       displayTitle,
-      type === 'message' ? groupedBody : displayBody,
+      isChat ? groupedBody : displayBody,
       pushPayload.url,
       type,
       createdAt,
       delivered > 0 ? 1 : 0,
       pushPayload.senderName,
-      type === 'message' ? JSON.stringify(storedMessages) : pushPayload.fullBody,
+      isChat ? JSON.stringify(storedMessages) : pushPayload.fullBody,
       pushPayload.conversationId || null,
       pushPayload.tag,
       source || null,

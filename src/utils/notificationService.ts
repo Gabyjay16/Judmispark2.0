@@ -56,6 +56,11 @@ class NotificationService {
 
     // Listen to in-app notifications and broadcast out-of-app system alerts
     storage.onNotificationAdded((notif) => {
+      const currentUser = storage.getCurrentUser();
+      // Only alert for notifications addressed to the signed-in user. A like
+      // creates a recipient-addressed row locally to mirror it to the server;
+      // without this guard the liker's own device would also show a notification.
+      if (!currentUser || notif.userId !== currentUser.id) return;
       const settings = this.getSettings();
       if (!settings.enabled) return;
       if (notif.type === 'match' && !settings.notifyOnMatches) return;
@@ -63,7 +68,6 @@ class NotificationService {
       if (notif.type === 'spark_received' && !settings.notifyOnGifts) return;
       if (notif.type === 'premium_unlocked' && !settings.notifyOnReferrals) return;
 
-      const currentUser = storage.getCurrentUser();
       const useDiscreteTalk = notif.type === 'talk_reply' && (currentUser.discreteTalkNotifications ?? true);
       const sourceLabel = (() => {
         const rel = String(notif.relatedId || '');

@@ -1,7 +1,8 @@
 import { getWalletSession, isSameOrigin, json, readJson } from '../wallet/auth/_shared.js';
 
-// Marks server notifications as read (per conversation, or all when omitted)
-// so grouped push counts reset once the user opens the conversation.
+// Clears server notifications once seen (per conversation, or all when omitted).
+// Rows are DELETED, not merely flagged read, so a later hydration can never
+// resurrect an already-seen notification as unread on refresh or another device.
 export async function onRequestPost({ request, env }) {
   if (!request.headers.get('Origin') || !isSameOrigin(request)) {
     return json({ error: 'Cross-origin request rejected.' }, 403);
@@ -17,7 +18,6 @@ export async function onRequestPost({ request, env }) {
 
   try {
     const action = typeof parsed.value?.action === 'string' ? parsed.value.action : '';
-    const now = new Date().toISOString();
     let result;
     if (action === 'clear') {
       // "Clear all": rows are deleted server-side so a later hydration can
@@ -27,14 +27,12 @@ export async function onRequestPost({ request, env }) {
       ).bind(session.app_user_id).run();
     } else if (conversationId) {
       result = await env.DB.prepare(
-        `UPDATE push_notifications SET read_at = ?
-          WHERE app_user_id = ? AND conversation_id = ? AND read_at IS NULL`
-      ).bind(now, session.app_user_id, conversationId).run();
+        'DELETE FROM push_notifications WHERE app_user_id = ? AND conversation_id = ?'
+      ).bind(session.app_user_id, conversationId).run();
     } else {
       result = await env.DB.prepare(
-        `UPDATE push_notifications SET read_at = ?
-          WHERE app_user_id = ? AND read_at IS NULL`
-      ).bind(now, session.app_user_id).run();
+        'DELETE FROM push_notifications WHERE app_user_id = ?'
+      ).bind(session.app_user_id).run();
     }
     return json({ ok: true, marked: Number(result?.meta?.changes || 0) });
   } catch {

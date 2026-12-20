@@ -187,6 +187,8 @@ export default function App() {
   const [eventsInitialEventCode, setEventsInitialEventCode] = useState<string | null>(null);
   const [eventsInitialTicketCode, setEventsInitialTicketCode] = useState<string | null>(null);
   const [travelInitialRideId, setTravelInitialRideId] = useState<string | null>(null);
+  const [jobsInitialJobId, setJobsInitialJobId] = useState<string | null>(null);
+  const pendingSharedJobIdRef = useRef<string | null>(null);
 
   // App metrics
   const [balanceCfa, setBalanceCfa] = useState<number>(0);
@@ -336,6 +338,28 @@ export default function App() {
     setTimeout(() => setToastMessage((cur) => (cur === msg ? null : cur)), 3500);
   };
 
+  // Reliably clear server notifications once seen. Failed POSTs are queued and
+  // retried on resume/reconnect so a seen notification can never reappear.
+  const pendingReadMarksRef = useRef<Record<string, unknown>[]>([]);
+  const flushReadMarks = () => {
+    const pending = pendingReadMarksRef.current.splice(0);
+    for (const body of pending) {
+      void fetch('/api/push/read', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      }).then((r) => {
+        if (!r.ok) pendingReadMarksRef.current.push(body);
+      }).catch(() => {
+        pendingReadMarksRef.current.push(body);
+      });
+    }
+  };
+  const markReadReliable = (body: Record<string, unknown>) => {
+    pendingReadMarksRef.current.push(body);
+    flushReadMarks();
+  };
+
   const syncWalletBalanceFromServer = async (user: UserProfile) => {
     if (!user?.id || user.id === 'guest_visitor') {
       setBalanceCfa(0);
@@ -419,11 +443,7 @@ export default function App() {
               if (other) {
                 setActiveChat({ conversation: conv, otherUser: other });
                 storage.markConversationNotificationsAsRead(user.id, conv.id);
-                void fetch('/api/push/read', {
-                  method: 'POST', credentials: 'same-origin',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ conversationId: conv.id })
-                }).catch(() => undefined);
+                markReadReliable({ conversationId: conv.id });
               }
             }
             window.history.replaceState({ judmiApp: true }, '', window.location.pathname);
@@ -432,28 +452,10 @@ export default function App() {
           // ignore malformed deep links
         }
 
-        void fetch('/api/push/notifications', { credentials: 'same-origin', cache: 'no-store' })
-          .then((response) => response.json().catch(() => ({})))
-          .then((data) => {
-            if (cancelled || !Array.isArray(data?.notifications)) return;
-            const existing = new Set(storage.getNotifications().map((item) => item.id));
-            data.notifications.forEach((item: any) => {
-              if (existing.has(item.id)) return;
-              storage.addNotification({
-                id: item.id,
-                userId: user.id,
-                title: item.senderName || item.title,
-                message: item.type === 'message' ? (item.body || item.fullBody) : (item.fullBody || item.body),
-                type: item.type,
-                relatedId: item.conversationId || item.url || undefined,
-                // Respect the server's read state — otherwise previously-read
-                // messages reappear as unread on every refresh/new device.
-                read: Boolean(item.readAt),
-                createdAt: item.createdAt
-              });
-            });
-          })
-          .catch(() => undefined);
+        // Notifications are hydrated by the single authoritative
+        // storage.hydrateNotifications() path in the login effect below. This
+        // duplicate fetch used different relatedId rules and re-imported rows
+        // with read_at=NULL as unread on every refresh.
       })
       .catch(() => {
         // Stay in guest mode if session verification is unavailable.
@@ -489,7 +491,18 @@ export default function App() {
       const params = new URLSearchParams(window.location.search);
       const evtMatch = path.match(/^\/event\/([A-Za-z0-9_-]+)/);
       const tktMatch = path.match(/^\/ticket\/([A-Za-z0-9_-]+)/);
-      if (evtMatch) {
+      const jobId = params.get('job') || params.get('listing');
+      if (jobId) {
+        // Shared job link: guests see the card read-only, signed-in users can
+        // apply. The job list hydrates from the public D1 endpoint.
+        setJobsInitialJobId(jobId);
+        pendingSharedJobIdRef.current = jobId;
+        setActiveTabState('jobs');
+        setGuestBrowseView('jobs');
+        try {
+          window.history.replaceState({ judmiApp: true }, '', window.location.pathname);
+        } catch { /* ignore */ }
+      } else if (evtMatch) {
         setEventsInitialEventCode(evtMatch[1]);
         setActiveTabState('events');
       } else if (tktMatch) {
@@ -546,10 +559,17 @@ export default function App() {
     };
     sync();
     const onVisible = () => {
-      if (document.visibilityState === 'visible') sync();
+      if (document.visibilityState === 'visible') {
+        sync();
+        flushReadMarks();
+      }
     };
     document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', flushReadMarks);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', flushReadMarks);
+    };
   }, [isLoggedIn, currentUser.id]);
 
   // A push arriving while the app is open: refresh the in-app list/badge
@@ -834,18 +854,9 @@ export default function App() {
       storage.setMatches(matches.map((m) => (m.id === existingMatch.id ? existingMatch : m)));
     }
 
-    storage.addNotification({
-      id: `notif_like_${Date.now()}`,
-      userId: target.id,
-      title: currentUser.displayName,
-      message: lang === 'fr'
-        ? `${currentUser.displayName} a aimé votre profil ❤️`
-        : `${currentUser.displayName} liked your profile ❤️`,
-      type: 'match',
-      relatedId: currentUser.id,
-      read: false,
-      createdAt: new Date().toISOString()
-    });
+    // The recipient is notified by the server's /api/match/likes handler
+    // (with dedupe). Creating a recipient-addressed row here would double-notify
+    // the recipient and, via notificationService, wrongly alert the liker too.
 
     setActiveProfileDetail(null);
     showToast(
@@ -893,12 +904,7 @@ export default function App() {
       .filter((n) => groupKey(n) === groupKey(notif) && !n.read)
       .map((n) => n.id);
     storage.markNotificationsAsRead(groupIds.length ? groupIds : [notif.id]);
-    void fetch('/api/push/read', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ conversationId: notif.relatedId || '' })
-    }).catch(() => undefined);
+    markReadReliable({ conversationId: notif.relatedId || '' });
     refreshData();
     setIsNotificationsOpen(false);
 
@@ -1101,6 +1107,8 @@ export default function App() {
                 <JobsServicesView
                   currentUser={GUEST_VIEW_USER}
                   isGuest={true}
+                  initialJobId={jobsInitialJobId}
+                  onInitialJobHandled={() => setJobsInitialJobId(null)}
                   onRequireRegistration={(tier) =>
                     setRegistrationModal({ open: true, mode: tier || 'simple' })
                   }
@@ -1128,6 +1136,13 @@ export default function App() {
               setActiveTab('jobs');
             } else {
               setActiveTab('discover');
+            }
+            // Return to the shared job card after registering (Google auth or
+            // simple signup), so a guest who tapped Apply lands back on it.
+            if (pendingSharedJobIdRef.current) {
+              setJobsInitialJobId(pendingSharedJobIdRef.current);
+              pendingSharedJobIdRef.current = null;
+              setActiveTab('jobs');
             }
             setGuestBrowseView('home');
           }}
@@ -1437,6 +1452,8 @@ export default function App() {
         {activeTab === 'jobs' && (
           <JobsServicesView
             currentUser={currentUser}
+            initialJobId={jobsInitialJobId}
+            onInitialJobHandled={() => setJobsInitialJobId(null)}
             onRequireRegistration={(tier) =>
               setRegistrationModal({ open: true, mode: tier === 'full' ? 'upgrade' : 'simple' })
             }
@@ -1730,22 +1747,12 @@ export default function App() {
             storage.clearNotifications(currentUser.id);
             // Persist the clear server-side too, otherwise hydration brings
             // the same rows back as unread on the next sync.
-            void fetch('/api/push/read', {
-              method: 'POST',
-              credentials: 'same-origin',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'clear' })
-            }).catch(() => undefined);
+            markReadReliable({ action: 'clear' });
             refreshData();
           }}
           onMarkAllRead={() => {
             storage.markAllNotificationsAsRead(currentUser.id);
-            void fetch('/api/push/read', {
-              method: 'POST',
-              credentials: 'same-origin',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({})
-            }).catch(() => undefined);
+            markReadReliable({});
             refreshData();
           }}
           onSelectNotification={handleNotificationClick}

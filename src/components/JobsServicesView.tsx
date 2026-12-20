@@ -54,6 +54,7 @@ import {
   Mic,
   Trash2,
   Share2,
+  Pencil,
   Star,
   ShieldCheck,
   Clock,
@@ -68,6 +69,8 @@ import {
 interface JobsServicesViewProps {
   currentUser: UserProfile;
   isGuest?: boolean;
+  initialJobId?: string | null;
+  onInitialJobHandled?: () => void;
   onRequireRegistration?: (tier: 'simple' | 'full') => void;
   onViewProfile?: (user: UserProfile) => void;
   onRefreshUser?: () => void;
@@ -94,6 +97,8 @@ const ESCROW_LABELS: Record<EscrowPlan, { label: string; short: string; desc: st
 export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   currentUser,
   isGuest = false,
+  initialJobId,
+  onInitialJobHandled,
   onRequireRegistration,
   onViewProfile,
   onRefreshUser
@@ -116,7 +121,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     title: '',
     description: '',
     salaryInputLocal: '',
-    employmentType: 'Full-time' as 'Full-time' | 'Part-time',
+    employmentType: 'Full-time' as 'Full-time' | 'Part-time' | 'One-time gig',
     town: 'All Towns',
     category: 'General',
     authorType: 'user' as 'user' | 'page',
@@ -126,6 +131,8 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     photos: [] as string[],
     documents: [] as JobDocumentAttachment[]
   });
+  // Editing an existing job (owner only). Reuses the create form pre-filled.
+  const [editingJobId, setEditingJobId] = useState<string | null>(null);
   const [previewPhoto, setPreviewPhoto] = useState<string | null>(null);
 
   // Create Service Modal
@@ -239,6 +246,20 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     return () => window.removeEventListener('judmispark_storage_hydrated', onHydrated);
   }, [currentUser.id]);
 
+  // Open a job from a shared link (?job=<id>), even for guests who see it
+  // read-only. hydrateMarketplace above loads the public D1 job list.
+  React.useEffect(() => {
+    if (!initialJobId) return;
+    const target = storage.getJobs().find((j) => j.id === initialJobId);
+    if (target) {
+      setActiveTab('jobs');
+      setExpandedJobId(target.id);
+      setSearchQuery('');
+      setTownFilter('All');
+    }
+    onInitialJobHandled?.();
+  }, [initialJobId, jobs.length]);
+
   const requireSimpleAccess = (): boolean => {
     if (isGuest) {
       onRequireRegistration?.('simple');
@@ -254,12 +275,33 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     if (activeTab === 'services') {
       setIsCreatingService(true);
     } else {
+      setEditingJobId(null);
       setNewJob((prev) => ({
         ...prev,
         selectedPageId: prev.selectedPageId || myOwnedPages[0]?.id || ''
       }));
       setIsCreatingJob(true);
     }
+  };
+
+  const handleOpenEditJob = (job: JobListing) => {
+    if (!requireSimpleAccess()) return;
+    setEditingJobId(job.id);
+    setNewJob({
+      title: job.title,
+      description: job.description,
+      salaryInputLocal: job.salaryCfa ? String(cfaToLocalAmount(job.salaryCfa, currentUser)) : '',
+      employmentType: (job.employmentType || 'Full-time') as 'Full-time' | 'Part-time' | 'One-time gig',
+      town: job.town || 'All Towns',
+      category: job.category || 'General',
+      authorType: (job.authorType || 'user') as 'user' | 'page',
+      selectedPageId: job.pageId || myOwnedPages[0]?.id || '',
+      hideDetailsUntilFollow: Boolean(job.hideDetailsUntilFollow),
+      jobAlertFeeLocal: job.jobAlertFeeCfa ? String(cfaToLocalAmount(job.jobAlertFeeCfa, currentUser)) : '',
+      photos: job.photos || [],
+      documents: job.documents || []
+    });
+    setIsCreatingJob(true);
   };
 
   const handleToggleFavJob = (jobId: string) => {
@@ -463,8 +505,12 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     }
     const cleanSalaryDigits = newJob.salaryInputLocal.replace(/[^\d.]/g, '');
     const numericLocal = Number(cleanSalaryDigits) || 0;
-    const salaryCfa = numericLocal > 0 ? localToCfaAmount(numericLocal, currentUser) : 0;
-    const formattedSalary = salaryCfa > 0 ? formatMoney(salaryCfa, currentUser) : txText('Negotiable', 'Négociable');
+    if (numericLocal <= 0) {
+      setFeedback(txText('Please enter the salary/budget for this job.', 'Veuillez saisir le salaire/budget pour ce poste.'));
+      return;
+    }
+    const salaryCfa = localToCfaAmount(numericLocal, currentUser);
+    const formattedSalary = formatMoney(salaryCfa, currentUser);
 
     const postingAsPage =
       newJob.authorType === 'page'
@@ -474,12 +520,13 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     const alertFeeLocal = Number(newJob.jobAlertFeeLocal.replace(/[^\d.]/g, '')) || 0;
     const alertFeeCfa = alertFeeLocal > 0 ? localToCfaAmount(alertFeeLocal, currentUser) : 0;
 
+    const existing = editingJobId ? jobs.find((j) => j.id === editingJobId) : undefined;
     const listing: JobListing = {
-      id: `job_${Date.now()}`,
-      ownerId: currentUser.id,
-      ownerName: postingAsPage ? postingAsPage.name : currentUser.displayName,
-      ownerPhoto: postingAsPage ? postingAsPage.avatarUrl : currentUser.profilePicture,
-      authorType: postingAsPage ? 'page' : 'user',
+      id: existing?.id || `job_${Date.now()}`,
+      ownerId: existing?.ownerId || currentUser.id,
+      ownerName: postingAsPage ? postingAsPage.name : existing?.ownerName || currentUser.displayName,
+      ownerPhoto: postingAsPage ? postingAsPage.avatarUrl : existing?.ownerPhoto || currentUser.profilePicture,
+      authorType: postingAsPage ? 'page' : (existing?.authorType || 'user'),
       pageId: postingAsPage?.id,
       pageName: postingAsPage?.name,
       pageAvatar: postingAsPage?.avatarUrl,
@@ -494,19 +541,35 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       category: newJob.category,
       photos: newJob.photos.slice(0, 8),
       documents: newJob.documents,
-      status: 'active',
-      favoritedBy: [],
-      applicantIds: [],
-      createdAt: new Date().toISOString()
+      status: existing?.status || 'active',
+      favoritedBy: existing?.favoritedBy || [],
+      applicantIds: existing?.applicantIds || [],
+      createdAt: existing?.createdAt || new Date().toISOString()
     };
 
-    storage.setJobs([listing, ...jobs]);
-    void fetch('/api/marketplace/jobs', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ job: listing })
-    }).catch(() => undefined);
+    storage.setJobs(existing ? jobs.map((j) => (j.id === listing.id ? listing : j)) : [listing, ...jobs]);
+    if (existing) {
+      void fetch('/api/marketplace/jobs', {
+        method: 'PUT', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: listing.id, job: listing })
+      }).catch(() => undefined);
+    } else {
+      void fetch('/api/marketplace/jobs', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ job: listing })
+      }).catch(() => undefined);
+    }
+    if (existing) {
+      // Shared link is ID-based, so it automatically reflects the edited info.
+      setIsCreatingJob(false);
+      setEditingJobId(null);
+      refreshAll();
+      setFeedback(txText('Job updated! Your share link now shows the new details.', 'Offre mise à jour ! Votre lien affiche les nouvelles informations.'));
+      return;
+    }
     void fetch('/api/job-alerts/publish', {
       method: 'POST',
       credentials: 'same-origin',
@@ -873,13 +936,14 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   };
 
   const handleShareListing = (title: string, subtitle: string, id: string) => {
-    const url = `${window.location.origin}/?listing=${encodeURIComponent(id)}`;
+    const url = `${window.location.origin}/?job=${encodeURIComponent(id)}`;
+    const shareText = `${title}\n${subtitle}\n${txText('View on JudmiSpark', 'Voir sur JudmiSpark')}`;
     if (navigator.share) {
       navigator
-        .share({ title, text: `${title} — ${subtitle}`, url })
-        .catch(() => setShareItem({ title, subtitle, url }));
+        .share({ title, text: shareText, url })
+        .catch(() => setShareItem({ title, subtitle: shareText, url }));
     } else {
-      setShareItem({ title, subtitle, url });
+      setShareItem({ title, subtitle: shareText, url });
     }
   };
 
@@ -1231,7 +1295,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        handleShareListing(job.title, `${salaryDisplay} • ${job.town}`, job.id)
+                        handleShareListing(job.title, `${salaryDisplay} • ${job.town} • ${job.employmentType || txText('Full-time', 'Temps plein')}`, job.id)
                       }
                       className="p-2 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#8A767E] hover:text-[#2D151E] cursor-pointer"
                       title={txText('Share Job', 'Partager l’offre')}
@@ -1356,6 +1420,15 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                       <>
                         <button
                           type="button"
+                          onClick={(e) => { e.stopPropagation(); handleOpenEditJob(job); }}
+                          className="py-1.5 px-3 rounded-full bg-[#2D151E] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          title={txText('Edit job', 'Modifier le poste')}
+                        >
+                          <Pencil size={12} />
+                          <span>{txText('Edit', 'Modifier')}</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleOpenListingChat('job', job.id, job.title, job.ownerId, job.ownerName)}
                           className="py-1.5 px-3 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] border border-[#FF4A70]/25 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                         >
@@ -1386,8 +1459,8 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                           }
                           className="py-1.5 px-3.5 rounded-full bg-[#2D151E] hover:bg-black text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
                         >
-                          <MessageSquare size={12} />
-                          <span>{txText('Chat', 'Discussion')}</span>
+                          {isGuest ? <ShieldCheck size={12} /> : <MessageSquare size={12} />}
+                          <span>{isGuest ? txText('Apply (register with Google)', 'Postuler (inscription Google)') : txText('Chat', 'Discussion')}</span>
                         </button>
                       )
                     )}
@@ -1841,8 +1914,10 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
             className="bg-white border border-[#EFE3DB] rounded-3xl max-w-md w-full p-5 space-y-3.5 shadow-2xl max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-[#2D151E]">{txText('Post Job / Gig', 'Publier une Offre / Mission')}</h3>
-              <button type="button" onClick={() => setIsCreatingJob(false)} className="cursor-pointer">
+              <h3 className="text-sm font-extrabold text-[#2D151E]">
+                {editingJobId ? txText('Edit Job / Gig', 'Modifier l’Offre / Mission') : txText('Post Job / Gig', 'Publier une Offre / Mission')}
+              </h3>
+              <button type="button" onClick={() => { setIsCreatingJob(false); setEditingJobId(null); }} className="cursor-pointer">
                 <X size={16} />
               </button>
             </div>
@@ -1946,46 +2021,56 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
               placeholder={txText('Role responsibilities, timeline, and requirements...', 'Missions, délais et compétences requises...')}
               className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
             />
-            <div className="grid grid-cols-2 gap-2">
-              {(['Full-time', 'Part-time'] as const).map((type) => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => setNewJob({ ...newJob, employmentType: type })}
-                  className={`py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
-                    newJob.employmentType === type
-                      ? 'bg-[#FF4A70] text-white border-[#FF4A70]'
-                      : 'bg-[#FAF4F0] border-[#E5D7CE] text-[#8A767E] hover:text-[#2D151E]'
-                  }`}
-                >
-                  {type === 'Full-time' ? txText('Full-time', 'Temps plein') : txText('Part-time', 'Temps partiel')}
-                </button>
-              ))}
+            <div>
+              <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
+                {txText('Job type', 'Type de poste')}
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {(['Full-time', 'Part-time', 'One-time gig'] as const).map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => setNewJob({ ...newJob, employmentType: type })}
+                    className={`py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                      newJob.employmentType === type
+                        ? 'bg-[#FF4A70] text-white border-[#FF4A70]'
+                        : 'bg-[#FAF4F0] border-[#E5D7CE] text-[#8A767E] hover:text-[#2D151E]'
+                    }`}
+                  >
+                    {type === 'Full-time' ? txText('Full-time', 'Temps plein') : type === 'Part-time' ? txText('Part-time', 'Temps partiel') : txText('One-time gig', 'Mission ponctuelle')}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="number"
-                min={0}
-                step={1}
-                inputMode="numeric"
-                value={newJob.salaryInputLocal}
-                onKeyDown={(e) => {
-                  if (['e', 'E', '+', '-', '.'].includes(e.key)) {
-                    e.preventDefault();
+            <div>
+              <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
+                {txText('Salary / Budget', 'Salaire / Budget')} <span className="text-[#FF4A70]">*</span>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  inputMode="numeric"
+                  required
+                  value={newJob.salaryInputLocal}
+                  onKeyDown={(e) => {
+                    if (['e', 'E', '+', '-', '.'].includes(e.key)) {
+                      e.preventDefault();
+                    }
+                  }}
+                  onChange={(e) =>
+                    setNewJob({ ...newJob, salaryInputLocal: e.target.value.replace(/\D/g, '') })
                   }
-                }}
-                onChange={(e) =>
-                  setNewJob({ ...newJob, salaryInputLocal: e.target.value.replace(/\D/g, '') })
-                }
-                placeholder={`${txText('Salary', 'Salaire')} (${currencyMeta.label})`}
-                className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
-              />
-              <select
-                value={newJob.town}
-                onChange={(e) => setNewJob({ ...newJob, town: e.target.value })}
-                className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
-              >
+                  placeholder={`${txText('Salary', 'Salaire')} (${currencyMeta.label})`}
+                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+                />
+                <select
+                  value={newJob.town}
+                  onChange={(e) => setNewJob({ ...newJob, town: e.target.value })}
+                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl p-2.5 text-xs text-[#2D151E]"
+                >
                 <option value="All Towns">{txText('All Towns', 'Toutes les Villes')}</option>
                 {CAMEROON_TOWN_NAMES.map((t) => (
                   <option key={t} value={t}>
@@ -1993,6 +2078,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                   </option>
                 ))}
               </select>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
