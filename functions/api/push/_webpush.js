@@ -267,15 +267,22 @@ export async function notifyUser(env, appUserId, payload) {
   // Group unread messages from the same conversation (WhatsApp-style):
   // headline is the first unread message, plus "+N other messages".
   let groupedBodies = [];
-  if (conversationId) {
+  if (conversationId && type === 'message') {
     try {
+      // One stored row per conversation holds the full message list in
+      // full_body (newline separated) — read it back so a new message appends
+      // to the same notification instead of creating a new one (WhatsApp-style).
       const prev = await env.DB.prepare(
-        `SELECT body FROM push_notifications
-          WHERE app_user_id = ? AND conversation_id = ? AND read_at IS NULL
-          ORDER BY created_at ASC
-          LIMIT 20`
-      ).bind(appUserId, conversationId).all();
-      groupedBodies = (prev.results || []).map((row) => String(row.body || '')).filter(Boolean);
+        `SELECT full_body FROM push_notifications
+          WHERE app_user_id = ? AND conversation_id = ? AND type = 'message' AND read_at IS NULL
+          ORDER BY created_at DESC
+          LIMIT 1`
+      ).bind(appUserId, conversationId).first().catch(() => null);
+      const raw = String(prev?.full_body || '');
+      let parsed = null;
+      try { parsed = JSON.parse(raw); } catch { parsed = null; }
+      groupedBodies = (Array.isArray(parsed) ? parsed : raw.split('\n'))
+        .map((s) => String(s).trim()).filter(Boolean);
     } catch {
       groupedBodies = [];
     }
@@ -285,6 +292,9 @@ export async function notifyUser(env, appUserId, payload) {
   const groupedBody = otherCount > 0
     ? `${messages[0]}\n+${otherCount} other message${otherCount === 1 ? '' : 's'}`
     : displayBody;
+  // Stored history keeps the FULL text of each message (not just the preview),
+  // so the in-app list can show complete content when the chat is opened later.
+  const storedMessages = [...groupedBodies, String(payload.fullBody || payload.body || displayBody)].filter(Boolean).slice(0, 20);
 
   const pushPayload = {
     title: pushTitle,
@@ -325,10 +335,16 @@ export async function notifyUser(env, appUserId, payload) {
   }
 
   const createdAt = new Date().toISOString();
-  // Repeated events from the same source (likes, job inquiries, call outcome)
-  // must fold into one unread row instead of stacking dozens of identical
-  // notifications. Messages keep separate rows so the +N count still works.
-  const existing = type === 'message'
+  // WhatsApp-style: all unread messages in one conversation fold into a single
+  // notification row that is updated as new messages arrive (with a +N count),
+  // rather than stacking one row per message. Non-message events fold by tag.
+  const existing = type === 'message' && conversationId
+    ? await env.DB.prepare(
+        `SELECT id FROM push_notifications
+          WHERE app_user_id = ? AND conversation_id = ? AND type = 'message' AND read_at IS NULL
+          ORDER BY created_at DESC LIMIT 1`
+      ).bind(appUserId, conversationId).first().catch(() => null)
+    : type === 'message'
     ? null
     : await env.DB.prepare(
         `SELECT id FROM push_notifications
@@ -337,19 +353,23 @@ export async function notifyUser(env, appUserId, payload) {
       ).bind(appUserId, pushPayload.tag).first().catch(() => null);
 
   if (existing) {
+    // Folded messages store the full list in full_body and the grouped preview
+    // (first message + "+N") in body, so the in-app list shows one row per chat.
+    const storedFullBody = type === 'message' ? JSON.stringify(storedMessages) : pushPayload.fullBody;
+    const storedBody = type === 'message' ? groupedBody : displayBody;
     await env.DB.prepare(
       `UPDATE push_notifications SET title = ?, body = ?, url = ?, type = ?, created_at = ?,
          delivered = ?, sender_name = ?, full_body = ?, conversation_id = ?, source = ?
        WHERE id = ?`
     ).bind(
       displayTitle,
-      displayBody,
+      storedBody,
       pushPayload.url,
       type,
       createdAt,
       delivered > 0 ? 1 : 0,
       pushPayload.senderName,
-      pushPayload.fullBody,
+      storedFullBody,
       pushPayload.conversationId || null,
       source || null,
       existing.id
@@ -363,13 +383,13 @@ export async function notifyUser(env, appUserId, payload) {
       crypto.randomUUID(),
       appUserId,
       displayTitle,
-      displayBody,
+      type === 'message' ? groupedBody : displayBody,
       pushPayload.url,
       type,
       createdAt,
       delivered > 0 ? 1 : 0,
       pushPayload.senderName,
-      pushPayload.fullBody,
+      type === 'message' ? JSON.stringify(storedMessages) : pushPayload.fullBody,
       pushPayload.conversationId || null,
       pushPayload.tag,
       source || null,

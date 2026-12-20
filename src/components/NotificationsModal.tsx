@@ -178,6 +178,13 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   const renderGroup = (group: NotificationGroup) => {
     const notif = group.latest;
     const unread = group.unreadCount > 0;
+    // Server folds several messages from one chat into a single notification
+    // whose body ends with "+N other messages" (WhatsApp-style). Count those
+    // extra messages so the badge still shows the real number of new messages.
+    const foldedExtra = notif.type === 'message'
+      ? Number(String(notif.message || '').match(/\+(\d+) other messages?/)?.[1] || 0)
+      : 0;
+    const extraMessages = foldedExtra + Math.max(0, group.unreadCount - 1);
     return (
       <button
         key={group.key}
@@ -208,9 +215,9 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           <span className={`block text-xs leading-snug line-clamp-2 mt-0.5 ${unread ? 'text-[#5C454F] font-medium' : 'text-[#8A767E]'}`}>
             {notif.message}
           </span>
-          {unread && group.unreadCount > 1 && (
+          {unread && (extraMessages > 0 || group.unreadCount > 1) && (
             <span className="inline-flex items-center mt-1.5 text-[10px] font-bold text-rose-600 bg-rose-100/80 border border-rose-200 rounded-full px-2 py-0.5">
-              +{group.unreadCount}
+              +{Math.max(extraMessages, group.unreadCount)}
               {notif.type === 'message' ? txText(' messages', ' messages') : ''}
               {notif.type === 'call' ? txText(' calls', ' appels') : ''}
             </span>

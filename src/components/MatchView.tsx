@@ -78,17 +78,26 @@ export const MatchView: React.FC<MatchViewProps> = ({
   };
 
   const handlePayOnlineBellIntro = () => {
+    const target = onlineBellIntroUser;
     const result = storage.purchaseOnlineAlertAccess(currentUser.id, currentUser.walletId);
     if (!result.ok) {
       setToastMessage(result.message);
       return;
     }
     try { localStorage.setItem(bellIntroKey, '1'); } catch { /* ignore */ }
+    // Paying is an explicit "turn this on" for the bell that was tapped — don't
+    // leave the watched list empty and make the user hunt for a second tap.
+    if (target) storage.toggleOnlineAlertForUser(currentUser.id, target.id);
+    syncWatchedBells();
     setOnlineBellIntroUser(null);
     setToastMessage(
-      lang === 'fr'
-        ? '✅ Alertes en ligne activées pour 7 jours. Touchez la cloche pour choisir qui suivre.'
-        : '✅ Online alerts active for 7 days. Tap the bell to choose who to watch.'
+      target
+        ? (lang === 'fr'
+            ? `✅ Alertes en ligne activées : vous serez notifié quand ${target.displayName} sera en ligne.`
+            : `✅ Online alerts on — you'll be notified when ${target.displayName} comes online.`)
+        : (lang === 'fr'
+            ? '✅ Alertes en ligne activées pour 7 jours.'
+            : '✅ Online alerts active for 7 days.')
     );
   };
 

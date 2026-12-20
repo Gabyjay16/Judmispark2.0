@@ -56,6 +56,7 @@ test('message pushes carry sender, preview, full body and conversation grouping'
             }
             return { results: [] };
           },
+          async first() { return null; },
           async run() {
             inserted.push({ sql, values: this.values });
             return { success: true, meta: { changes: 1 } };
@@ -181,6 +182,12 @@ test('oversized grouped payloads are capped under the 4096-byte push limit', asy
               };
             }
             return { results: [] };
+          },
+          async first() {
+            if (sql.includes('full_body') && sql.includes('push_notifications')) {
+              return { full_body: Array.from({ length: 10 }, () => 'a'.repeat(500)).join('\n') };
+            }
+            return null;
           },
           async run() {
             return { success: true, meta: { changes: 1 } };

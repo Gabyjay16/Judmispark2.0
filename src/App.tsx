@@ -403,6 +403,35 @@ export default function App() {
         setIsLoggedIn(true);
         if (user.preferredLanguage) setLanguage(user.preferredLanguage);
         refreshData(user);
+
+        // Tapping a WhatsApp-style message notification lands with
+        // ?conversation=<id>. Open that chat (which marks it read) instead of
+        // leaving the notification unread forever.
+        try {
+          const conversationParam = new URLSearchParams(window.location.search).get('conversation');
+          if (conversationParam) {
+            const conv = storage.getMatches().find(
+              (m) => m.id === conversationParam && m.participants.includes(user.id)
+            );
+            if (conv) {
+              const otherId = conv.participants.find((p) => p !== user.id);
+              const other = otherId ? storage.getUsers().find((u) => u.id === otherId) : null;
+              if (other) {
+                setActiveChat({ conversation: conv, otherUser: other });
+                storage.markConversationNotificationsAsRead(user.id, conv.id);
+                void fetch('/api/push/read', {
+                  method: 'POST', credentials: 'same-origin',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ conversationId: conv.id })
+                }).catch(() => undefined);
+              }
+            }
+            window.history.replaceState({ judmiApp: true }, '', window.location.pathname);
+          }
+        } catch {
+          // ignore malformed deep links
+        }
+
         void fetch('/api/push/notifications', { credentials: 'same-origin', cache: 'no-store' })
           .then((response) => response.json().catch(() => ({})))
           .then((data) => {
@@ -414,10 +443,12 @@ export default function App() {
                 id: item.id,
                 userId: user.id,
                 title: item.senderName || item.title,
-                message: item.fullBody || item.body,
+                message: item.type === 'message' ? (item.body || item.fullBody) : (item.fullBody || item.body),
                 type: item.type,
                 relatedId: item.conversationId || item.url || undefined,
-                read: false,
+                // Respect the server's read state — otherwise previously-read
+                // messages reappear as unread on every refresh/new device.
+                read: Boolean(item.readAt),
                 createdAt: item.createdAt
               });
             });
@@ -656,35 +687,46 @@ export default function App() {
   const onlineWatchedPrevRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!isLoggedIn || !currentUser.id) return;
+    let active = true;
     const checkOnline = () => {
       const access = storage.getOnlineAlertAccessForUser(currentUser.id);
       if (!access) {
         onlineWatchedPrevRef.current = new Set();
         return;
       }
-      const nowOnline = new Set<string>();
-      for (const uid of access.watchedUserIds) {
-        if (!realtime.isUserOnline(uid)) continue;
-        nowOnline.add(uid);
-        if (!onlineWatchedPrevRef.current.has(uid)) {
-          const user = storage.getUsers().find((u) => u.id === uid);
-          const name = user?.displayName || 'A contact';
-          showToast(
-            lang === 'fr' ? `🔔 ${name} est maintenant en ligne` : `🔔 ${name} is now online`
-          );
-          storage.addNotification({
-            id: `notif_online_${uid}_${Date.now()}`,
-            userId: currentUser.id,
-            title: lang === 'fr' ? `${name} est en ligne` : `${name} is online`,
-            message: lang === 'fr' ? `${name} vient d’arriver en ligne.` : `${name} just came online.`,
-            type: 'online_alert',
-            relatedId: uid,
-            read: false,
-            createdAt: new Date().toISOString()
-          });
-        }
-      }
-      onlineWatchedPrevRef.current = nowOnline;
+      const next = new Set<string>();
+      const fire = (uid: string) => {
+        if (onlineWatchedPrevRef.current.has(uid)) return;
+        onlineWatchedPrevRef.current.add(uid);
+        const user = storage.getUsers().find((u) => u.id === uid);
+        const name = user?.displayName || 'A contact';
+        showToast(lang === 'fr' ? `🔔 ${name} est maintenant en ligne` : `🔔 ${name} is now online`);
+        storage.addNotification({
+          id: `notif_online_${uid}_${Date.now()}`,
+          userId: currentUser.id,
+          title: lang === 'fr' ? `${name} est en ligne` : `${name} is online`,
+          message: lang === 'fr' ? `${name} vient d’arriver en ligne.` : `${name} just came online.`,
+          type: 'online_alert',
+          relatedId: uid,
+          read: false,
+          createdAt: new Date().toISOString()
+        });
+      };
+      // WebSocket presence (dev/local) is immediate; D1 presence covers the
+      // deployed app. Rebuild `next` each poll so a user who went offline and
+      // came back fires again.
+      const resolve = (uid: string) => realtime.isUserOnline(uid)
+        ? Promise.resolve(true)
+        : fetch(`/api/presence?userId=${encodeURIComponent(uid)}`, {
+            credentials: 'same-origin', cache: 'no-store'
+          }).then((r) => (r.ok ? r.json() : null)).then((d: any) => Boolean(d?.isOnline)).catch(() => false);
+      void Promise.all(access.watchedUserIds.map((uid) => resolve(uid).then((online) => {
+        if (!online) return;
+        next.add(uid);
+        if (active) fire(uid);
+      }))).then(() => {
+        if (active) onlineWatchedPrevRef.current = next;
+      });
 
       // Six hours before expiry, warn once (popup when on the app; the server
       // sends a push for off-app owners on its heartbeat).
@@ -713,6 +755,7 @@ export default function App() {
     const timer = setInterval(checkOnline, 15_000);
     checkOnline();
     return () => {
+      active = false;
       unsub();
       clearInterval(timer);
     };

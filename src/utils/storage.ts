@@ -1099,7 +1099,9 @@ class StorageManager {
           id: row.id,
           userId: me,
           title: row.senderName || row.title || 'JudmiSpark',
-          message: row.fullBody || row.body || '',
+          // Message rows keep the folded WhatsApp-style preview in `body`
+          // (full_body is a JSON message list used by the push layer).
+          message: type === 'message' ? (row.body || row.fullBody || '') : (row.fullBody || row.body || ''),
           type,
           relatedId: row.conversationId || '',
           read: Boolean(row.readAt),
