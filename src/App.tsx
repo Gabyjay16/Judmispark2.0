@@ -21,6 +21,7 @@ import { LifestylePagesView } from './components/LifestylePagesView';
 import { JobsServicesView } from './components/JobsServicesView';
 import { TravelView } from './components/TravelView';
 import { WalletView, WalletTabType } from './components/WalletView';
+import { DjangiView } from './components/DjangiView';
 import { ProfileView } from './components/ProfileView';
 import { AdminView } from './components/AdminView';
 import { ChatModal } from './components/ChatModal';
@@ -62,6 +63,7 @@ type ActiveTab =
   | 'jobs'
   | 'travel'
   | 'wallet'
+  | 'djangi'
   | 'profile'
   | 'admin';
 
@@ -111,6 +113,7 @@ const VALID_ACTIVE_TABS: ActiveTab[] = [
   'jobs',
   'travel',
   'wallet',
+  'djangi',
   'profile',
   'admin'
 ];
@@ -189,6 +192,8 @@ export default function App() {
   const [travelInitialRideId, setTravelInitialRideId] = useState<string | null>(null);
   const [jobsInitialJobId, setJobsInitialJobId] = useState<string | null>(null);
   const pendingSharedJobIdRef = useRef<string | null>(null);
+  const [djangiInitialGroupCode, setDjangiInitialGroupCode] = useState<string | null>(null);
+  const pendingGroupCodeRef = useRef<string | null>(null);
 
   // App metrics
   const [balanceCfa, setBalanceCfa] = useState<number>(0);
@@ -491,8 +496,18 @@ export default function App() {
       const params = new URLSearchParams(window.location.search);
       const evtMatch = path.match(/^\/event\/([A-Za-z0-9_-]+)/);
       const tktMatch = path.match(/^\/ticket\/([A-Za-z0-9_-]+)/);
+      const groupCode = params.get('group');
       const jobId = params.get('job') || params.get('listing');
-      if (jobId) {
+      if (groupCode) {
+        // Shared Djangi invite: resolve the group by share code; guests see a
+        // preview and can register, then return to the same group.
+        setDjangiInitialGroupCode(groupCode);
+        pendingGroupCodeRef.current = groupCode;
+        setActiveTabState('djangi');
+        try {
+          window.history.replaceState({ judmiApp: true }, '', window.location.pathname);
+        } catch { /* ignore */ }
+      } else if (jobId) {
         // Shared job link: guests see the card read-only, signed-in users can
         // apply. The job list hydrates from the public D1 endpoint.
         setJobsInitialJobId(jobId);
@@ -1144,6 +1159,11 @@ export default function App() {
               pendingSharedJobIdRef.current = null;
               setActiveTab('jobs');
             }
+            if (pendingGroupCodeRef.current) {
+              setDjangiInitialGroupCode(pendingGroupCodeRef.current);
+              pendingGroupCodeRef.current = null;
+              setActiveTab('djangi');
+            }
             setGuestBrowseView('home');
           }}
         />
@@ -1168,6 +1188,7 @@ export default function App() {
     jobs: t.navJobs,
     travel: t.navTravel,
     wallet: t.navWallet,
+    djangi: lang === 'fr' ? 'Djangi' : 'Djangi',
     profile: t.navProfile,
     admin: t.navAdmin
   };
@@ -1482,6 +1503,19 @@ export default function App() {
             onRefreshUser={refreshData}
             onBack={() => setActiveTab('profile')}
             onOpenKYC={() => setIsKYCOpen(true)}
+            onOpenDjangi={() => setActiveTab('djangi')}
+          />
+        )}
+
+        {activeTab === 'djangi' && (
+          <DjangiView
+            currentUser={currentUser}
+            initialGroupCode={djangiInitialGroupCode}
+            onInitialGroupHandled={() => setDjangiInitialGroupCode(null)}
+            onRequireRegistration={(tier) =>
+              setRegistrationModal({ open: true, mode: tier === 'full' ? 'upgrade' : 'simple' })
+            }
+            onRefreshUser={refreshData}
           />
         )}
 

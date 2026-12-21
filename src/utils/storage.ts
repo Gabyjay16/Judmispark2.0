@@ -1091,7 +1091,8 @@ class StorageManager {
         'wallet_update', 'admin_alert', 'premium_unlocked', 'kyc_status', 'escrow_update',
         'travel_update', 'travel_alert', 'travel_route_alert', 'online_alert',
         'online_alert_expiry', 'job_inquiry', 'job_alert', 'saved_listing_alert',
-        'savings_invite', 'allowance_due', 'allowance_request', 'admin_support',
+        'savings_invite', 'djangi', 'djangi_contribution', 'djangi_payout', 'djangi_penalty',
+        'allowance_due', 'allowance_request', 'admin_support',
         'admin_welcome', 'welcome', 'broadcast', 'page_message', 'system'
       ]);
       const serverNotifs: InAppNotification[] = data.notifications.map((row: any) => {

@@ -331,6 +331,7 @@ interface WalletViewProps {
   onRefreshUser: () => void;
   onBack?: () => void;
   onOpenKYC?: () => void;
+  onOpenDjangi?: () => void;
   initialTab?: WalletTabType;
 }
 
@@ -339,6 +340,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   onRefreshUser,
   onBack,
   onOpenKYC,
+  onOpenDjangi,
   initialTab = 'overview'
 }) => {
   const { lang } = useTranslation();
@@ -3363,6 +3365,16 @@ export const WalletView: React.FC<WalletViewProps> = ({
       {/* TAB 6: SAVINGS & JOINT SAVINGS */}
       {activeTab === 'savings' && (
         <div className="space-y-4">
+          {onOpenDjangi && (
+            <button
+              type="button"
+              onClick={onOpenDjangi}
+              className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-xs font-extrabold cursor-pointer flex items-center justify-center gap-2 shadow-sm"
+            >
+              <PiggyBank size={16} />
+              {lang === 'fr' ? 'Ouvrir Djangi (Individuel & Groupe)' : 'Open Djangi (Personal & Group)'}
+            </button>
+          )}
           <div className="grid grid-cols-2 gap-1.5 p-1 bg-white border border-[#EFE3DB] rounded-2xl text-xs font-bold">
             <button
               type="button"

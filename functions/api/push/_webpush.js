@@ -218,6 +218,7 @@ export function sourceLabelFor(type, conversationId) {
   if (type === 'job_inquiry' || type === 'job_alert' || type === 'saved_listing_alert') return 'Job';
   if (type === 'message' || type === 'match' || type === 'call') return 'Match';
   if (String(type || '').startsWith('wallet') || type === 'spark_received' || type === 'spark_gift') return 'Wallet';
+  if (String(type || '').startsWith('djangi') || rel.startsWith('group_')) return 'Djangi';
   if (type === 'page_message') return 'Community';
   if (type === 'kyc_status') return 'KYC';
   if (type === 'escrow_update') return 'Escrow';

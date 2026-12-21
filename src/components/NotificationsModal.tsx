@@ -14,7 +14,8 @@ import {
   Sparkles,
   HeartHandshake,
   Mic,
-  Phone
+  Phone,
+  PiggyBank
 } from 'lucide-react';
 
 interface NotificationsModalProps {
@@ -136,6 +137,11 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
         return <Calendar size={size} className="text-purple-500" />;
       case 'premium_unlocked':
         return <Sparkles size={size} className="text-amber-500" />;
+      case 'djangi':
+      case 'djangi_contribution':
+      case 'djangi_payout':
+      case 'djangi_penalty':
+        return <PiggyBank size={size} className="text-emerald-600" />;
       default:
         return <Bell size={size} className="text-rose-400" />;
     }

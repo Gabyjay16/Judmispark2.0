@@ -16,6 +16,7 @@ import {
   SocialPage
 } from '../types';
 import { storage, playChimeSound, triggerBrowserNotification } from '../utils/storage';
+import { formatMoney } from '../utils/currency';
 import { CAMEROON_TOWN_NAMES } from '../utils/cameroonTowns';
 import { AudioPlayer } from './AudioPlayer';
 import { ProfileDetailModal } from './ProfileDetailModal';
@@ -27,6 +28,7 @@ import {
   Megaphone,
   CreditCard,
   TrendingUp,
+  PiggyBank,
   FileText,
   Plus,
   Bell,
@@ -62,7 +64,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin, 
   const canReviewKyc = isSuperAdmin || Boolean(currentUser.canReviewKyc);
 
   const [activeTab, setActiveTab] = useState<
-    'finance' | 'finance_desk' | 'kyc' | 'disputes' | 'users' | 'broadcasts' | 'voice_reports' | 'support' | 'ads' | 'analytics' | 'audit'
+    'finance' | 'finance_desk' | 'kyc' | 'disputes' | 'users' | 'broadcasts' | 'voice_reports' | 'support' | 'ads' | 'analytics' | 'audit' | 'djangi'
   >(!canApprove && canBroadcast ? 'broadcasts' : !canApprove && canReviewKyc ? 'kyc' : 'finance');
 
   const [financeSubTab, setFinanceSubTab] = useState<'topups' | 'withdrawals' | 'intl_manual' | 'payment_info' | 'ledger'>('topups');
@@ -107,6 +109,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin, 
       recent: { id: string; amountCfa: number; provider: string; createdAt: string; userName: string }[];
     };
     generatedAt: string;
+  } | null>(null);
+  const [djangiAdmin, setDjangiAdmin] = useState<{
+    groups: { id: string; shareCode: string; type: string; name: string; status: string; contributionCfa: number; totalCollectedCfa: number; adminId: string; createdAt: string }[];
+    contracts: any[]; failedPayouts: any[]; audit: any[]; statuses: Record<string, number>;
   } | null>(null);
   const [financeFrom, setFinanceFrom] = useState('');
   const [financeTo, setFinanceTo] = useState('');
@@ -355,7 +361,30 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin, 
       void refreshFinanceDesk(financeFrom, financeTo);
       void refreshPayoutQueue();
     }
+    if (activeTab === 'djangi') {
+      void fetch('/api/admin/djangi', { credentials: 'same-origin', cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d) setDjangiAdmin(d); })
+        .catch(() => undefined);
+    }
   }, [activeTab, financeFrom, financeTo]);
+
+  const handleDjangiStatus = async (groupId: string, status: string) => {
+    try {
+      const r = await fetch('/api/djangi/groups', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: status, groupId, reason: 'Platform admin action' })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d?.error || 'Action failed');
+      setBanner({ type: 'success', message: txText('Djangi group updated.', 'Groupe Djangi mis à jour.') });
+      const ref = await fetch('/api/admin/djangi', { credentials: 'same-origin', cache: 'no-store' });
+      if (ref.ok) setDjangiAdmin(await ref.json().catch(() => null));
+    } catch (e: any) {
+      setBanner({ type: 'error', message: e?.message || 'Action failed' });
+    }
+  };
 
   const handleRequestNotificationPermission = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -802,6 +831,18 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin, 
           >
             <TrendingUp size={13} />
             <span>{txText('Finance Desk', 'Bureau Financier')}</span>
+          </button>
+        )}
+        {isSuperAdmin && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('djangi')}
+            className={`px-3 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'djangi' ? 'bg-[#FF4A70] text-white' : 'text-[#8A767E]'
+            }`}
+          >
+            <PiggyBank size={13} />
+            <span>{txText('Djangi Groups', 'Groupes Djangi')}</span>
           </button>
         )}
         {(canApprove || canReviewKyc) && (
@@ -1605,6 +1646,65 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin, 
                     </div>
                   ))
                 )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* TAB: DJANGI GROUPS OVERSIGHT */}
+      {activeTab === 'djangi' && (
+        <div className="space-y-3">
+          <div className="bg-gradient-to-br from-[#FF4A70] to-[#FF874F] rounded-2xl p-4 text-white">
+            <h4 className="text-sm font-black flex items-center gap-1.5"><PiggyBank size={16} />{txText('Djangi Groups', 'Groupes Djangi')}</h4>
+            <p className="text-[10px] opacity-90 mt-1">{txText('Platform oversight of all personal contracts and groups. Financial rules and member savings cannot be altered here.', 'Supervision de tous les contrats et groupes. Les règles financières et l’épargne des membres ne peuvent pas être modifiées ici.')}</p>
+          </div>
+
+          {!djangiAdmin ? (
+            <div className="p-8 bg-white border border-[#EFE3DB] rounded-3xl text-center text-xs text-[#8A767E]">{txText('Loading Djangi data…', 'Chargement des données Djangi…')}</div>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                {Object.entries(djangiAdmin.statuses || {}).map(([status, count]) => (
+                  <div key={status} className="bg-white border border-[#EFE3DB] rounded-2xl p-3 text-center">
+                    <p className="text-[10px] text-[#8A767E]">{status.replace('_', ' ')}</p>
+                    <p className="text-lg font-black text-[#2D151E]">{count}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="bg-white border border-[#EFE3DB] rounded-2xl p-3 space-y-2">
+                <p className="text-[11px] font-bold text-[#2D151E]">{txText('Groups', 'Groupes')} ({djangiAdmin.groups.length})</p>
+                {djangiAdmin.groups.length === 0 && <p className="text-[10px] text-[#8A767E]">{txText('No groups yet.', 'Aucun groupe.')}</p>}
+                {djangiAdmin.groups.map((g) => (
+                  <div key={g.id} className="border-b border-[#F2E7DF] pb-2 last:border-0 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0"><p className="text-xs font-bold text-[#2D151E] truncate">{g.name}</p><p className="text-[10px] text-[#8A767E]">{g.type} · {g.shareCode} · {formatMoney(g.totalCollectedCfa, currentUser)}</p></div>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FAF4F0] text-[#2D151E] shrink-0">{g.status.replace('_', ' ')}</span>
+                    </div>
+                    <div className="flex gap-1.5 flex-wrap">
+                      {g.status !== 'suspended' && <button type="button" onClick={() => handleDjangiStatus(g.id, 'suspend')} className="py-1 px-2.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-bold cursor-pointer">{txText('Suspend', 'Suspendre')}</button>}
+                      {g.status !== 'terminated' && <button type="button" onClick={() => handleDjangiStatus(g.id, 'terminate')} className="py-1 px-2.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold cursor-pointer">{txText('Terminate', 'Résilier')}</button>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {djangiAdmin.failedPayouts.length > 0 && (
+                <div className="bg-white border border-[#EFE3DB] rounded-2xl p-3 space-y-2">
+                  <p className="text-[11px] font-bold text-rose-700">{txText('Failed payouts', 'Paiements échoués')}</p>
+                  {djangiAdmin.failedPayouts.map((p: any) => (
+                    <p key={p.id} className="text-[10px] text-[#5C454F]">{formatMoney(p.amount_cfa, currentUser)} · {p.created_at}</p>
+                  ))}
+                </div>
+              )}
+              <div className="bg-white border border-[#EFE3DB] rounded-2xl p-3 space-y-2">
+                <p className="text-[11px] font-bold text-[#2D151E]">{txText('Audit log', 'Journal d’audit')}</p>
+                {djangiAdmin.audit.length === 0 && <p className="text-[10px] text-[#8A767E]">{txText('No administrative actions yet.', 'Aucune action administrative.')}</p>}
+                {djangiAdmin.audit.slice(0, 20).map((a: any) => (
+                  <div key={a.id} className="flex items-center justify-between gap-2 text-[10px] border-b border-[#F2E7DF] pb-1 last:border-0">
+                    <span className="text-[#2D151E]">{a.action} · {a.detail || '—'}</span>
+                    <span className="text-[#8A767E] shrink-0">{new Date(a.created_at).toLocaleString()}</span>
+                  </div>
+                ))}
               </div>
             </>
           )}

@@ -766,6 +766,132 @@ export interface SavingsVault {
   createdAt: string;
 }
 
+// ---- DJANGI (Personal contracts + group savings) ----
+export type DjangiFrequency = 'daily' | 'weekly' | 'monthly';
+export type DjangiGroupType = 'rotational' | 'target';
+export type DjangiGroupStatus =
+  | 'draft' | 'recruiting' | 'awaiting_approval' | 'ready' | 'active'
+  | 'payment_pending' | 'payout_pending' | 'completed' | 'suspended' | 'terminated';
+export type DjangiMemberStatus =
+  | 'invited' | 'pending_approval' | 'active' | 'declined' | 'removed' | 'defaulted';
+
+export interface PersonalDjangiContract {
+  id: string;
+  userId: string;
+  title: string;
+  contributionCfa: number;
+  frequency: DjangiFrequency;
+  totalIntervals: number;
+  completedIntervals: number;
+  startDate: string;
+  maturityDate: string;
+  status: 'active' | 'completed' | 'terminated' | 'withdrawn';
+  savedCfa: number;
+  penaltyCfa: number;
+  reimbursedCfa: number;
+  missedIntervals: number;
+  nextDueDate?: string;
+  createdAt: string;
+}
+
+export interface DjangiMember {
+  userId: string;
+  userName: string;
+  userPhoto?: string;
+  status: DjangiMemberStatus;
+  payoutPosition: number;
+  contractAccepted: boolean;
+  contractVersion?: number;
+  acceptedAt?: string;
+  totalContributedCfa: number;
+  joinedAt: string;
+}
+
+export interface DjangiInvitation {
+  id: string;
+  groupId: string;
+  token: string;
+  inviterId: string;
+  inviteeUsername?: string;
+  inviteePhone?: string;
+  status: 'pending' | 'accepted' | 'declined';
+  createdAt: string;
+}
+
+export interface DjangiContribution {
+  id: string;
+  groupId: string;
+  userId: string;
+  userName: string;
+  amountCfa: number;
+  interval: number;
+  status: 'verified' | 'pending';
+  createdAt: string;
+}
+
+export interface DjangiLedgerEntry {
+  id: string;
+  groupId: string;
+  userId: string;
+  direction: 'debit' | 'credit';
+  amountCfa: number;
+  reason: string;
+  reference: string;
+  createdAt: string;
+}
+
+export interface DjangiPayout {
+  id: string;
+  groupId: string;
+  userId: string;
+  userName: string;
+  amountCfa: number;
+  round: number;
+  status: 'pending' | 'processing' | 'sent' | 'failed';
+  payoutReference?: string;
+  createdAt: string;
+}
+
+export interface DjangiGroup {
+  id: string;
+  shareCode: string;
+  type: DjangiGroupType;
+  name: string;
+  description: string;
+  imageUrl?: string;
+  adminId: string;
+  adminName: string;
+  contributionCfa: number;
+  frequency: DjangiFrequency;
+  maxMembers: number;
+  startDate: string;
+  maturityDate: string;
+  status: DjangiGroupStatus;
+  targetCfa?: number;
+  rounds?: number;
+  payoutArrangement?: 'random' | 'manual' | 'agreed';
+  distribution?: 'equal' | 'pro_rata' | 'predetermined';
+  contributionArrangement?: 'equal' | 'different';
+  rules: string;
+  penaltyConditions: string;
+  members: DjangiMember[];
+  payoutOrder: string[];
+  currentRound: number;
+  totalCollectedCfa: number;
+  contractVersion: number;
+  createdAt: string;
+}
+
+export interface DjangiAuditLog {
+  id: string;
+  groupId: string;
+  actorId: string;
+  actorName: string;
+  action: string;
+  detail: string;
+  createdAt: string;
+}
+
 export type JointSavingsContractMode = 'all_agree' | 'controlled_percentage';
 
 export interface JointSavingsTransaction {
@@ -988,6 +1114,10 @@ export interface InAppNotification {
     | 'job_alert'
     | 'saved_listing_alert'
     | 'savings_invite'
+    | 'djangi'
+    | 'djangi_contribution'
+    | 'djangi_payout'
+    | 'djangi_penalty'
     | 'allowance_due'
     | 'allowance_request'
     | 'admin_support'
