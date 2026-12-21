@@ -62,7 +62,18 @@ test('voice note is centered on profile views and discovery card', () => {
   const d = read('src/components/DiscoverView.tsx');
   assert.ok(pv.includes('flex flex-col items-center text-center'), 'own profile centers voice');
   assert.ok(pd.includes('justify-center flex-wrap'), 'profile detail centers voice header');
-  assert.ok(d.includes('<div className="flex justify-center">'), 'discovery centers compact voice player');
+  assert.ok(
+    d.includes('<div className="flex-1 min-w-0 flex justify-center">'),
+    'discovery centers compact voice player'
+  );
+  assert.ok(
+    d.includes('{renderFollowPill(currentProfile)}'),
+    'follow pill shares the voice line, pinned right'
+  );
+  assert.ok(
+    d.indexOf('renderFollowPill(currentProfile)') < d.indexOf('{/* Action Buttons:'),
+    'follow pill sits above the action row, on the voice line'
+  );
 });
 
 test('simple and Google users must upload a profile photo to complete full registration', () => {

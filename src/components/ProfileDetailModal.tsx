@@ -101,7 +101,7 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
             type="button"
             id="profile-back-btn"
             onClick={onClose}
-            className="absolute top-4 left-4 px-3 py-1.5 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white flex items-center gap-1.5 border border-white/20 text-xs font-bold shadow-lg transition active:scale-95 group cursor-pointer"
+            className="absolute top-4 left-4 z-20 px-3 py-1.5 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white flex items-center gap-1.5 border border-white/20 text-xs font-bold shadow-lg transition active:scale-95 group cursor-pointer"
           >
             <ArrowLeft size={15} className="group-hover:-translate-x-0.5 transition-transform text-[#FF4A70]" />
             <span>{txText('Back', 'Retour')}</span>
@@ -111,7 +111,7 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
             type="button"
             id="profile-close-btn"
             onClick={onClose}
-            className="absolute top-4 right-4 w-8 h-8 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition active:scale-95 cursor-pointer"
+            className="absolute top-4 right-4 z-20 w-8 h-8 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white flex items-center justify-center border border-white/20 transition active:scale-95 cursor-pointer"
             title={txText('Close', 'Fermer')}
           >
             <X size={16} />
@@ -165,8 +165,9 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
             )}
           </div>
 
-          {/* TikTok-style right action rail */}
-          <div className="absolute right-3 bottom-5 flex flex-col items-center gap-4">
+          {/* TikTok-style right action rail — capped so it can never grow up
+              over the Back/Close row (that overlap silently swallowed taps). */}
+          <div className="absolute right-3 bottom-5 z-10 flex flex-col items-center gap-4 max-h-[calc(100%-5.5rem)] overflow-y-auto overscroll-contain">
             {me && me.id !== user.id && (
               <div className="flex flex-col items-center gap-1">
                 <button

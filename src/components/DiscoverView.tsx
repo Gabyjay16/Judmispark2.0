@@ -200,6 +200,37 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     }
   };
 
+  // Follow pill — sits on the same line as the voice introduction, pinned to
+  // the right edge of the card, so the card keeps its compact height.
+  const renderFollowPill = (profile: UserProfile) => {
+    const isFollowing = followedIds.includes(profile.id);
+    const busy = followBusyId === profile.id;
+    return (
+      <button
+        id="discover-follow-btn"
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          dismissOnboardingHints();
+          void handleToggleFollow(profile);
+        }}
+        className={`px-2.5 py-1.5 rounded-full text-[11px] font-extrabold flex items-center gap-1 shrink-0 transition active:scale-95 cursor-pointer disabled:opacity-60 ${
+          isFollowing
+            ? 'bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] hover:bg-[#F2E7DF]'
+            : 'bg-[#2D151E] text-white hover:bg-black shadow-sm'
+        }`}
+        title={isFollowing ? txText('Unfollow', 'Ne plus suivre') : txText('Follow', 'Suivre')}
+      >
+        {isFollowing ? (
+          <UserCheck size={13} className="text-[#FF4A70]" />
+        ) : (
+          <UserPlus size={13} className="text-[#FF7B60]" />
+        )}
+        <span>{isFollowing ? txText('Following', 'Abonné') : txText('Follow', 'Suivre')}</span>
+      </button>
+    );
+  };
+
   // Clamp (never reset to 0) so discovery always shows a member without jumping.
   const safeIndex = rankedProfiles.length > 0
     ? Math.min(currentIndex, rankedProfiles.length - 1)
@@ -718,16 +749,20 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           <div className="p-2.5 space-y-1.5 bg-white shrink-0 flex flex-col justify-between">
             {currentProfile.registrationTier === 'full' ? (
               <>
-            {/* Permanent Voice Introduction Player — centered */}
-            <div className="flex justify-center">
-              <AudioPlayer
-                audioUrl={currentProfile.registrationVoiceUrl}
-                duration={currentProfile.registrationVoiceDuration || 4}
-                userName={currentProfile.displayName}
-                isRegistrationVoice={true}
-                seed={currentProfile.id}
-                compact={true}
-              />
+            {/* Voice Introduction + Follow share one line: the player stays
+                centred and the Follow pill is pinned to the right edge. */}
+            <div className="flex items-center gap-2">
+              <div className="flex-1 min-w-0 flex justify-center">
+                <AudioPlayer
+                  audioUrl={currentProfile.registrationVoiceUrl}
+                  duration={currentProfile.registrationVoiceDuration || 4}
+                  userName={currentProfile.displayName}
+                  isRegistrationVoice={true}
+                  seed={currentProfile.id}
+                  compact={true}
+                />
+              </div>
+              {renderFollowPill(currentProfile)}
             </div>
 
             {/* Interests Chips — show ALL mutual interests so nothing is hidden.
@@ -764,59 +799,26 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
               </>
             ) : (
-              <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 space-y-1">
-                <p className="text-[11px] font-bold text-amber-900">
-                  {txText('Not fully registered yet', 'Pas encore inscrit complètement')}
-                </p>
-                <p className="text-[10px] text-amber-800 leading-relaxed">
-                  {txText(
-                    'This person has not completed full registration yet, so their voice introduction and other details are not available. You can still like their profile.',
-                    'Cette personne n’a pas encore terminé son inscription complète, donc sa présentation vocale et les autres détails ne sont pas disponibles. Vous pouvez toujours aimer son profil.'
-                  )}
-                </p>
-                <p className="text-[10px] font-semibold text-[#8A767E]">
-                  📍 {currentProfile.town}
-                </p>
-              </div>
-            )}
-
-            {/* Follow / Following strip — follows the displayed member and
-                unlocks their 24h feed in Lifestyle. */}
-            {(() => {
-              const isFollowing = followedIds.includes(currentProfile.id);
-              const busy = followBusyId === currentProfile.id;
-              return (
-                <div className="flex items-center justify-between gap-2 px-0.5 pt-0.5">
-                  <p className="text-[10px] font-semibold text-[#8A767E] truncate">
-                    {isFollowing
-                      ? txText(`Following ${currentProfile.displayName} · 24h feed in Lifestyle`, `Vous suivez ${currentProfile.displayName} · fil 24h dans Lifestyle`)
-                      : txText(`Follow ${currentProfile.displayName} to see their 24h feed in Lifestyle`, `Suivez ${currentProfile.displayName} pour voir son fil 24h dans Lifestyle`)}
+              <>
+                <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 space-y-1">
+                  <p className="text-[11px] font-bold text-amber-900">
+                    {txText('Not fully registered yet', 'Pas encore inscrit complètement')}
                   </p>
-                  <button
-                    id="discover-follow-btn"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      dismissOnboardingHints();
-                      void handleToggleFollow(currentProfile);
-                    }}
-                    className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold flex items-center gap-1.5 shrink-0 transition active:scale-95 cursor-pointer disabled:opacity-60 ${
-                      isFollowing
-                        ? 'bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] hover:bg-[#F2E7DF]'
-                        : 'bg-[#2D151E] text-white hover:bg-black shadow-sm'
-                    }`}
-                    title={isFollowing ? txText('Unfollow', 'Ne plus suivre') : txText('Follow', 'Suivre')}
-                  >
-                    {isFollowing ? (
-                      <UserCheck size={13} className="text-[#FF4A70]" />
-                    ) : (
-                      <UserPlus size={13} className="text-[#FF7B60]" />
+                  <p className="text-[10px] text-amber-800 leading-relaxed">
+                    {txText(
+                      'This person has not completed full registration yet, so their voice introduction and other details are not available. You can still like their profile.',
+                      'Cette personne n’a pas encore terminé son inscription complète, donc sa présentation vocale et les autres détails ne sont pas disponibles. Vous pouvez toujours aimer son profil.'
                     )}
-                    <span>{isFollowing ? txText('Following', 'Abonné') : txText('Follow', 'Suivre')}</span>
-                  </button>
+                  </p>
+                  <p className="text-[10px] font-semibold text-[#8A767E]">
+                    📍 {currentProfile.town}
+                  </p>
                 </div>
-              );
-            })()}
+                <div className="flex justify-end">
+                  {renderFollowPill(currentProfile)}
+                </div>
+              </>
+            )}
 
             {/* Action Buttons: Rewind, Pass (X), Next, Gift, Like (Heart) */}
             <div className="flex items-center justify-center gap-2 pt-1 border-t border-[#F2E7DF]">
