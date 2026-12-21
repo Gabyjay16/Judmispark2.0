@@ -7,14 +7,16 @@ const read = (p) => readFileSync(new URL(p, root), 'utf8');
 
 test('discovery changes profile only by manual browsing, not by hydration', () => {
   const d = read('src/components/DiscoverView.tsx');
-  assert.ok(!d.includes("addEventListener('judmispark_storage_hydrated'"),
-    'no hydration listener may auto-change the profile');
-  assert.ok(!d.includes('const idx = ranked.findIndex((r) => r.profile.id === previousId)'),
-    'no stale index restoration');
+  assert.ok(d.includes("addEventListener('judmispark_storage_hydrated', onHydrated)"),
+    'list still refreshes when members arrive from the server');
+  assert.ok(d.includes('const wantedId = displayedProfileIdRef.current'),
+    'current profile is pinned by id across refreshes');
+  assert.ok(d.includes('const idx = ranked.findIndex((r) => r.profile.id === wantedId)'),
+    'pinned profile keeps its (possibly re-ranked) position');
   assert.ok(!d.includes('setCurrentIndex(0);\n  };'),
     'loadProfiles must not reset the index to 0');
-  assert.ok(d.includes('setCurrentIndex(prev => (prev + 1 < rankedProfiles.length ? prev + 1 : 0))'),
-    'next/loop navigation remains manual');
+  assert.ok(d.includes('goToProfileIndex(safeIndex + 1)') && d.includes('goToProfileIndex(safeIndex - 1)'),
+    'next/loop navigation remains manual and wraps around');
 });
 
 test('discovery never excludes swiped users and loops forever without an empty page', () => {
@@ -46,7 +48,7 @@ test('all mutual interests are visible on the discovery card and ribbon', () => 
   const a = read('src/utils/matchingAlgorithm.ts');
   assert.ok(!d.includes('currentProfile.interests.slice(0, 3)'), 'no truncation of interests');
   assert.ok(!d.includes('currentProfile.interests.length > 3'), 'no +N hidden interests');
-  assert.ok(d.includes('const ordered = [...currentProfile.interests].sort'),
+  assert.ok(d.includes('const ordered = [...(currentProfile.interests || [])].sort'),
     'mutual interests are surfaced first');
   assert.ok(c.includes('{matchReasons.map((reason, rIdx) =>'), 'all match reasons shown');
   assert.ok(!c.includes('matchReasons.slice(0, 2)'));

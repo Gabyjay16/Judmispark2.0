@@ -138,14 +138,15 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   useEffect(() => {
     void loadMessages();
     void loadCallHistory();
-    // Opening this conversation marks its push notifications as read everywhere.
-    storage.markConversationNotificationsAsRead(currentUser.id, conversation.id);
+    // Opening this conversation marks its push notifications as read everywhere
+    // — including likes/calls from this same person (one row per peer).
+    storage.markConversationNotificationsAsRead(currentUser.id, conversation.id, otherUser.id);
     onRefresh();
     void fetch('/api/push/read', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ conversationId: conversation.id })
+      body: JSON.stringify({ conversationId: conversation.id, senderId: otherUser.id })
     }).catch(() => undefined);
   }, [conversation.id]);
 
@@ -198,7 +199,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             body: JSON.stringify({ action: 'read', conversationId: conversation.id })
           }).catch(() => undefined);
           // Seen here = no lingering notification for this conversation.
-          storage.markConversationNotificationsAsRead(currentUser.id, conversation.id);
+          storage.markConversationNotificationsAsRead(currentUser.id, conversation.id, otherUser.id);
           void storage.hydrateMatchChat();
           void loadCallHistory();
           onRefresh();
@@ -394,7 +395,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'read', conversationId: conversation.id })
         }).catch(() => undefined);
-        storage.markConversationNotificationsAsRead(currentUser.id, conversation.id);
+        storage.markConversationNotificationsAsRead(currentUser.id, conversation.id, otherUser.id);
         const updated = storage.getMatches().find(m => m.id === conversation.id);
         if (updated) setCurrentConv(updated);
         return;
@@ -648,6 +649,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       message: newMsg.text || (newMsg.imageUrl ? '📷 Photo' : 'New message'),
       type: 'message',
       relatedId: currentConv.id,
+      senderId: currentUser.id,
+      groupKey: `peer:${currentUser.id}`,
       read: false,
       createdAt: new Date().toISOString()
     });
@@ -784,6 +787,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       message: 'Listen to the voice note in your match chat.',
       type: 'message',
       relatedId: currentConv.id,
+      senderId: currentUser.id,
+      groupKey: `peer:${currentUser.id}`,
       read: false,
       createdAt: new Date().toISOString()
     });

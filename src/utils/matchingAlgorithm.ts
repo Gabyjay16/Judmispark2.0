@@ -140,7 +140,7 @@ export function filterAndRankProfiles(
       if (pCountry !== filters.country.toLowerCase()) return false;
     }
 
-    if (filters.town !== 'All' && p.town.toLowerCase() !== filters.town.toLowerCase()) {
+    if (filters.town !== 'All' && String(p.town || '').toLowerCase() !== filters.town.toLowerCase()) {
       return false;
     }
 

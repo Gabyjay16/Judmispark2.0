@@ -241,6 +241,8 @@ export const EventsView: React.FC<EventsViewProps> = ({
         message: `${currentUser.displayName} joined "${event.title}".`,
         type: 'event_join',
         relatedId: event.id,
+        senderId: currentUser.id,
+        groupKey: `peer:${currentUser.id}`,
         read: false,
         createdAt: new Date().toISOString()
       });

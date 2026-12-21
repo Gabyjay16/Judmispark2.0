@@ -1102,15 +1102,32 @@ class StorageManager {
         'allowance_due', 'allowance_request', 'admin_support',
         'admin_welcome', 'welcome', 'broadcast', 'page_message', 'system'
       ]);
-      // Stable peer/conversation identity from tag or conversation id, so all
-      // notification types from one person fold under one row (WhatsApp-style).
+      // WhatsApp-style identity: the person who caused the notification
+      // (sender_app_user_id from the server). Legacy rows without it fall back
+      // to the like tag, then conversation id, then sender name. Every type
+      // from the same person shares one key so they fold under one row.
+      // Legacy rows (no sender_app_user_id) still carry a match conversation id;
+      // resolve it to the other participant so old likes/calls/messages from one
+      // person also fold under that one person's row.
+      const matchPeerByConv = new Map<string, string>();
+      for (const m of this.getMatches()) {
+        if (!Array.isArray(m.participants) || !m.participants.includes(me)) continue;
+        const other = m.participants.find((p) => p !== me);
+        if (other) matchPeerByConv.set(m.id, other);
+      }
       const peerKeyFromRow = (row: any): string => {
-        const conv = String(row.conversationId || '');
-        if (conv) return `peer:${conv}`;
+        const senderId = String(row.senderAppUserId || '').trim();
+        if (senderId) return `peer:${senderId}`;
         const tag = String(row.tag || '');
         const like = tag.match(/^like-([A-Za-z0-9_-]+)-/);
         if (like) return `peer:${like[1]}`;
-        const sender = String(row.senderName || row.title || '');
+        const conv = String(row.conversationId || '').trim();
+        if (conv) {
+          const matchPeer = matchPeerByConv.get(conv);
+          if (matchPeer) return `peer:${matchPeer}`;
+          return `peer:${conv}`;
+        }
+        const sender = String(row.senderName || row.title || '').trim();
         return sender ? `peer:${sender}` : `peer:${row.id}`;
       };
       const serverNotifs: InAppNotification[] = data.notifications.map((row: any) => {
@@ -1120,16 +1137,41 @@ class StorageManager {
           : knownTypes.has(t)
             ? (t as InAppNotification['type'])
             : 'match';
+        const senderId = String(row.senderAppUserId || '').trim();
+        let message = CHAT_NOTIFICATION_TYPES.has(type)
+          ? (row.body || row.fullBody || '')
+          : (row.fullBody || row.body || '');
+        let extraCount = 0;
+        if (CHAT_NOTIFICATION_TYPES.has(type)) {
+          // The server stores the folded message list as a JSON array in
+          // full_body (latest last). Show the LATEST message as the preview
+          // (like the Match page chat list) and keep the rest as a +N badge.
+          let parsed: unknown = null;
+          try { parsed = JSON.parse(String(row.fullBody || '')); } catch { parsed = null; }
+          if (Array.isArray(parsed) && parsed.length) {
+            message = String(parsed[parsed.length - 1] || '').trim();
+            extraCount = Math.max(0, parsed.length - 1);
+          } else {
+            const lines = String(row.body || '').split('\n').map((s) => s.trim()).filter(Boolean);
+            const tailIdx = lines.length - 1;
+            const plus = String(lines[tailIdx] || '').match(/^\+(\d+) other messages?$/);
+            if (plus) {
+              extraCount = Number(plus[1]);
+              lines.pop();
+            }
+            message = lines[lines.length - 1] || row.body || '';
+          }
+        }
         return {
           id: row.id,
           userId: me,
           title: row.senderName || row.title || 'JudmiSpark',
-          // Chat rows keep the folded WhatsApp-style preview in `body`
-          // (full_body is a JSON message list used by the push layer).
-          message: CHAT_NOTIFICATION_TYPES.has(type) ? (row.body || row.fullBody || '') : (row.fullBody || row.body || ''),
+          message,
           type,
           relatedId: row.conversationId || '',
           groupKey: peerKeyFromRow(row),
+          senderId: senderId || undefined,
+          extraCount,
           read: Boolean(row.readAt),
           createdAt: row.createdAt
         };
@@ -1145,8 +1187,19 @@ class StorageManager {
         const localNotif = localById.get(serverNotif.id);
         return localNotif && !serverNotif.read ? { ...serverNotif, read: localNotif.read } : serverNotif;
       });
+      const serverChatConvs = new Set(
+        serverNotifs
+          .filter((n) => CHAT_NOTIFICATION_TYPES.has(n.type) && n.relatedId)
+          .map((n) => String(n.relatedId))
+      );
       const localOnlyMine = local.filter(
-        (n) => n.userId === me && !serverIds.has(n.id) && String(n.id).startsWith('notif_')
+        (n) =>
+          n.userId === me &&
+          !serverIds.has(n.id) &&
+          String(n.id).startsWith('notif_') &&
+          // Never keep a local chat copy when the server already has that
+          // conversation — it would show the same thread twice.
+          !(CHAT_NOTIFICATION_TYPES.has(n.type) && n.relatedId && serverChatConvs.has(String(n.relatedId)))
       );
       const merged = [...mergedMine, ...localOnlyMine, ...local.filter((n) => n.userId !== me)].sort(
         (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
@@ -2124,13 +2177,16 @@ class StorageManager {
     list.unshift(notif);
     this.setNotifications(list);
 
-    // Mirror every locally-generated notification to the server so it can be
-    // delivered as a Web Push even when the recipient's app is closed.
-    // Server-synced notifications (UUID ids) are skipped to avoid an echo.
+    // Mirror locally-generated notifications (non-chat) to the server so they
+    // can be Web-Pushed when the recipient's app is closed. Chat messages are
+    // ALREADY notified by their dedicated server endpoints, so mirroring them
+    // here would create a second row/push for the same message.
     if (
       typeof window !== 'undefined' &&
       notif.userId &&
-      String(notif.id || '').includes('notif_')
+      String(notif.id || '').includes('notif_') &&
+      !CHAT_NOTIFICATION_TYPES.has(notif.type) &&
+      notif.type !== 'call'
     ) {
       const current = this.getCurrentUser();
       if (!current || notif.userId !== current.id) {
@@ -2147,6 +2203,7 @@ class StorageManager {
             userId: notif.userId,
             title: senderName,
             senderName,
+            senderUserId: notif.senderId || '',
             preview,
             body: preview,
             fullBody: rawMessage.slice(0, 2000),
@@ -2361,11 +2418,15 @@ class StorageManager {
   // Opening a conversation clears its message notifications locally (the
   // server rows are marked read by /api/push/read at the same time), so a
   // message that has been seen never lingers as an unread notification.
-  markConversationNotificationsAsRead(userId: string, conversationId: string): void {
-    if (!conversationId) return;
+  markConversationNotificationsAsRead(userId: string, conversationId: string, peerId?: string): void {
+    if (!conversationId && !peerId) return;
     const all = this.getNotifications();
     const updated = all.map(n =>
-      n.userId === userId && n.relatedId === conversationId ? { ...n, read: true } : n
+      n.userId === userId &&
+      ((conversationId && n.relatedId === conversationId) ||
+        (peerId && (n.senderId === peerId || n.relatedId === peerId)))
+        ? { ...n, read: true }
+        : n
     );
     this.setNotifications(updated);
   }

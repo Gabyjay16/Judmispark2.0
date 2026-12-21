@@ -84,8 +84,10 @@ test('profile picture changes propagate to visitor views on hydration', () => {
     'updateUser must notify views after the server confirms a change');
   assert.ok(modal.includes('storage.getUsers().find((u) => u.id === initialUser.id)'),
     'visitor modal must re-read the freshest profile instead of a stale prop');
-  assert.ok(!discover.includes("addEventListener('judmispark_storage_hydrated'"),
-    'discover must NOT auto-change the displayed profile on hydration (user-only navigation)');
+  assert.ok(discover.includes("addEventListener('judmispark_storage_hydrated', onHydrated)"),
+    'discover refreshes the member list when hydration finishes');
+  assert.ok(discover.includes('displayedProfileIdRef'),
+    'discover pins the displayed profile across refreshes (never auto-changes it)');
 });
 
 test('app deep-links Answer into an auto-answering call modal', () => {

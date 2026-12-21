@@ -22,7 +22,7 @@ import { JobsServicesView } from './components/JobsServicesView';
 import { TravelView } from './components/TravelView';
 import { WalletView, WalletTabType } from './components/WalletView';
 import { DjangiView } from './components/DjangiView';
-import { notificationGroupKey } from './utils/notificationGrouping';
+import { notificationGroupKey, peerIdFromGroupKey } from './utils/notificationGrouping';
 import { ProfileView } from './components/ProfileView';
 import { AdminView } from './components/AdminView';
 import { ChatModal } from './components/ChatModal';
@@ -912,44 +912,66 @@ export default function App() {
   };
 
   const handleNotificationClick = (notif: InAppNotification) => {
-    // Opening one notification from a group (e.g. a conversation's messages)
-    // marks the whole group read — Facebook-style, no leftover duplicates.
-    const groupKey = (n: InAppNotification) => notificationGroupKey(n);
-    const groupIds = storage
+    // Opening one notification from a WhatsApp-style group marks the WHOLE
+    // group read and deletes only that group's rows server-side (never the
+    // entire inbox).
+    const targetKey = notificationGroupKey(notif);
+    const groupNotifs = storage
       .getUserNotifications(currentUser.id)
-      .filter((n) => groupKey(n) === groupKey(notif) && !n.read)
-      .map((n) => n.id);
-    storage.markNotificationsAsRead(groupIds.length ? groupIds : [notif.id]);
-    markReadReliable({ conversationId: notif.relatedId || '' });
+      .filter((n) => notificationGroupKey(n) === targetKey && !n.read);
+    const groupIds = (groupNotifs.length ? groupNotifs : [notif]).map((n) => n.id);
+    storage.markNotificationsAsRead(groupIds);
+    // Resolve who this notification is from (peer id or matching display name)
+    // so tapping opens the right chat, exactly like the Match page list.
+    let peerId = notif.senderId || peerIdFromGroupKey(targetKey);
+    if (!peerId || !peerId.startsWith('usr_')) {
+      const byName = storage
+        .getUsers()
+        .find((u) => u.displayName && u.displayName.toLowerCase() === String(notif.title || '').toLowerCase());
+      if (byName) peerId = byName.id;
+    }
+    // Server rows are keyed by their own ids; chat rows also fold by
+    // conversation and every notification from this peer sweeps with senderId.
+    const groupConversationIds = Array.from(
+      new Set(groupNotifs.map((n) => String(n.relatedId || '')).filter(Boolean))
+    );
+    markReadReliable({
+      ids: groupIds,
+      ...(peerId && peerId.startsWith('usr_') ? { senderId: peerId } : {}),
+      ...(groupNotifs.some((n) => n.type === 'message') && groupConversationIds.length === 1
+        ? { conversationId: groupConversationIds[0] }
+        : {})
+    });
     refreshData();
     setIsNotificationsOpen(false);
+
+    const openPeerChat = (): boolean => {
+      const matches = storage.getMatches();
+      const users = storage.getUsers();
+      const conversation =
+        matches.find((m) => m.id === notif.relatedId) ||
+        (peerId
+          ? matches.find(
+              (m) => m.participants.includes(currentUser.id) && m.participants.includes(peerId)
+            )
+          : undefined);
+      if (!conversation) return false;
+      const otherId =
+        conversation.participants.find((id) => id !== currentUser.id) || conversation.participants[0];
+      const otherUser = users.find((u) => u.id === otherId);
+      if (!otherUser) return false;
+      setActiveChat({ conversation, otherUser });
+      return true;
+    };
 
     switch (notif.type) {
       case 'match':
       case 'message':
+      case 'call':
       case 'voice_requirement': {
-        const matches = storage.getMatches();
-        const users = storage.getUsers();
-        let conversation =
-          matches.find((m) => m.id === notif.relatedId) ||
-          (notif.relatedId
-            ? matches.find(
-                (m) => m.participants.includes(currentUser.id) && m.participants.includes(notif.relatedId!)
-              )
-            : undefined) ||
-          matches.find((m) => m.participants.includes(currentUser.id));
-
-        if (conversation) {
-          const otherId =
-            conversation.participants.find((id) => id !== currentUser.id) || conversation.participants[0];
-          const otherUser = users.find((u) => u.id === otherId);
-          if (otherUser) {
-            setActiveChat({ conversation, otherUser });
-            return;
-          }
-        }
-        if (notif.relatedId?.startsWith('usr_')) {
-          handleStartChatWithUser(notif.relatedId);
+        if (openPeerChat()) return;
+        if (peerId && peerId.startsWith('usr_') && peerId !== currentUser.id) {
+          handleStartChatWithUser(peerId);
           return;
         }
         setActiveTab('matches');
@@ -1026,6 +1048,13 @@ export default function App() {
         } else {
           setIsSupportChatOpen(true);
         }
+        break;
+
+      case 'djangi':
+      case 'djangi_contribution':
+      case 'djangi_payout':
+      case 'djangi_penalty':
+        setActiveTab('djangi');
         break;
 
       case 'admin_alert':

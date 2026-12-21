@@ -119,6 +119,9 @@ export const GiftSparkModal: React.FC<GiftSparkModalProps> = ({
           `${currentUser.displayName} vous a offert ${formatMoney(amountCfa, recipient)}.`
         ),
         type: 'spark_received',
+        relatedId: currentUser.id,
+        senderId: currentUser.id,
+        groupKey: `peer:${currentUser.id}`,
         read: false,
         createdAt: new Date().toISOString()
       });

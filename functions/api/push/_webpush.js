@@ -259,6 +259,7 @@ export async function notifyUser(env, appUserId, payload) {
 
   const type = String(payload.type || 'general').slice(0, 60);
   const senderName = String(payload.senderName || payload.title || 'JudmiSpark').slice(0, 200);
+  const senderUserId = String(payload.senderUserId || payload.fromUserId || '').slice(0, 200) || null;
   const displayTitle = senderName;
   const displayBody = String(payload.preview || payload.body || '').slice(0, 500);
   const conversationId = String(payload.conversationId || '').slice(0, 200);
@@ -283,7 +284,7 @@ export async function notifyUser(env, appUserId, payload) {
       // to the same notification instead of creating a new one (WhatsApp-style).
       const prev = await env.DB.prepare(
         `SELECT full_body FROM push_notifications
-          WHERE app_user_id = ? AND conversation_id = ? AND type = 'message' AND read_at IS NULL
+          WHERE app_user_id = ? AND conversation_id = ? AND read_at IS NULL AND type <> 'push_dedupe'
           ORDER BY created_at DESC
           LIMIT 1`
       ).bind(appUserId, conversationId).first().catch(() => null);
@@ -389,12 +390,12 @@ export async function notifyUser(env, appUserId, payload) {
   const existing = isChat
     ? await env.DB.prepare(
         `SELECT id FROM push_notifications
-          WHERE app_user_id = ? AND conversation_id = ? AND read_at IS NULL
+          WHERE app_user_id = ? AND conversation_id = ? AND read_at IS NULL AND type <> 'push_dedupe'
           ORDER BY created_at DESC LIMIT 1`
       ).bind(appUserId, conversationId).first().catch(() => null)
     : await env.DB.prepare(
         `SELECT id FROM push_notifications
-          WHERE app_user_id = ? AND tag = ? AND read_at IS NULL
+          WHERE app_user_id = ? AND tag = ? AND read_at IS NULL AND type <> 'push_dedupe'
           ORDER BY created_at DESC LIMIT 1`
       ).bind(appUserId, pushPayload.tag).first().catch(() => null);
 
@@ -405,7 +406,8 @@ export async function notifyUser(env, appUserId, payload) {
     const storedBody = isChat ? groupedBody : displayBody;
     await env.DB.prepare(
       `UPDATE push_notifications SET title = ?, body = ?, url = ?, type = ?, created_at = ?,
-         delivered = ?, sender_name = ?, full_body = ?, conversation_id = ?, source = ?
+         delivered = ?, sender_name = ?, full_body = ?, conversation_id = ?, source = ?,
+         sender_app_user_id = ?
        WHERE id = ?`
     ).bind(
       displayTitle,
@@ -418,13 +420,14 @@ export async function notifyUser(env, appUserId, payload) {
       storedFullBody,
       pushPayload.conversationId || null,
       source || null,
+      senderUserId,
       existing.id
     ).run();
   } else {
     await env.DB.prepare(
       `INSERT INTO push_notifications
-       (id, app_user_id, title, body, url, type, created_at, delivered, sender_name, full_body, conversation_id, tag, source, read_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       (id, app_user_id, title, body, url, type, created_at, delivered, sender_name, full_body, conversation_id, tag, source, read_at, sender_app_user_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(
       crypto.randomUUID(),
       appUserId,
@@ -439,7 +442,8 @@ export async function notifyUser(env, appUserId, payload) {
       pushPayload.conversationId || null,
       pushPayload.tag,
       source || null,
-      null
+      null,
+      senderUserId
     ).run();
   }
 

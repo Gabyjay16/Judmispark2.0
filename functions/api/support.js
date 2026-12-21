@@ -155,6 +155,7 @@ export async function onRequestPost({ request, env }) {
       await notifyUser(env, threadUserId, {
         title: 'Platform Admin',
         senderName: 'Platform Admin',
+        senderUserId: session.app_user_id,
         preview: `💬 ${preview}`,
         body: `💬 ${preview}`,
         fullBody: preview,
@@ -177,6 +178,7 @@ export async function onRequestPost({ request, env }) {
         await notifyUser(env, agentRow.app_user_id, {
           title: `Support message from ${senderName}`,
           senderName,
+          senderUserId: session.app_user_id,
           preview: `A user is messaging platform admin: ${preview}`,
           body: `A user is messaging platform admin: ${preview}`,
           fullBody: `A user (${senderName}) sent a support message: ${preview}`,

@@ -1,13 +1,18 @@
 import { InAppNotification } from '../types';
 
-// WhatsApp-style: everything from one person/conversation folds under ONE row,
-// regardless of notification type (match, message, call, etc.). Never key by
-// type or display title.
+// WhatsApp-style: everything from one person folds under ONE row, regardless of
+// notification type (match, message, call, gift, etc.). Never key by type.
 export function notificationGroupKey(n: InAppNotification): string {
-  // A stable conversation id is the best identity for a peer thread.
-  if (n.groupKey) return n.groupKey;
-  const rel = String(n.relatedId || '');
+  const explicit = String(n.groupKey || '').trim();
+  if (explicit) return explicit;
+  if (n.senderId) return `peer:${n.senderId}`;
+  const rel = String(n.relatedId || '').trim();
   if (rel) return `peer:${rel}`;
-  // Fall back to the sender display name only when there is no id.
   return `peer:${n.title || 'unknown'}`;
+}
+
+// Extract the peer's app user id from a peer-keyed group ("peer:<id>") so a
+// tapped notification can open the right conversation/profile.
+export function peerIdFromGroupKey(key: string): string {
+  return key.startsWith('peer:') ? key.slice('peer:'.length) : '';
 }

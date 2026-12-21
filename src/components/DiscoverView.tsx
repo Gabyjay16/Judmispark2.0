@@ -111,6 +111,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     loadProfiles();
   }, [currentUser.id, filters]);
 
+  const displayedProfileIdRef = useRef<string | null>(null);
+
   const loadProfiles = () => {
     const allUsers = storage.getUsers();
     const blocked = new Set(storage.getBlockedIds());
@@ -128,9 +130,31 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     }
 
     setRankedProfiles(ranked);
-    // Do NOT reset currentIndex here — the displayed profile is user-controlled.
-    setCurrentIndex((prev) => Math.min(prev, Math.max(0, ranked.length - 1)));
+    // Refresh the LIST (new members, fresh photos, re-ranked scores) but PIN the
+    // profile currently on screen by its id. The displayed profile therefore
+    // only changes when the USER presses Next/Prev/Pass — never on hydration.
+    const wantedId = displayedProfileIdRef.current;
+    if (ranked.length === 0) {
+      setCurrentIndex(0);
+      return;
+    }
+    if (wantedId) {
+      const idx = ranked.findIndex((r) => r.profile.id === wantedId);
+      if (idx >= 0) {
+        setCurrentIndex(idx);
+        return;
+      }
+    }
+    setCurrentIndex((prev) => Math.min(prev, ranked.length - 1));
   };
+
+  // Re-run loadProfiles whenever storage finishes hydrating from the server so
+  // new members appear — without swapping the card the user is looking at.
+  useEffect(() => {
+    const onHydrated = () => loadProfiles();
+    window.addEventListener('judmispark_storage_hydrated', onHydrated);
+    return () => window.removeEventListener('judmispark_storage_hydrated', onHydrated);
+  }, [currentUser.id, filters]);
 
   // Clamp (never reset to 0) so discovery always shows a member without jumping.
   const safeIndex = rankedProfiles.length > 0
@@ -138,6 +162,18 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     : currentIndex;
   const currentScored = rankedProfiles[safeIndex];
   const currentProfile = currentScored?.profile;
+  // Remember which profile is currently displayed so the hydration refresh can
+  // keep it pinned while the user is browsing.
+  displayedProfileIdRef.current = currentProfile?.id ?? displayedProfileIdRef.current;
+
+  // Sync the pinned id the moment the USER navigates (before React re-renders)
+  // so a hydration refresh landing in between can never snap back.
+  const goToProfileIndex = (next: number) => {
+    if (rankedProfiles.length === 0) return;
+    const wrapped = ((next % rankedProfiles.length) + rankedProfiles.length) % rankedProfiles.length;
+    displayedProfileIdRef.current = rankedProfiles[wrapped]?.profile.id ?? displayedProfileIdRef.current;
+    setCurrentIndex(wrapped);
+  };
 
   const goToNextProfile = () => {
     dismissOnboardingHints();
@@ -158,12 +194,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       }
     }
 
-    setCurrentIndex(prev => (prev + 1 < rankedProfiles.length ? prev + 1 : 0));
+    goToProfileIndex(safeIndex + 1);
   };
 
   const goToPrevProfile = () => {
     if (rankedProfiles.length === 0) return;
-    setCurrentIndex(prev => (prev > 0 ? prev - 1 : rankedProfiles.length - 1));
+    goToProfileIndex(safeIndex - 1);
   };
 
   const handleStandardLike = (currentProfile: UserProfile) => {
@@ -427,7 +463,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
       // Keep the card in the list. Discovery loops back to the start once every
       // member has been seen, so the feed is never exhausted or blank.
-      setCurrentIndex(prev => (prev + 1 < rankedProfiles.length ? prev + 1 : 0));
+      goToProfileIndex(safeIndex + 1);
 
       setFeedbackToast({
         id: Date.now(),
@@ -449,7 +485,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
   const handleDismissAd = () => {
     setActiveAd(null);
-    setCurrentIndex(prev => (rankedProfiles.length > 0 ? (prev + 1 < rankedProfiles.length ? prev + 1 : 0) : 0));
+    if (rankedProfiles.length > 0) goToProfileIndex(safeIndex + 1);
   };
 
   const handleAdClick = () => {
@@ -656,7 +692,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               const shared = new Set(
                 (currentScored?.match.sharedInterests || []).map(s => s.toLowerCase().trim())
               );
-              const ordered = [...currentProfile.interests].sort((a, b) => {
+              const ordered = [...(currentProfile.interests || [])].sort((a, b) => {
                 const aShared = shared.has(a.toLowerCase().trim()) ? 0 : 1;
                 const bShared = shared.has(b.toLowerCase().trim()) ? 0 : 1;
                 return aShared - bShared;
@@ -853,13 +889,15 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                // Reset swiped history and filters
+                // Force a fresh ranking pass (new object identity re-runs the
+                // effect even if the filters were already the defaults).
+                loadProfiles();
                 storage.setSwipedIds([]);
-                setFilters(DEFAULT_DISCOVER_FILTERS);
+                setFilters({ ...DEFAULT_DISCOVER_FILTERS });
               }}
               className="py-2.5 px-5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] border border-[#E5D7CE] text-xs font-semibold text-[#2D151E] transition cursor-pointer"
             >
-              {txText('Reset Swipes & Filters', 'Réinitialiser profils et filtres')}
+              {txText('Refresh Members', 'Actualiser les membres')}
             </button>
           </div>
         </div>

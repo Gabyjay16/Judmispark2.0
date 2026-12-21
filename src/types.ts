@@ -1132,10 +1132,12 @@ export interface InAppNotification {
     | 'page_message'
     | 'system';
   relatedId?: string;
-  // Stable identity of the person/conversation this notification belongs to,
+  // Stable peer identity of the person this notification belongs to,
   // so all notification types from one peer fold under one WhatsApp-style row.
   groupKey?: string;
   senderId?: string;
+  // Extra folded messages hidden behind the preview (server-folded chats).
+  extraCount?: number;
   read: boolean;
   createdAt: string;
 }

@@ -194,6 +194,7 @@ export async function onRequestPost({ request, env }) {
     await notifyUser(env, recipientId, {
       title: senderName,
       senderName,
+      senderUserId: session.app_user_id,
       preview,
       body: preview,
       fullBody: preview,

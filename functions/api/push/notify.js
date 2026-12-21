@@ -27,7 +27,8 @@ export async function onRequestPost({ request, env }) {
       conversationId: typeof body.conversationId === 'string' ? body.conversationId.slice(0, 200) : '',
       tag: typeof body.tag === 'string' ? body.tag.slice(0, 200) : '',
       url: typeof body.url === 'string' ? body.url.slice(0, 500) : '/',
-      type: typeof body.type === 'string' ? body.type.slice(0, 60) : 'general'
+      type: typeof body.type === 'string' ? body.type.slice(0, 60) : 'general',
+      senderUserId: typeof body.senderUserId === 'string' ? body.senderUserId.slice(0, 200) : ''
     });
     return json({ sent: true, delivered: result.delivered });
   } catch {

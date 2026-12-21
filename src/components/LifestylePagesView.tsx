@@ -345,6 +345,8 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
         message: txText('liked your moment ❤️', 'a aimé votre moment ❤️'),
         type: 'match',
         relatedId: viewingMoment.id,
+        senderId: currentUser.id,
+        groupKey: `peer:${currentUser.id}`,
         read: false,
         createdAt: new Date().toISOString()
       });

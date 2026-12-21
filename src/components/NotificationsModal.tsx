@@ -3,7 +3,8 @@ import { InAppNotification } from '../types';
 import { notificationService, NotificationSettings } from '../utils/notificationService';
 import { pushNotifications } from '../utils/pushNotifications';
 import { useTranslation } from '../utils/i18n';
-import { notificationGroupKey } from '../utils/notificationGrouping';
+import { notificationGroupKey, peerIdFromGroupKey } from '../utils/notificationGrouping';
+import { storage } from '../utils/storage';
 import {
   Bell,
   Heart,
@@ -148,6 +149,21 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
     }
   };
 
+  // Fresh directory snapshot so rows can show the sender's real photo/name.
+  const { usersById, usersByTitle } = useMemo(() => {
+    const byId = new Map<string, { id: string; displayName: string; profilePicture?: string }>();
+    const byTitle = new Map<string, { id: string; displayName: string; profilePicture?: string }>();
+    try {
+      for (const u of storage.getUsers()) {
+        byId.set(u.id, u);
+        if (u.displayName) byTitle.set(String(u.displayName).toLowerCase(), u);
+      }
+    } catch {
+      // Directory unavailable; fall back to notification title/icon.
+    }
+    return { usersById: byId, usersByTitle: byTitle };
+  }, [notifications]);
+
   // Facebook-style grouping: everything from one conversation/source folds
   // into a single row (latest preview + unread count) instead of one row
   // per message.
@@ -185,30 +201,46 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   const renderGroup = (group: NotificationGroup) => {
     const notif = group.latest;
     const unread = group.unreadCount > 0;
-    // Server folds several messages from one chat into a single notification
-    // whose body ends with "+N other messages" (WhatsApp-style). Count those
-    // extra messages so the badge still shows the real number of new messages.
-    const isChat = ['message', 'page_message', 'job_inquiry', 'admin_support', 'travel_update', 'talk_reply'].includes(notif.type);
-    const foldedExtra = isChat
-      ? Number(String(notif.message || '').match(/\+(\d+) other messages?/)?.[1] || 0)
-      : 0;
-    // The server already folds chat messages into one row, so group.unreadCount
-    // is 1 for chats; use the server's +N count and only add local extras when
-    // there is no server count.
-    const extraMessages = foldedExtra > 0 ? foldedExtra : Math.max(0, group.unreadCount - 1);
+    // Resolve the person this row belongs to so it looks like the Match page
+    // chat list: their photo, their name, the latest message/activity.
+    const peerId = notif.senderId || peerIdFromGroupKey(group.key);
+    const peerUser = peerId && peerId.startsWith('usr_')
+      ? usersById.get(peerId)
+      : usersByTitle.get(String(notif.title || '').toLowerCase());
+    const displayName = peerUser?.displayName || notif.title;
+    const avatar = peerUser?.profilePicture;
+    // Show the LATEST message/activity text as the preview (WhatsApp-style),
+    // never the legacy "first 3 messages" block.
+    const rawPreview = String(notif.message || '');
+    const previewLines = rawPreview.split('\n').map((s) => s.trim()).filter(Boolean);
+    const previewText = previewLines[previewLines.length - 1] || rawPreview;
+    const foldedExtra = Number(String(rawPreview).match(/\+(\d+) other messages?/)?.[1] || 0);
+    const extraMessages = Math.max(
+      Number(notif.extraCount || 0),
+      foldedExtra,
+      group.unreadCount > 1 ? group.unreadCount - 1 : 0
+    );
     return (
       <button
         key={group.key}
         type="button"
         onClick={() => onSelectNotification?.(notif)}
-        className={`w-full text-left flex items-start gap-3 p-2.5 rounded-2xl transition cursor-pointer active:scale-[0.99] ${
+        className={`w-full text-left flex items-center gap-3 p-2.5 rounded-2xl transition cursor-pointer active:scale-[0.99] ${
           unread ? 'bg-rose-50/70 hover:bg-rose-50' : 'hover:bg-[#FAF4F0]'
         }`}
       >
-        <span className="relative shrink-0 mt-0.5">
-          <span className="w-11 h-11 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] flex items-center justify-center">
-            {getIcon(notif.type, 18)}
-          </span>
+        <span className="relative shrink-0">
+          {avatar ? (
+            <img
+              src={avatar}
+              alt={displayName || 'Member'}
+              className={`w-11 h-11 rounded-full object-cover border ${unread ? 'border-[#FF4A70]' : 'border-[#E5D7CE]'}`}
+            />
+          ) : (
+            <span className="w-11 h-11 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] flex items-center justify-center text-[#FF4A70] font-extrabold text-sm">
+              {String(displayName || 'J').trim().charAt(0).toUpperCase() || 'J'}
+            </span>
+          )}
           <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-white border border-[#E5D7CE] shadow-2xs flex items-center justify-center">
             {getIcon(notif.type, 11)}
           </span>
@@ -217,23 +249,23 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-2">
             <span className={`text-[13px] truncate ${unread ? 'font-extrabold text-[#2D151E]' : 'font-bold text-[#2D151E]'}`}>
-              {notif.title}
+              {displayName}
             </span>
             <span className="text-[10px] text-[#8A767E] shrink-0">
               {timeAgoLabel(notif.createdAt, isFr)}
             </span>
           </span>
-          <span className={`block text-xs leading-snug ${isChat ? 'line-clamp-4' : 'line-clamp-2'} mt-0.5 ${unread ? 'text-[#5C454F] font-medium' : 'text-[#8A767E]'}`}>
-            {notif.message}
+          <span className={`block text-xs leading-snug truncate mt-0.5 ${unread ? 'text-[#5C454F] font-medium' : 'text-[#8A767E]'}`}>
+            {previewText}
           </span>
-          {unread && group.unreadCount > 1 && (
+          {unread && extraMessages > 0 && (
             <span className="inline-flex items-center mt-1.5 text-[10px] font-bold text-rose-600 bg-rose-100/80 border border-rose-200 rounded-full px-2 py-0.5">
-              +{Math.max(extraMessages, group.unreadCount - 1)} {txText('new', 'nouveaux')}
+              +{extraMessages} {txText('new', 'nouveaux')}
             </span>
           )}
         </span>
 
-        {unread && <span className="w-2.5 h-2.5 rounded-full bg-[#FF4A70] shrink-0 mt-2" />}
+        {unread && <span className="w-2.5 h-2.5 rounded-full bg-[#FF4A70] shrink-0" />}
       </button>
     );
   };

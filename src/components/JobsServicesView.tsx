@@ -1060,6 +1060,8 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       message: `${currentUser.displayName}: ${summaryText}`,
       type: 'job_inquiry',
       relatedId: activeThread.id,
+      senderId: currentUser.id,
+      groupKey: `peer:${currentUser.id}`,
       read: false,
       createdAt: now
     });

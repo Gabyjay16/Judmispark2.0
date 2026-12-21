@@ -7,7 +7,7 @@ export async function onRequestGet({ request, env }) {
     const result = await env.DB.prepare(
       `SELECT id, title, body, url, type, created_at AS createdAt, delivered, read_at AS readAt,
               sender_name AS senderName, full_body AS fullBody,
-              conversation_id AS conversationId, tag
+              conversation_id AS conversationId, tag, sender_app_user_id AS senderAppUserId
          FROM push_notifications
         WHERE app_user_id = ? AND type <> 'push_dedupe'
         ORDER BY created_at DESC
