@@ -209,6 +209,11 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
       : usersByTitle.get(String(notif.title || '').toLowerCase());
     const displayName = peerUser?.displayName || notif.title;
     const avatar = peerUser?.profilePicture;
+    // If this row combines several things from one person, tapping it should
+    // open their chat when there is a message/call in the group (like Match).
+    const CHAT_ROUTE_TYPES = ['message', 'call', 'voice_requirement', 'job_inquiry', 'page_message', 'travel_update', 'talk_reply'];
+    const chatItem = group.items.find((i) => CHAT_ROUTE_TYPES.includes(i.type));
+    const openTarget = chatItem || notif;
     // Show the LATEST message/activity text as the preview (WhatsApp-style),
     // never the legacy "first 3 messages" block.
     const rawPreview = String(notif.message || '');
@@ -224,7 +229,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
       <button
         key={group.key}
         type="button"
-        onClick={() => onSelectNotification?.(notif)}
+        onClick={() => onSelectNotification?.(openTarget)}
         className={`w-full text-left flex items-center gap-3 p-2.5 rounded-2xl transition cursor-pointer active:scale-[0.99] ${
           unread ? 'bg-rose-50/70 hover:bg-rose-50' : 'hover:bg-[#FAF4F0]'
         }`}
