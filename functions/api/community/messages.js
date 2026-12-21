@@ -231,6 +231,7 @@ export async function onRequestPost({ request, env }) {
         conversationId: roomId,
         tag: `page-${roomId}`,
         type: 'page_message',
+        dedupeKey: `page-${message.id}`,
         url: '/?tab=match'
       }).catch(() => undefined);
     } else if (kind === 'event') {
@@ -251,6 +252,7 @@ export async function onRequestPost({ request, env }) {
           conversationId: `event_${roomId}`,
           tag: `event-${roomId}`,
           type: 'message',
+          dedupeKey: `event-${message.id}`,
           url: '/?tab=events'
         }).catch(() => undefined);
       }

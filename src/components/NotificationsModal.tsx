@@ -3,6 +3,7 @@ import { InAppNotification } from '../types';
 import { notificationService, NotificationSettings } from '../utils/notificationService';
 import { pushNotifications } from '../utils/pushNotifications';
 import { useTranslation } from '../utils/i18n';
+import { notificationGroupKey } from '../utils/notificationGrouping';
 import {
   Bell,
   Heart,
@@ -34,7 +35,7 @@ interface NotificationGroup {
 }
 
 function groupKeyOf(notif: InAppNotification): string {
-  return `${notif.type}::${notif.relatedId || notif.title}`;
+  return notificationGroupKey(notif);
 }
 
 function timeAgoLabel(iso: string, isFr: boolean): string {
@@ -225,11 +226,9 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           <span className={`block text-xs leading-snug ${isChat ? 'line-clamp-4' : 'line-clamp-2'} mt-0.5 ${unread ? 'text-[#5C454F] font-medium' : 'text-[#8A767E]'}`}>
             {notif.message}
           </span>
-          {unread && (extraMessages > 0 || (!isChat && group.unreadCount > 1)) && (
+          {unread && group.unreadCount > 1 && (
             <span className="inline-flex items-center mt-1.5 text-[10px] font-bold text-rose-600 bg-rose-100/80 border border-rose-200 rounded-full px-2 py-0.5">
-              +{Math.max(extraMessages, group.unreadCount - 1)}
-              {isChat ? txText(' messages', ' messages') : ''}
-              {notif.type === 'call' ? txText(' calls', ' appels') : ''}
+              +{Math.max(extraMessages, group.unreadCount - 1)} {txText('new', 'nouveaux')}
             </span>
           )}
         </span>

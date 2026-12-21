@@ -1132,6 +1132,10 @@ export interface InAppNotification {
     | 'page_message'
     | 'system';
   relatedId?: string;
+  // Stable identity of the person/conversation this notification belongs to,
+  // so all notification types from one peer fold under one WhatsApp-style row.
+  groupKey?: string;
+  senderId?: string;
   read: boolean;
   createdAt: string;
 }

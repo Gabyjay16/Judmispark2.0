@@ -120,7 +120,9 @@ self.addEventListener('push', (event) => {
     icon: data.icon || '/pwa-192x192.png',
     badge: data.badge || '/pwa-192x192.png',
     tag: data.tag || `judmi-${data.type || 'general'}`,
-    renotify: true,
+    // Grouped chat updates reuse the same tag; renotify would re-alert loudly on
+    // every grouped update, so keep the OS notification calm.
+    renotify: false,
     vibrate: data.type === 'message' ? [120, 80, 120] : [200, 100, 200],
     actions: data.type === 'call'
       ? [

@@ -22,6 +22,7 @@ import { JobsServicesView } from './components/JobsServicesView';
 import { TravelView } from './components/TravelView';
 import { WalletView, WalletTabType } from './components/WalletView';
 import { DjangiView } from './components/DjangiView';
+import { notificationGroupKey } from './utils/notificationGrouping';
 import { ProfileView } from './components/ProfileView';
 import { AdminView } from './components/AdminView';
 import { ChatModal } from './components/ChatModal';
@@ -403,7 +404,7 @@ export default function App() {
     // Badge counts unread *groups* (Facebook-style): ten messages from one
     // conversation are one notification, not ten.
     const unreadGroups = new Set(
-      notifs.filter((n) => !n.read).map((n) => `${n.type}:${n.relatedId || n.title}`)
+      notifs.filter((n) => !n.read).map(notificationGroupKey)
     );
     setUnreadCount(unreadGroups.size);
 
@@ -913,7 +914,7 @@ export default function App() {
   const handleNotificationClick = (notif: InAppNotification) => {
     // Opening one notification from a group (e.g. a conversation's messages)
     // marks the whole group read — Facebook-style, no leftover duplicates.
-    const groupKey = (n: InAppNotification) => `${n.type}:${n.relatedId || n.title}`;
+    const groupKey = (n: InAppNotification) => notificationGroupKey(n);
     const groupIds = storage
       .getUserNotifications(currentUser.id)
       .filter((n) => groupKey(n) === groupKey(notif) && !n.read)

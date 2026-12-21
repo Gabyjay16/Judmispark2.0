@@ -335,16 +335,50 @@ export async function notifyUser(env, appUserId, payload) {
   // full text for in-app display.
   const wirePayload = capPushPayload(pushPayload);
 
+  // Prevent a second out-of-app alert for the SAME event (e.g. hydration
+  // re-syncing an already-delivered message on refresh). When the caller supplies
+  // a dedupeKey, skip the Web Push if a row with that key was created recently.
+  const dedupeKey = String(payload.dedupeKey || '').slice(0, 240);
+  let suppressed = false;
+  if (dedupeKey) {
+    try {
+      const recent = await env.DB.prepare(
+        `SELECT created_at FROM push_notifications
+          WHERE app_user_id = ? AND tag = ? AND created_at >= ?
+          ORDER BY created_at DESC LIMIT 1`
+      ).bind(appUserId, `sent:${dedupeKey}`, new Date(Date.now() - 2 * 60 * 1000).toISOString()).first().catch(() => null);
+      if (recent) suppressed = true;
+    } catch { /* not suppressed if we cannot check */ }
+  }
+
   let delivered = 0;
-  for (const sub of subs.results || []) {
-    const result = await sendWebPush(
-      { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-      wirePayload,
-      env
-    );
-    if (result.ok) delivered += 1;
-    if (result.expired) {
-      await env.DB.prepare('DELETE FROM push_subscriptions WHERE id = ?').bind(sub.id).run();
+  if (!suppressed) {
+    for (const sub of subs.results || []) {
+      const result = await sendWebPush(
+        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+        wirePayload,
+        env
+      );
+      if (result.ok) delivered += 1;
+      if (result.expired) {
+        await env.DB.prepare('DELETE FROM push_subscriptions WHERE id = ?').bind(sub.id).run();
+      }
+    }
+    // Record that this event was delivered so a later sync cannot re-alert.
+    if (dedupeKey) {
+      await env.DB.prepare(
+        `INSERT INTO push_notifications
+          (id, app_user_id, title, body, url, type, created_at, delivered, sender_name, full_body, conversation_id, tag, source, read_at)
+         VALUES (?, ?, '', '', '', 'push_dedupe', ?, 0, '', '', ?, ?, 'Dedupe', ?)
+         ON CONFLICT(id) DO NOTHING`
+      ).bind(
+        `dedupe_${dedupeKey.replace(/[^A-Za-z0-9_-]/g, '_')}`,
+        appUserId,
+        new Date().toISOString(),
+        conversationId || null,
+        `sent:${dedupeKey}`,
+        new Date().toISOString()
+      ).run().catch(() => undefined);
     }
   }
 

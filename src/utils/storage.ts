@@ -1102,6 +1102,17 @@ class StorageManager {
         'allowance_due', 'allowance_request', 'admin_support',
         'admin_welcome', 'welcome', 'broadcast', 'page_message', 'system'
       ]);
+      // Stable peer/conversation identity from tag or conversation id, so all
+      // notification types from one person fold under one row (WhatsApp-style).
+      const peerKeyFromRow = (row: any): string => {
+        const conv = String(row.conversationId || '');
+        if (conv) return `peer:${conv}`;
+        const tag = String(row.tag || '');
+        const like = tag.match(/^like-([A-Za-z0-9_-]+)-/);
+        if (like) return `peer:${like[1]}`;
+        const sender = String(row.senderName || row.title || '');
+        return sender ? `peer:${sender}` : `peer:${row.id}`;
+      };
       const serverNotifs: InAppNotification[] = data.notifications.map((row: any) => {
         const t = String(row.type || '');
         const type = t === 'call_missed'
@@ -1118,6 +1129,7 @@ class StorageManager {
           message: CHAT_NOTIFICATION_TYPES.has(type) ? (row.body || row.fullBody || '') : (row.fullBody || row.body || ''),
           type,
           relatedId: row.conversationId || '',
+          groupKey: peerKeyFromRow(row),
           read: Boolean(row.readAt),
           createdAt: row.createdAt
         };

@@ -104,21 +104,16 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     }
   }, [feedbackToast]);
 
-  // Load profiles excluding only currentUser and blocked members. Swiped profiles are
-  // NOT removed: discovery loops back to the start once everyone has been seen, and
-  // members added later appear on the next refresh. The displayed profile is never
-  // changed automatically by hydration — only the user browsing changes it.
+  // Load profiles only when the user or filters change. There is deliberately NO
+  // storage-hydration listener: App.tsx dispatches that event every 20s, which made
+  // the card change on its own. ONLY explicit user actions change the profile.
   useEffect(() => {
     loadProfiles();
-    const onHydrated = () => loadProfiles();
-    window.addEventListener('judmispark_storage_hydrated', onHydrated);
-    return () => window.removeEventListener('judmispark_storage_hydrated', onHydrated);
   }, [currentUser.id, filters]);
 
   const loadProfiles = () => {
     const allUsers = storage.getUsers();
     const blocked = new Set(storage.getBlockedIds());
-    const previousId = rankedProfiles[currentIndex]?.profile.id;
 
     // Never exclude swiped IDs — profiles loop back around instead of disappearing.
     let ranked = filterAndRankProfiles(allUsers, currentUser, filters, new Set(), blocked);
@@ -133,18 +128,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     }
 
     setRankedProfiles(ranked);
-    // Keep the same profile on screen across refreshes so hydration never swaps it.
-    if (previousId) {
-      const idx = ranked.findIndex((r) => r.profile.id === previousId);
-      if (idx >= 0) setCurrentIndex(idx);
-      else setCurrentIndex((prev) => Math.min(prev, Math.max(0, ranked.length - 1)));
-    } else {
-      setCurrentIndex(0);
-    }
+    // Do NOT reset currentIndex here — the displayed profile is user-controlled.
+    setCurrentIndex((prev) => Math.min(prev, Math.max(0, ranked.length - 1)));
   };
 
-  // Guard against an out-of-range index so discovery always shows a member.
-  const safeIndex = rankedProfiles.length > 0 && currentIndex >= rankedProfiles.length ? 0 : currentIndex;
+  // Clamp (never reset to 0) so discovery always shows a member without jumping.
+  const safeIndex = rankedProfiles.length > 0
+    ? Math.min(currentIndex, rankedProfiles.length - 1)
+    : currentIndex;
   const currentScored = rankedProfiles[safeIndex];
   const currentProfile = currentScored?.profile;
 

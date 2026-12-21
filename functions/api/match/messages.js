@@ -286,7 +286,9 @@ export async function onRequestPost({ request, env }) {
       conversationId: effectiveConversationId,
       tag: `match-${effectiveConversationId}`,
       type: 'message',
-      url: '/?tab=match'
+      url: '/?tab=match',
+      // A refresh/hydration re-sync of this same message id must not re-alert.
+      dedupeKey: `match-${message.id}`
     }).catch(() => undefined);
 
     return json({ ok: true, message }, 201);

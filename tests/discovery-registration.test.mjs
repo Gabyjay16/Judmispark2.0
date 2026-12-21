@@ -7,10 +7,10 @@ const read = (p) => readFileSync(new URL(p, root), 'utf8');
 
 test('discovery changes profile only by manual browsing, not by hydration', () => {
   const d = read('src/components/DiscoverView.tsx');
-  assert.ok(d.includes('Keep the same profile on screen across refreshes'),
-    'refresh must preserve the current profile');
-  assert.ok(d.includes('const idx = ranked.findIndex((r) => r.profile.id === previousId)'),
-    'current profile is restored by id, not reset to 0');
+  assert.ok(!d.includes("addEventListener('judmispark_storage_hydrated'"),
+    'no hydration listener may auto-change the profile');
+  assert.ok(!d.includes('const idx = ranked.findIndex((r) => r.profile.id === previousId)'),
+    'no stale index restoration');
   assert.ok(!d.includes('setCurrentIndex(0);\n  };'),
     'loadProfiles must not reset the index to 0');
   assert.ok(d.includes('setCurrentIndex(prev => (prev + 1 < rankedProfiles.length ? prev + 1 : 0))'),

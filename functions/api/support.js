@@ -161,7 +161,8 @@ export async function onRequestPost({ request, env }) {
         conversationId: threadUserId,
         tag: `support-${threadUserId}`,
         type: 'admin_support',
-        url: '/?tab=support'
+        url: '/?tab=support',
+        dedupeKey: `support-${message.id}-${threadUserId}`
       }).catch(() => undefined);
     } else {
       const agents = await env.DB.prepare(
@@ -182,7 +183,8 @@ export async function onRequestPost({ request, env }) {
           conversationId: threadUserId,
           tag: `support-${threadUserId}`,
           type: 'admin_support',
-          url: '/?tab=admin&supportThread=' + encodeURIComponent(threadUserId)
+          url: '/?tab=admin&supportThread=' + encodeURIComponent(threadUserId),
+          dedupeKey: `support-${message.id}-${agentRow.app_user_id}`
         }).catch(() => undefined);
       }
     }

@@ -200,6 +200,7 @@ export async function onRequestPost({ request, env }) {
       conversationId: threadId,
       tag: `job-${threadId}`,
       type: 'job_inquiry',
+      dedupeKey: `job-${message.id}`,
       url: '/?tab=jobs'
     }).catch(() => undefined);
 

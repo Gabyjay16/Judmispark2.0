@@ -9,7 +9,7 @@ export async function onRequestGet({ request, env }) {
               sender_name AS senderName, full_body AS fullBody,
               conversation_id AS conversationId, tag
          FROM push_notifications
-        WHERE app_user_id = ?
+        WHERE app_user_id = ? AND type <> 'push_dedupe'
         ORDER BY created_at DESC
         LIMIT 100`
     ).bind(session.app_user_id).all();
