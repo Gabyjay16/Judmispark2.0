@@ -1,5 +1,6 @@
 import { UserProfile, TownLocation, RelationshipIntention } from '../types';
 import { calculateTownDistanceKm } from './cameroonTowns';
+import { isDefaultAvatar } from './avatars';
 
 export type MatchingSortMode = 'best_match' | 'same_town' | 'most_recent';
 
@@ -127,6 +128,9 @@ export function filterAndRankProfiles(
 ): { profile: UserProfile; match: MatchScoreResult }[] {
   const eligible = allProfiles.filter(p => {
     if (p.id === currentUser.id) return false;
+    // Only show members with a real uploaded profile picture — no stock/Google
+    // avatars in Discovery.
+    if (isDefaultAvatar(p.profilePicture)) return false;
     if (p.status === 'suspended' || p.status === 'banned') return false;
     if (blockedIds.has(p.id)) return false;
     if (swipedIds.has(p.id)) return false;

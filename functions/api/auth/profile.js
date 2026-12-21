@@ -1,4 +1,4 @@
-import { getWalletSession, isSameOrigin, json, readJson } from '../wallet/auth/_shared.js';
+import { getWalletSession, isSameOrigin, isAcceptedProfilePicture, json, readJson } from '../wallet/auth/_shared.js';
 
 const RELATIONSHIP_INTENTIONS = new Set([
   'Relationship', 'Marriage', 'Friendship', 'Casual social connection',
@@ -115,11 +115,13 @@ export async function onRequestPut({ request, env }) {
     interests,
     relationshipIntention: cleanText(input.relationshipIntention, 100),
     relationshipIntentions: intentions,
-    // Full registration is only granted with a saved voice recording, so the
-    // tier cannot be self-assigned through a bare profile update.
+    // Full registration requires a saved voice recording AND a real uploaded
+    // photo. A stock/Google/default avatar can never grant the full tier, and
+    // an existing full user whose picture is a default is downgraded here too.
     registrationTier:
-      oldProfile.registrationTier === 'full' ||
-      (input.registrationTier === 'full' && Boolean(registrationVoiceUrl))
+      isAcceptedProfilePicture(input.profilePicture) &&
+      (oldProfile.registrationTier === 'full' ||
+        (input.registrationTier === 'full' && Boolean(registrationVoiceUrl)))
         ? 'full'
         : 'simple',
     registrationVoiceUrl,

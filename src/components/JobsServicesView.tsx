@@ -47,6 +47,7 @@ import {
   X,
   Upload,
   CheckCircle2,
+  Check,
   Image as ImageIcon,
   Video,
   FileText,
@@ -122,6 +123,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     description: '',
     salaryInputLocal: '',
     employmentType: 'Full-time' as 'Full-time' | 'Part-time' | 'One-time gig',
+    escrowPlan: null as EscrowPlan | null,
     town: 'All Towns',
     category: 'General',
     authorType: 'user' as 'user' | 'page',
@@ -292,6 +294,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       description: job.description,
       salaryInputLocal: job.salaryCfa ? String(cfaToLocalAmount(job.salaryCfa, currentUser)) : '',
       employmentType: (job.employmentType || 'Full-time') as 'Full-time' | 'Part-time' | 'One-time gig',
+      escrowPlan: job.escrowPlan || null,
       town: job.town || 'All Towns',
       category: job.category || 'General',
       authorType: (job.authorType || 'user') as 'user' | 'page',
@@ -435,6 +438,24 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     setFeedback(txText(`Service "${title}" deleted.`, `Service « ${title} » supprimé.`));
   };
 
+  // Applicant saves their preferred escrow plan on the job, then carries it
+  // into the inquiry so the owner can start escrow with that same plan.
+  const handleSetApplicantEscrow = (job: JobListing, plan: EscrowPlan) => {
+    const updated = jobs.map((j) =>
+      j.id === job.id
+        ? { ...j, applicantEscrowPlans: { ...(j.applicantEscrowPlans || {}), [currentUser.id]: plan } }
+        : j
+    );
+    storage.setJobs(updated);
+    setJobs(updated);
+    void fetch('/api/marketplace/jobs', {
+      method: 'PUT', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: job.id, job: updated.find((j) => j.id === job.id) })
+    }).catch(() => undefined);
+    setFeedback(txText('Escrow choice saved.', 'Choix du séquestre enregistré.'));
+  };
+
   const handleStatusChange = (
     type: 'job' | 'service',
     listingId: string,
@@ -537,6 +558,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       salaryBudgetText: formattedSalary,
       salaryCfa: salaryCfa || undefined,
       employmentType: newJob.employmentType,
+      escrowPlan: newJob.escrowPlan || undefined,
       town: newJob.town || 'All Towns',
       category: newJob.category,
       photos: newJob.photos.slice(0, 8),
@@ -591,6 +613,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
       description: '',
       salaryInputLocal: '',
       employmentType: 'Full-time',
+      escrowPlan: null,
       town: 'All Towns',
       category: 'General',
       authorType: 'user',
@@ -729,6 +752,10 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
         applicantId: currentUser.id,
         applicantName: currentUser.displayName,
         ownerName,
+        escrowPlan: (() => {
+          const job = jobs.find((j) => j.id === listingId);
+          return job?.escrowPlan || job?.applicantEscrowPlans?.[currentUser.id] || null;
+        })(),
         lastMessageText: `Inquiry started for "${listingTitle}"`,
         lastMessageAt: new Date().toISOString()
       };
@@ -981,7 +1008,10 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
         : undefined;
 
     const msg: JobInquiryMessage = {
-      id: `inq_msg_${Date.now()}`,
+      // Use a server-accepted id so the server keeps it (job-inquiry-messages.js
+      // only preserves ids starting with "msg_"). Otherwise hydration returns a
+      // second copy with a different id and the message renders twice.
+      id: `msg_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
       threadId: activeThread.id,
       senderId: currentUser.id,
       senderName: currentUser.displayName,
@@ -1227,6 +1257,11 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                           {job.employmentType}
                         </span>
                       )}
+                      {job.escrowPlan && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
+                          <ShieldCheck size={10} /> {ESCROW_LABELS_LOC[job.escrowPlan].short}
+                        </span>
+                      )}
                       {job.authorType === 'page' && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 inline-flex items-center gap-1">
                           <Building2 size={10} /> {job.pageName || job.ownerName}
@@ -1388,6 +1423,38 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                       </div>
                     )}
                   </>
+                )}
+
+                {/* Applicant chooses escrow when it's a one-time gig and the
+                    creator left escrow open. Saved on the job and carried into
+                    the inquiry, so the owner can start escrow with this plan. */}
+                {!isOwner && job.employmentType === 'One-time gig' && !job.escrowPlan && !isLockedByPage && (
+                  <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                    <p className="text-[11px] font-extrabold text-emerald-900 flex items-center gap-1">
+                      <ShieldCheck size={13} className="text-emerald-600" />
+                      {txText('Choose your escrow protection', 'Choisissez votre séquestre')}
+                    </p>
+                    <p className="text-[10px] text-emerald-800">
+                      {txText('The job creator did not set one. Pick how your payment will be protected.', 'Le créateur n’en a pas choisi un. Choisissez comment votre paiement sera protégé.')}
+                    </p>
+                    {(['full_hold', 'split_30_70', 'upfront_locked'] as EscrowPlan[]).map((plan) => (
+                      <button
+                        key={plan}
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); handleSetApplicantEscrow(job, plan); }}
+                        className={`w-full text-left p-2 rounded-xl border cursor-pointer ${
+                          job.applicantEscrowPlans?.[currentUser.id] === plan
+                            ? 'bg-white border-[#FF4A70]' : 'bg-white/70 border-emerald-200'
+                        }`}
+                      >
+                        <span className="block text-[11px] font-bold text-[#2D151E]">{ESCROW_LABELS_LOC[plan].label}</span>
+                        <span className="block text-[10px] text-[#8A767E]">{ESCROW_LABELS_LOC[plan].desc}</span>
+                      </button>
+                    ))}
+                    {job.applicantEscrowPlans?.[currentUser.id] && (
+                      <span className="text-[10px] font-bold text-emerald-700 flex items-center gap-1"><Check size={12} /> {txText('Saved', 'Enregistré')}</span>
+                    )}
+                  </div>
                 )}
 
                 <div className="flex items-center justify-between gap-2 text-[11px] text-[#8A767E] pt-1.5 border-t border-[#F2E7DF] flex-wrap">
@@ -2042,6 +2109,34 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                 ))}
               </div>
             </div>
+
+            {newJob.employmentType === 'One-time gig' && (
+              <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                <p className="text-[11px] font-extrabold text-emerald-900 flex items-center gap-1">
+                  <ShieldCheck size={13} className="text-emerald-600" />
+                  {txText('Preferred Escrow Protection (optional)', 'Séquestre préféré (facultatif)')}
+                </p>
+                <p className="text-[10px] text-emerald-800">
+                  {txText('Choose a protection for this gig. If you skip it, each applicant will choose the escrow they want.', 'Choisissez une protection pour cette mission. Si vous ne choisissez pas, chaque candidat choisira son séquestre.')}
+                </p>
+                {(['full_hold', 'split_30_70', 'upfront_locked'] as EscrowPlan[]).map((plan) => (
+                  <label key={plan} className="flex items-start gap-2 p-2 rounded-xl bg-white border border-emerald-200 cursor-pointer">
+                    <input type="radio" name="job_escrow_plan" checked={newJob.escrowPlan === plan}
+                      onChange={() => setNewJob({ ...newJob, escrowPlan: plan })} className="mt-0.5 accent-[#FF4A70]" />
+                    <span>
+                      <span className="block text-[11px] font-bold text-[#2D151E]">{ESCROW_LABELS_LOC[plan].label}</span>
+                      <span className="block text-[10px] text-[#8A767E]">{ESCROW_LABELS_LOC[plan].desc}</span>
+                    </span>
+                  </label>
+                ))}
+                {newJob.escrowPlan && (
+                  <button type="button" onClick={() => setNewJob({ ...newJob, escrowPlan: null })}
+                    className="text-[10px] font-bold text-[#FF4A70] cursor-pointer">
+                    {txText('Clear escrow choice', 'Effacer le choix')}
+                  </button>
+                )}
+              </div>
+            )}
 
             <div>
               <label className="block text-[11px] font-bold text-[#8A767E] mb-1">
@@ -3012,6 +3107,11 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                     fallbackLastSeen={otherParty?.lastSeenAt}
                     currentUserId={currentUser.id}
                   />
+                  {activeThread.escrowPlan && (
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                      <ShieldCheck size={10} /> {ESCROW_LABELS_LOC[activeThread.escrowPlan].short}
+                    </span>
+                  )}
                   <span className="text-[10px] text-[#8A767E] inline-flex items-center gap-1">
                     <Lock size={10} className="text-emerald-600" /> {txText('Private Inquiry', 'Discussion Privée')}
                   </span>

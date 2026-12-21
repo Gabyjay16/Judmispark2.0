@@ -8,6 +8,7 @@ import { AudioRecorder } from './AudioRecorder';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { RecordedAudioData } from '../utils/audio';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
+import { isDefaultAvatar } from '../utils/avatars';
 import { COUNTRIES, getCountryByName, CountryData } from '../utils/countries';
 import { setStoredLanguage, SupportedLanguage, useTranslation } from '../utils/i18n';
 import {
@@ -478,7 +479,15 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       return;
     }
     const finalTown = formData.town === 'custom' ? formData.customTown.trim() : formData.town;
-    const defaultPic = formData.profilePhotoUrl || existingUser?.profilePicture || DEFAULT_AVATARS[formData.gender] || DEFAULT_AVATARS.female;
+    // Never fall back to a stock/Google avatar for full registration. The
+    // upload flag guarantees profilePhotoUrl is a real uploaded photo here.
+    if (!formData.profilePhotoUrl || isDefaultAvatar(formData.profilePhotoUrl)) {
+      setError(lang === 'fr'
+        ? 'Vous devez téléverser une vraie photo de profil.'
+        : 'You must upload a real profile photo.');
+      return;
+    }
+    const defaultPic = formData.profilePhotoUrl;
     const finalIntentions = formData.relationshipIntentions.length > 0
       ? formData.relationshipIntentions
       : (['Relationship'] as RelationshipIntention[]);

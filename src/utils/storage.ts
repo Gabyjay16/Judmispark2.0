@@ -59,6 +59,7 @@ import {
   AdminSupportMessage
 } from '../types';
 import { uploadDataUrlToServer, processAndUploadMediaFile } from './mediaUpload';
+import { isDefaultAvatar } from './avatars';
 
 export function hasVipAccess(user?: Partial<UserProfile> | null): boolean {
   return Boolean(user?.isPremium === true);
@@ -308,7 +309,13 @@ class StorageManager {
       if (!response.ok) return;
       const payload = await response.json() as { profiles?: UserProfile[] };
       if (!Array.isArray(payload.profiles)) return;
-      this.setUsers(payload.profiles);
+      // A default/stock/Google avatar can never be a fully registered profile.
+      const normalized = payload.profiles.map((p) =>
+        p.registrationTier === 'full' && isDefaultAvatar(p.profilePicture)
+          ? { ...p, registrationTier: 'simple' as const, registrationVoiceUrl: '', registrationVoiceDuration: 0 }
+          : p
+      );
+      this.setUsers(normalized);
 
       // Keep the signed-in user's cached copy in sync with the server so a
       // profile-picture (or name/bio) change shows everywhere — including
@@ -1218,11 +1225,49 @@ class StorageManager {
     }
   }
 
+  // Content signature lets us collapse the same message that exists locally
+  // under a temporary id and on the server under a different id (the job-chat
+  // duplicate bug). Ids remain authoritative when they match.
+  private messageFingerprint(item: any): string {
+    const sender = item?.senderId || item?.sender_app_user_id || '';
+    const text = String(item?.text ?? item?.body ?? '').slice(0, 120);
+    const created = item?.createdAt ? new Date(item.createdAt).getTime() : 0;
+    const rounded = created ? Math.round(created / 2000) : 0; // tolerate ~2s clock skew
+    return `${sender}|${rounded}|${text}`;
+  }
+
   private mergeIntoKey<T extends { id: string; createdAt: string }>(key: string, incoming: T[]): void {
     const existing = this.getItem<T[]>(key, []);
     const byId = new Map(existing.map((item) => [item.id, item]));
     for (const item of incoming) byId.set(item.id, item);
-    const merged = [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    let merged = [...byId.values()];
+
+    // Only de-duplicate across DIFFERENT ids for CHAT MESSAGE collections.
+    const isMessageKey = /MESSAGE|MESSAGES|CHAT_MESSAGES/i.test(String(key));
+    if (!isMessageKey) {
+      this.setItem(key, merged.sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+      return;
+    }
+    const seen = new Map<string, T>();
+    const kept: T[] = [];
+    for (const item of merged) {
+      const looksLocal = /^(inq_msg|msg_\d|evtm_\d|pg_msg_\d|tchat_\d|sup_\d)/.test(String(item.id));
+      const fp = this.messageFingerprint(item);
+      const other = seen.get(fp);
+      if (other) {
+        // Keep the server-shaped id (authoritative), drop the local optimistic copy.
+        const otherLocal = /^(inq_msg|evtm_\d|pg_msg_\d|tchat_\d|sup_\d)/.test(String(other.id));
+        if (looksLocal && !otherLocal) continue;
+        if (!looksLocal && otherLocal) {
+          const idx = kept.findIndex((x) => x.id === other.id);
+          if (idx >= 0) kept.splice(idx, 1);
+          seen.delete(fp);
+        } else continue;
+      }
+      kept.push(item);
+      seen.set(fp, item);
+    }
+    merged = kept.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     this.setItem(key, merged);
   }
 

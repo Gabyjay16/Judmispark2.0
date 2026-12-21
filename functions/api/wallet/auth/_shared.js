@@ -3,6 +3,30 @@ const COOKIE_LOCAL_NAME = 'judmi_wallet_session';
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
 export const MAX_PASSWORD_ITERATIONS = 100_000;
 
+const DEFAULT_PHOTO_IDS = [
+  'photo-1534528741775-53994a69daeb',
+  'photo-1507003211169-0a1dd7228f2d',
+  'photo-1531746020798-e6953c6e8e04',
+  'photo-1517841905240-472988babdf9'
+];
+
+// True when a profile picture is a real user-uploaded/custom photo (not a stock
+// default or a Google avatar). Full registration requires this.
+export function isAcceptedProfilePicture(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return false;
+  if (/^\/api\/media\/[A-Za-z0-9_-]{1,200}(?:\?.*)?$/.test(raw)) return true;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:') return false;
+    if (url.hostname === 'googleusercontent.com' || url.hostname.endsWith('.googleusercontent.com')) return false;
+    if (DEFAULT_PHOTO_IDS.some((id) => raw.includes(id))) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function json(body, status = 200, extraHeaders = {}) {
   return Response.json(body, {
     status,

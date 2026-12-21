@@ -457,6 +457,10 @@ export interface JobListing {
   salaryBudgetText: string;
   salaryCfa?: number;
   employmentType?: 'Full-time' | 'Part-time' | 'One-time gig';
+  // Escrow plan chosen by the job creator. If unset, applicants choose their own.
+  escrowPlan?: EscrowPlan | null;
+  // Applicant-selected plans when the creator left escrow open (applicantId -> plan).
+  applicantEscrowPlans?: Record<string, EscrowPlan>;
   town: TownLocation;
   category: string;
   photos?: string[]; // Up to 8 photos
@@ -520,6 +524,7 @@ export interface JobInquiryThread {
   applicantId: string;
   applicantName: string;
   ownerName: string;
+  escrowPlan?: EscrowPlan | null;
   lastMessageText: string;
   lastMessageAt: string;
 }

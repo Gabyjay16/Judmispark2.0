@@ -4,6 +4,7 @@ import {
   createWalletSession,
   hashPassword,
   isSameOrigin,
+  isAcceptedProfilePicture,
   json,
   randomSalt,
   readJson,
@@ -76,7 +77,14 @@ export function profileForStorage(input, account) {
         createdAt: new Date().toISOString()
       })).filter((video) => video.url)
     : [];
-  const registrationTier = input.registrationTier === 'full' ? 'full' : 'simple';
+  // Full registration requires a real uploaded photo AND a saved voice note.
+  // A stock/Google/empty avatar can never grant the full tier.
+  const registrationTier =
+    input.registrationTier === 'full' &&
+    isAcceptedProfilePicture(input.profilePicture) &&
+    Boolean(safeHttpsUrl(input.registrationVoiceUrl))
+      ? 'full'
+      : 'simple';
   const profile = {
     id: account.appUserId,
     username,
