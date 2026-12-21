@@ -59,28 +59,24 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
     setIsFollowing(current ? storage.getFollowedUserIds(current.id).includes(user.id) : false);
     setViewingMomentMedia(null);
     void storage.hydrateMarketplace();
-    const onHydrated = () => setHydrateTick((t) => t + 1);
+    const onHydrated = () => {
+      const latest = storage.getCurrentUser();
+      setIsFollowing(latest ? storage.getFollowedUserIds(latest.id).includes(user.id) : false);
+      setHydrateTick((t) => t + 1);
+    };
     window.addEventListener('judmispark_storage_hydrated', onHydrated);
     return () => window.removeEventListener('judmispark_storage_hydrated', onHydrated);
   }, [user.id]);
 
-  const handleToggleFollow = () => {
+  const handleToggleFollow = async () => {
     const current = storage.getCurrentUser();
     if (!current || current.id === user.id) return;
-    const next = storage.toggleFollowUser(current.id, user.id);
+    const next = !isFollowing;
     setIsFollowing(next);
-    if (next) {
-      storage.addNotification({
-        id: `notif_follow_${Date.now()}`,
-        userId: user.id,
-        title: current.displayName,
-        message: txText('started following you', 'a commencé à vous suivre'),
-        type: 'system',
-        relatedId: current.id,
-        read: false,
-        createdAt: new Date().toISOString()
-      });
-    }
+    // The server stores the follow and notifies the member (in-app + push),
+    // so no local notification mirror is needed here.
+    const result = await storage.setFollowUser(current.id, user.id, next);
+    setIsFollowing(result);
   };
   const isSimpleProfile = user.registrationTier !== 'full';
   const userMoments = storage

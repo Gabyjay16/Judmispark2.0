@@ -252,6 +252,9 @@ class StorageManager {
   private profileWrite: Promise<void> = Promise.resolve();
   private matchHydrationInFlight = false;
   private matchMigrationDone = false;
+  private followsHydrationInFlight = false;
+  private followsWriteInFlight = 0;
+  private followsMigrationDone = false;
   private communityHydrationInFlight = false;
   private communityMigrationDone = false;
   private sharedHydrationInFlight = false;
@@ -1100,7 +1103,7 @@ class StorageManager {
         'online_alert_expiry', 'job_inquiry', 'job_alert', 'saved_listing_alert',
         'savings_invite', 'djangi', 'djangi_contribution', 'djangi_payout', 'djangi_penalty',
         'allowance_due', 'allowance_request', 'admin_support',
-        'admin_welcome', 'welcome', 'broadcast', 'page_message', 'system'
+        'admin_welcome', 'welcome', 'broadcast', 'page_message', 'follow', 'system'
       ]);
       // WhatsApp-style identity: the person who caused the notification
       // (sender_app_user_id from the server). Legacy rows without it fall back
@@ -1121,6 +1124,8 @@ class StorageManager {
         const tag = String(row.tag || '');
         const like = tag.match(/^like-([A-Za-z0-9_-]+)-/);
         if (like) return `peer:${like[1]}`;
+        const follow = tag.match(/^follow-([A-Za-z0-9_-]+)-/);
+        if (follow) return `peer:${follow[1]}`;
         const conv = String(row.conversationId || '').trim();
         if (conv) {
           const matchPeer = matchPeerByConv.get(conv);
@@ -4501,16 +4506,112 @@ class StorageManager {
   // ======================== 7. LIFESTYLE, MOMENTS & SOCIAL PAGES ========================
   getFollowedUserIds(userId: string): string[] {
     const map = this.getItem<Record<string, string[]>>(STORAGE_KEYS.USER_FOLLOWS, {});
-    return map[userId] || [];
+    return Array.isArray(map[userId]) ? map[userId] : [];
+  }
+
+  private writeFollowedUserIds(userId: string, ids: string[]): void {
+    const map = this.getItem<Record<string, string[]>>(STORAGE_KEYS.USER_FOLLOWS, {});
+    map[userId] = Array.from(new Set(ids.filter(Boolean)));
+    this.setItem(STORAGE_KEYS.USER_FOLLOWS, map);
+  }
+
+  // Follow/unfollow is server-synced: the server stores the pair and sends the
+  // followed member an in-app row + Web Push. Optimistically local, reverted
+  // when the server rejects the change.
+  async setFollowUser(followerId: string, targetUserId: string, follow: boolean): Promise<boolean> {
+    if (!followerId || !targetUserId || followerId === targetUserId) return false;
+    const before = this.getFollowedUserIds(followerId);
+    const exists = before.includes(targetUserId);
+    if (exists === follow) return follow;
+    this.writeFollowedUserIds(
+      followerId,
+      follow ? [...before, targetUserId] : before.filter((id) => id !== targetUserId)
+    );
+    if (typeof window === 'undefined' || followerId !== this.getCurrentUser()?.id) return follow;
+    this.followsWriteInFlight += 1;
+    try {
+      const response = await fetch('/api/follows', {
+        method: follow ? 'POST' : 'DELETE',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: targetUserId })
+      });
+      if (!response.ok) {
+        this.writeFollowedUserIds(followerId, before);
+        return exists;
+      }
+      return follow;
+    } catch {
+      this.writeFollowedUserIds(followerId, before);
+      return exists;
+    } finally {
+      this.followsWriteInFlight = Math.max(0, this.followsWriteInFlight - 1);
+    }
   }
 
   toggleFollowUser(followerId: string, targetUserId: string): boolean {
-    const map = this.getItem<Record<string, string[]>>(STORAGE_KEYS.USER_FOLLOWS, {});
-    const list = map[followerId] || [];
-    const exists = list.includes(targetUserId);
-    map[followerId] = exists ? list.filter(id => id !== targetUserId) : [...list, targetUserId];
-    this.setItem(STORAGE_KEYS.USER_FOLLOWS, map);
+    const exists = this.getFollowedUserIds(followerId).includes(targetUserId);
+    void this.setFollowUser(followerId, targetUserId, !exists);
     return !exists;
+  }
+
+  async hydrateFollows(): Promise<void> {
+    if (this.followsHydrationInFlight || typeof window === 'undefined') return;
+    const me = this.getCurrentUser()?.id;
+    if (!me) return;
+    this.followsHydrationInFlight = true;
+    try {
+      const response = await fetch('/api/follows', { credentials: 'same-origin', cache: 'no-store' });
+      if (!response.ok) return;
+      const data = await response.json().catch(() => ({}));
+      if (!Array.isArray(data?.following)) return;
+      const serverIds: string[] = [];
+      const seen = new Set<string>();
+      for (const raw of data.following) {
+        const id = String(raw || '').trim();
+        if (!id || id === me || seen.has(id)) continue;
+        seen.add(id);
+        serverIds.push(id);
+      }
+      const localIds = this.getFollowedUserIds(me);
+      // One-time upload of follows that only lived on this device before the
+      // server list existed. Each POST also notifies the followed member once.
+      if (!this.followsMigrationDone) {
+        this.followsMigrationDone = true;
+        for (const id of localIds) {
+          if (seen.has(id)) continue;
+          try {
+            const res = await fetch('/api/follows', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ userId: id })
+            });
+            if (res.ok) {
+              seen.add(id);
+              serverIds.push(id);
+            }
+          } catch {
+            // Offline: keep the local follow until the next hydration.
+            seen.add(id);
+            serverIds.push(id);
+          }
+        }
+      }
+      // The server is the source of truth after hydration, so an unfollow made
+      // on another device sticks instead of being resurrected from local data.
+      // Skip applying a list fetched while a local follow/unfollow is still in
+      // flight — that older snapshot would momentarily undo the user's tap.
+      if (this.followsWriteInFlight > 0) return;
+      if (JSON.stringify(serverIds) !== JSON.stringify(localIds)) {
+        this.writeFollowedUserIds(me, serverIds);
+        window.dispatchEvent(new CustomEvent('judmispark_storage_hydrated'));
+      }
+    } catch {
+      // Keep local follows when the server is unavailable.
+    } finally {
+      this.followsHydrationInFlight = false;
+    }
   }
 
   getLifestylePosts(): LifestylePost[] {

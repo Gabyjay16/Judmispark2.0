@@ -1129,6 +1129,7 @@ export interface InAppNotification {
     | 'admin_welcome'
     | 'welcome'
     | 'broadcast'
+    | 'follow'
     | 'page_message'
     | 'system';
   relatedId?: string;

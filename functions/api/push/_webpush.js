@@ -219,7 +219,7 @@ export function sourceLabelFor(type, conversationId) {
   if (type === 'message' || type === 'match' || type === 'call') return 'Match';
   if (String(type || '').startsWith('wallet') || type === 'spark_received' || type === 'spark_gift') return 'Wallet';
   if (String(type || '').startsWith('djangi') || rel.startsWith('group_')) return 'Djangi';
-  if (type === 'page_message') return 'Community';
+  if (type === 'page_message' || type === 'follow') return 'Community';
   if (type === 'kyc_status') return 'KYC';
   if (type === 'escrow_update') return 'Escrow';
   if (type === 'admin_support') return 'Support';

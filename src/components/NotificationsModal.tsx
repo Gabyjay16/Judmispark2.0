@@ -17,7 +17,8 @@ import {
   HeartHandshake,
   Mic,
   Phone,
-  PiggyBank
+  PiggyBank,
+  UserPlus
 } from 'lucide-react';
 
 interface NotificationsModalProps {
@@ -139,6 +140,8 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
         return <Calendar size={size} className="text-purple-500" />;
       case 'premium_unlocked':
         return <Sparkles size={size} className="text-amber-500" />;
+      case 'follow':
+        return <UserPlus size={size} className="text-[#FF4A70]" />;
       case 'djangi':
       case 'djangi_contribution':
       case 'djangi_payout':

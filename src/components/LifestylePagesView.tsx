@@ -58,19 +58,20 @@ interface LifestylePagesViewProps {
   onOpenProfile?: (user: UserProfile) => void;
   onNavigate?: (tab: 'linkup' | 'travel' | 'talk' | 'jobs' | 'events') => void;
   onOpenKYC?: () => void;
+  onDiscover?: () => void;
 }
 
 export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
   currentUser,
   onOpenProfile,
   onNavigate,
-  onOpenKYC
+  onOpenKYC,
+  onDiscover
 }) => {
   const { lang } = useTranslation();
   const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
   const [subTab, setSubTab] = useState<'feed' | 'pages' | 'page_chats'>('feed');
   const [searchPeopleQuery, setSearchPeopleQuery] = useState('');
-  const [showFindPeople, setShowFindPeople] = useState(false);
 
   const [followedIds, setFollowedIds] = useState<string[]>(storage.getFollowedUserIds(currentUser.id));
   const [posts, setPosts] = useState<LifestylePost[]>(storage.getLifestylePosts());
@@ -182,16 +183,6 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const q = searchPeopleQuery.trim().toLowerCase();
-  const allUsers = storage
-    .getUsers()
-    .filter((u) => u.status === 'active' && u.id !== currentUser.id)
-    .filter(
-      (u) =>
-        !q ||
-        u.displayName.toLowerCase().includes(q) ||
-        (u.username || '').toLowerCase().includes(q) ||
-        u.town.toLowerCase().includes(q)
-    );
 
   const refreshAll = () => {
     setFollowedIds(storage.getFollowedUserIds(currentUser.id));
@@ -200,6 +191,15 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
     setPages(storage.getSocialPages());
     setPageThreads(storage.getPageChatThreads());
   };
+
+  // Follows, posts, moments and pages hydrate from the server on login and on
+  // the periodic refresh; keep this view in sync without a manual reload.
+  React.useEffect(() => {
+    refreshAll();
+    const onHydrated = () => refreshAll();
+    window.addEventListener('judmispark_storage_hydrated', onHydrated);
+    return () => window.removeEventListener('judmispark_storage_hydrated', onHydrated);
+  }, [currentUser.id]);
 
   const handleImageUpload = (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -247,9 +247,22 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
     storage.setLifestylePublicVisibilityPref(currentUser.id, checked);
   };
 
-  const handleToggleFollowUser = (targetId: string) => {
-    storage.toggleFollowUser(currentUser.id, targetId);
+  const handleToggleFollowUser = async (targetId: string) => {
+    if (!targetId || targetId === currentUser.id) return;
+    const wasFollowing = followedIds.includes(targetId);
+    const next = !wasFollowing;
+    setFollowedIds((prev) =>
+      next ? Array.from(new Set([...prev, targetId])) : prev.filter((id) => id !== targetId)
+    );
+    const result = await storage.setFollowUser(currentUser.id, targetId, next);
     refreshAll();
+    if (result !== next) {
+      setFeedback(
+        next
+          ? txText('Could not follow this member. Please try again.', 'Impossible de suivre ce membre. Réessayez.')
+          : txText('Could not unfollow this member. Please try again.', 'Impossible de ne plus suivre ce membre. Réessayez.')
+      );
+    }
   };
 
   const handleToggleFollowPage = (pageId: string) => {
@@ -784,7 +797,9 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
     // The other party is push-notified by the server when the message syncs.
   };
 
-  // Visibility filtering for both User posts & Social Page posts (hide suspended/banned targets)
+  // Visibility filtering: the Lifestyle feed is a FOLLOWING feed. It only
+  // shows your own posts, posts from members you follow, and posts from pages
+  // you own or follow (suspended/banned targets stay hidden).
   const isPostVisibleToViewer = (p: LifestylePost) => {
     const allPlatformUsers = storage.getUsers();
     const authorUser = allPlatformUsers.find((u) => u.id === p.authorId);
@@ -800,11 +815,9 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
       if (pg && (pg.status === 'suspended' || pg.status === 'banned') && pg.ownerId !== currentUser.id) {
         return false;
       }
-      if (p.visibility === 'public') return true;
-      if (p.authorId === currentUser.id) return true;
+      if (p.authorId === currentUser.id || (pg && pg.ownerId === currentUser.id)) return true;
       return Boolean(pg?.followerIds.includes(currentUser.id));
     }
-    if (p.visibility === 'public') return true;
     if (p.authorId === currentUser.id) return true;
     return followedIds.includes(p.authorId);
   };
@@ -819,12 +832,44 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
         p.town.toLowerCase().includes(q)
     );
 
-  const visibleMoments = moments.filter(
-    (m) =>
-      m.visibility !== 'followers' ||
-      m.userId === currentUser.id ||
-      followedIds.includes(m.userId)
-  );
+  // 24h moments are visible only from people you follow (plus your own).
+  const nowMs = Date.now();
+  const visibleMoments = moments
+    .filter(
+      (m) =>
+        new Date(m.expiresAt).getTime() > nowMs &&
+        (m.userId === currentUser.id || followedIds.includes(m.userId))
+    )
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+  // Following · 24h feed: followed members with an active moment first (latest
+  // moment each), then followed members who are quiet today.
+  const platformUsers = storage.getUsers();
+  const followingFeed = followedIds
+    .map((id) => platformUsers.find((u) => u.id === id))
+    .filter((u): u is UserProfile => Boolean(u))
+    .filter((u) => u.status === 'active' && u.id !== currentUser.id)
+    .map((user) => ({
+      user,
+      moment: visibleMoments.find((m) => m.userId === user.id) || null
+    }))
+    .sort((a, b) => {
+      if (a.moment && !b.moment) return -1;
+      if (!a.moment && b.moment) return 1;
+      if (a.moment && b.moment) {
+        return new Date(b.moment.createdAt).getTime() - new Date(a.moment.createdAt).getTime();
+      }
+      return a.user.displayName.localeCompare(b.user.displayName);
+    });
+
+  const momentTimeLeft = (expiresAt: string) => {
+    const ms = new Date(expiresAt).getTime() - Date.now();
+    if (ms <= 0) return '';
+    const hours = Math.floor(ms / 3600000);
+    const mins = Math.max(1, Math.round((ms % 3600000) / 60000));
+    if (hours >= 1) return txText(`${hours}h left`, `${hours}h restantes`);
+    return txText(`${mins}m left`, `${mins}min restantes`);
+  };
 
   const filteredPages = pages.filter((pg) => {
     const isHidden = (pg.status === 'suspended' || pg.status === 'banned') && pg.ownerId !== currentUser.id;
@@ -909,9 +954,9 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
               <button
                 type="button"
                 onClick={() =>
-                  isPagePost && postPage
+                  void (isPagePost && postPage
                     ? handleToggleFollowPage(postPage.id)
-                    : handleToggleFollowUser(post.authorId)
+                    : handleToggleFollowUser(post.authorId))
                 }
                 className={`px-3 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1 transition cursor-pointer ${
                   isFollowingAuthorOrPage
@@ -1413,7 +1458,6 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
           value={searchPeopleQuery}
           onChange={(e) => {
             setSearchPeopleQuery(e.target.value);
-            if (e.target.value.trim()) setShowFindPeople(true);
           }}
           placeholder={txText('Search people or pages...', 'Rechercher des personnes ou des pages...')}
           className="w-full pl-10 pr-4 py-2.5 bg-white border border-[#EFE3DB] rounded-full text-xs text-[#2D151E] placeholder:text-[#8A767E] shadow-2xs focus:outline-none focus:border-[#FF4A70]"
@@ -1506,21 +1550,16 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
 
       {/* Section Header */}
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-extrabold text-[#2D151E]">{txText('Latest posts', 'Dernières publications')}</h3>
-        <button
-          type="button"
-          onClick={() => {
-            setShowFindPeople((prev) => !prev);
-            if (subTab === 'page_chats') setSubTab('feed');
-          }}
-          className={`px-3.5 py-1.5 rounded-full border text-xs font-bold transition cursor-pointer whitespace-nowrap ${
-            showFindPeople || subTab === 'pages'
-              ? 'bg-[#2D151E] text-white border-[#2D151E]'
-              : 'bg-white text-[#2D151E] border-[#E5D7CE] hover:bg-[#F8EFEA]'
-          }`}
-        >
-          {txText('Find people & pages', 'Trouver membres & pages')}
-        </button>
+        <h3 className="text-sm font-extrabold text-[#2D151E]">{txText('Latest from people you follow', 'Publications des personnes suivies')}</h3>
+        {onDiscover && (
+          <button
+            type="button"
+            onClick={onDiscover}
+            className="px-3.5 py-1.5 rounded-full border text-xs font-bold transition cursor-pointer whitespace-nowrap bg-white text-[#2D151E] border-[#E5D7CE] hover:bg-[#F8EFEA]"
+          >
+            {txText('Find people', 'Trouver des membres')}
+          </button>
+        )}
       </div>
 
       {/* Sub-tabs */}
@@ -1557,49 +1596,120 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
         </button>
       </div>
 
-      {/* People to Follow Strip */}
-      {(showFindPeople || subTab === 'feed') && (
-        <div className="bg-white border border-[#EFE3DB] rounded-3xl p-3.5 space-y-2 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-extrabold text-[#2D151E]">{txText('People You Can Follow', 'Membres à suivre')}</span>
-            <span className="text-[11px] text-[#8A767E]">{txText('Following', 'Abonnements')} {followedIds.length}</span>
+      {/* Following · 24h feed: only people the viewer follows, with their
+          active 24h moments. */}
+      {subTab === 'feed' && (
+        <div className="bg-white border border-[#EFE3DB] rounded-3xl p-3.5 space-y-3 shadow-2xs">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#FF4A70] to-[#FF874F] text-white flex items-center justify-center shrink-0 shadow-sm">
+                <Clock size={15} />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-[#2D151E] truncate">
+                  {txText('Following · 24h feed', 'Abonnements · Fil 24h')}
+                </p>
+                <p className="text-[10px] text-[#8A767E] truncate">
+                  {txText('Fresh 24h moments from people you follow', 'Moments 24h récents des personnes que vous suivez')}
+                </p>
+              </div>
+            </div>
+            <span className="text-[11px] font-bold text-[#2D151E] bg-[#FAF4F0] border border-[#E5D7CE] rounded-full px-2.5 py-1 shrink-0">
+              {followedIds.length} {txText('Following', 'Abonnements')}
+            </span>
           </div>
-          <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
-            {allUsers.map((u) => {
-              const isFollowing = followedIds.includes(u.id);
-              return (
-                <div
-                  key={u.id}
-                  className="min-w-[130px] bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-2.5 flex flex-col items-center text-center gap-1.5 shrink-0"
+
+          {followingFeed.length === 0 ? (
+            <div className="rounded-2xl bg-[#FAF4F0] border border-dashed border-[#E5D7CE] p-4 text-center space-y-2">
+              <p className="text-xs font-extrabold text-[#2D151E]">
+                {txText('You are not following anyone yet', 'Vous ne suivez encore personne')}
+              </p>
+              <p className="text-[11px] text-[#8A767E] max-w-xs mx-auto">
+                {txText(
+                  'Follow people from Discover — their 24h moments and posts will show up here.',
+                  'Suivez des membres depuis Découvrir — leurs moments 24h et publications apparaîtront ici.'
+                )}
+              </p>
+              {onDiscover && (
+                <button
+                  type="button"
+                  onClick={onDiscover}
+                  className="px-4 py-2 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF7558] text-white text-[11px] font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                 >
-                  <img
-                    src={u.profilePicture}
-                    alt={u.displayName}
-                    onClick={() => onOpenProfile && onOpenProfile(u)}
-                    className="w-11 h-11 rounded-full object-cover border border-white shadow-xs cursor-pointer"
-                  />
-                  <div className="w-full">
-                    <p className="text-xs font-bold text-[#2D151E] truncate">{u.displayName}</p>
+                  <UserPlus size={13} />
+                  <span>{txText('Find people in Discover', 'Trouver des membres dans Découvrir')}</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1">
+              {followingFeed.map(({ user, moment }) => (
+                <button
+                  key={user.id}
+                  type="button"
+                  onClick={() => {
+                    if (moment) handleOpenMoment(moment);
+                    else if (onOpenProfile) onOpenProfile(user);
+                  }}
+                  className="min-w-[132px] max-w-[132px] text-left rounded-2xl overflow-hidden border border-[#E5D7CE] bg-[#FAF4F0] shrink-0 cursor-pointer group"
+                >
+                  {moment ? (
+                    <div className="relative h-28 w-full bg-neutral-900 overflow-hidden">
+                      {moment.mediaType === 'video' || moment.mediaUrl.startsWith('data:video/') ? (
+                        <video
+                          src={moment.mediaUrl}
+                          muted
+                          playsInline
+                          preload="metadata"
+                          className="w-full h-full object-cover pointer-events-none"
+                        />
+                      ) : (
+                        <img
+                          src={moment.mediaUrl}
+                          alt={moment.userName}
+                          className="w-full h-full object-cover group-hover:scale-105 transition"
+                        />
+                      )}
+                      <span className="absolute top-1.5 left-1.5 p-0.5 rounded-full bg-gradient-to-tr from-[#FF4A70] to-[#FF874F]">
+                        <img
+                          src={user.profilePicture}
+                          alt={user.displayName}
+                          className="w-7 h-7 rounded-full object-cover border-2 border-white"
+                        />
+                      </span>
+                      <span className="absolute top-1.5 right-1.5 text-[9px] font-extrabold bg-black/65 text-white rounded-full px-1.5 py-0.5">
+                        {momentTimeLeft(moment.expiresAt)}
+                      </span>
+                      <span className="absolute bottom-1.5 left-1.5 text-[9px] font-bold text-white bg-[#FF4A70] rounded-full px-1.5 py-0.5 inline-flex items-center gap-0.5 shadow-sm">
+                        <Clock size={9} /> 24h
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="h-28 w-full flex flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-[#FAF4F0] to-[#F2E7DF]">
+                      <span className="p-0.5 rounded-full border-2 border-dashed border-[#E5D7CE]">
+                        <img
+                          src={user.profilePicture}
+                          alt={user.displayName}
+                          className="w-11 h-11 rounded-full object-cover"
+                        />
+                      </span>
+                      <span className="text-[9px] font-semibold text-[#8A767E]">
+                        {txText('Quiet today', 'Calme aujourd’hui')}
+                      </span>
+                    </div>
+                  )}
+                  <div className="p-2">
+                    <p className="text-[11px] font-extrabold text-[#2D151E] truncate">{user.displayName}</p>
                     <p className="text-[10px] text-[#8A767E] truncate">
-                      {u.username ? `@${u.username}` : u.town}
+                      {moment
+                        ? (moment.caption || txText('New 24h moment', 'Nouveau moment 24h'))
+                        : (user.username ? `@${user.username}` : user.town)}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleFollowUser(u.id)}
-                    className={`w-full py-1 px-2 rounded-full text-[10px] font-bold flex items-center justify-center gap-1 transition cursor-pointer ${
-                      isFollowing
-                        ? 'bg-white border border-[#E5D7CE] text-[#2D151E]'
-                        : 'bg-[#FF4A70] text-white'
-                    }`}
-                  >
-                    {isFollowing ? <UserCheck size={11} /> : <UserPlus size={11} />}
-                    <span>{isFollowing ? txText('Following', 'Abonné') : txText('Follow', 'Suivre')}</span>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -1612,7 +1722,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
               <div>
                 <p className="text-sm font-extrabold text-[#2D151E]">{txText('A little quiet here', 'Un peu calme par ici')}</p>
                 <p className="text-xs text-[#8A767E] mt-1 max-w-xs mx-auto">
-                  {txText('Follow people and pages, or share something from your day.', 'Suivez des personnes et des pages, ou partagez un moment de votre journée.')}
+                  {txText('Follow people from Discover, or share something from your day.', 'Suivez des membres depuis Découvrir, ou partagez un moment de votre journée.')}
                 </p>
               </div>
               <button

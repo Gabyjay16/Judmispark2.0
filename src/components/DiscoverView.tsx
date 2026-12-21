@@ -31,7 +31,9 @@ import {
   Info,
   Sliders,
   Gift,
-  RotateCcw
+  RotateCcw,
+  UserPlus,
+  UserCheck
 } from 'lucide-react';
 
 interface DiscoverViewProps {
@@ -65,8 +67,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [isMatchPopupOpen, setIsMatchPopupOpen] = useState(false);
   const [lastMatchedUser, setLastMatchedUser] = useState<UserProfile | null>(null);
-  const [feedbackToast, setFeedbackToast] = useState<{ id: number; type: 'greeting' | 'like' | 'removed'; title: string; subtitle?: string } | null>(null);
+  const [feedbackToast, setFeedbackToast] = useState<{ id: number; type: 'greeting' | 'like' | 'removed' | 'follow' | 'unfollow'; title: string; subtitle?: string } | null>(null);
   const [likedProfileIds, setLikedProfileIds] = useState<Set<string>>(new Set());
+  const [followedIds, setFollowedIds] = useState<string[]>(() => storage.getFollowedUserIds(currentUser.id));
+  const [followBusyId, setFollowBusyId] = useState<string | null>(null);
   const hintsSeenKey = `judmispark_discover_hints_seen_${currentUser.id}`;
   const [showOnboardingHints, setShowOnboardingHints] = useState<boolean>(() => {
     try {
@@ -151,10 +155,50 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   // Re-run loadProfiles whenever storage finishes hydrating from the server so
   // new members appear — without swapping the card the user is looking at.
   useEffect(() => {
-    const onHydrated = () => loadProfiles();
+    const onHydrated = () => {
+      loadProfiles();
+      setFollowedIds(storage.getFollowedUserIds(currentUser.id));
+    };
     window.addEventListener('judmispark_storage_hydrated', onHydrated);
     return () => window.removeEventListener('judmispark_storage_hydrated', onHydrated);
   }, [currentUser.id, filters]);
+
+  useEffect(() => {
+    setFollowedIds(storage.getFollowedUserIds(currentUser.id));
+  }, [currentUser.id]);
+
+  // Follow the displayed member (server-synced + they get notified). Unlike
+  // Like/Pass, following never changes the displayed profile.
+  const handleToggleFollow = async (profile: UserProfile) => {
+    if (followBusyId === profile.id) return;
+    const wasFollowing = followedIds.includes(profile.id);
+    const next = !wasFollowing;
+    setFollowBusyId(profile.id);
+    setFollowedIds((prev) =>
+      next ? Array.from(new Set([...prev, profile.id])) : prev.filter((id) => id !== profile.id)
+    );
+    const result = await storage.setFollowUser(currentUser.id, profile.id, next);
+    setFollowBusyId(null);
+    setFollowedIds(storage.getFollowedUserIds(currentUser.id));
+    if (result === next) {
+      setFeedbackToast({
+        id: Date.now(),
+        type: next ? 'follow' : 'unfollow',
+        title: next
+          ? txText(`Following ${profile.displayName}`, `Vous suivez ${profile.displayName}`)
+          : txText(`Unfollowed ${profile.displayName}`, `Vous ne suivez plus ${profile.displayName}`),
+        subtitle: next
+          ? txText('They got a notification — see their 24h feed in Lifestyle.', 'Il/Elle a reçu une notification — retrouvez son fil 24h dans Lifestyle.')
+          : txText('Removed from your Lifestyle 24h feed.', 'Retiré de votre fil 24h Lifestyle.')
+      });
+    } else {
+      setFeedbackToast({
+        id: Date.now(),
+        type: 'removed',
+        title: txText('Could not update follow. Please try again.', 'Impossible de modifier l’abonnement. Réessayez.')
+      });
+    }
+  };
 
   // Clamp (never reset to 0) so discovery always shows a member without jumping.
   const safeIndex = rankedProfiles.length > 0
@@ -736,6 +780,44 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               </div>
             )}
 
+            {/* Follow / Following strip — follows the displayed member and
+                unlocks their 24h feed in Lifestyle. */}
+            {(() => {
+              const isFollowing = followedIds.includes(currentProfile.id);
+              const busy = followBusyId === currentProfile.id;
+              return (
+                <div className="flex items-center justify-between gap-2 px-0.5 pt-0.5">
+                  <p className="text-[10px] font-semibold text-[#8A767E] truncate">
+                    {isFollowing
+                      ? txText(`Following ${currentProfile.displayName} · 24h feed in Lifestyle`, `Vous suivez ${currentProfile.displayName} · fil 24h dans Lifestyle`)
+                      : txText(`Follow ${currentProfile.displayName} to see their 24h feed in Lifestyle`, `Suivez ${currentProfile.displayName} pour voir son fil 24h dans Lifestyle`)}
+                  </p>
+                  <button
+                    id="discover-follow-btn"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      dismissOnboardingHints();
+                      void handleToggleFollow(currentProfile);
+                    }}
+                    className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold flex items-center gap-1.5 shrink-0 transition active:scale-95 cursor-pointer disabled:opacity-60 ${
+                      isFollowing
+                        ? 'bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] hover:bg-[#F2E7DF]'
+                        : 'bg-[#2D151E] text-white hover:bg-black shadow-sm'
+                    }`}
+                    title={isFollowing ? txText('Unfollow', 'Ne plus suivre') : txText('Follow', 'Suivre')}
+                  >
+                    {isFollowing ? (
+                      <UserCheck size={13} className="text-[#FF4A70]" />
+                    ) : (
+                      <UserPlus size={13} className="text-[#FF7B60]" />
+                    )}
+                    <span>{isFollowing ? txText('Following', 'Abonné') : txText('Follow', 'Suivre')}</span>
+                  </button>
+                </div>
+              );
+            })()}
+
             {/* Action Buttons: Rewind, Pass (X), Next, Gift, Like (Heart) */}
             <div className="flex items-center justify-center gap-2 pt-1 border-t border-[#F2E7DF]">
               {/* Rewind Pass (Premium) */}
@@ -911,7 +993,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <div className={`w-8 h-8 rounded-xl flex items-center justify-center text-sm shrink-0 shadow-md ${
-              feedbackToast.type === 'removed' 
+              feedbackToast.type === 'removed' || feedbackToast.type === 'unfollow'
                 ? 'bg-white/10 text-rose-300 border border-white/15' 
                 : feedbackToast.type === 'like'
                 ? 'bg-rose-500/20 text-[#FF7B60] border border-rose-500/40'
@@ -921,6 +1003,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 <Trash2 size={15} />
               ) : feedbackToast.type === 'like' ? (
                 <Heart size={15} className="fill-[#FF4A70] text-[#FF4A70]" />
+              ) : feedbackToast.type === 'follow' ? (
+                <UserPlus size={15} />
+              ) : feedbackToast.type === 'unfollow' ? (
+                <UserCheck size={15} />
               ) : (
                 '👋'
               )}

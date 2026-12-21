@@ -495,11 +495,28 @@ export default function App() {
     if (typeof window !== 'undefined') {
       const path = window.location.pathname;
       const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get('tab');
+      const hasTabDeepLink = Boolean(tabParam && VALID_ACTIVE_TABS.includes(tabParam as ActiveTab));
+      if (hasTabDeepLink) {
+        // Push/notification links such as /?tab=lifestyle open that tab.
+        setActiveTabState(tabParam as ActiveTab);
+        try {
+          window.history.replaceState(
+            { judmiApp: true, tab: tabParam },
+            '',
+            `${window.location.pathname}#tab=${tabParam}`
+          );
+        } catch {
+          // Ignore history errors
+        }
+      }
       const evtMatch = path.match(/^\/event\/([A-Za-z0-9_-]+)/);
       const tktMatch = path.match(/^\/ticket\/([A-Za-z0-9_-]+)/);
       const groupCode = params.get('group');
       const jobId = params.get('job') || params.get('listing');
-      if (groupCode) {
+      if (hasTabDeepLink) {
+        // Already routed above.
+      } else if (groupCode) {
         // Shared Djangi invite: resolve the group by share code; guests see a
         // preview and can register, then return to the same group.
         setDjangiInitialGroupCode(groupCode);
@@ -554,6 +571,7 @@ export default function App() {
       void storage.hydrateProfiles();
       void storage.hydrateMatchChat();
       void storage.hydrateNotifications();
+      void storage.hydrateFollows();
       void storage.hydrateCommunity();
       void storage.hydrateSharedCollections();
       void storage.hydrateMarketplace();
@@ -633,6 +651,7 @@ export default function App() {
     const refresh = () => {
       void storage.hydrateMatchChat();
       void storage.hydrateNotifications();
+      void storage.hydrateFollows();
       void storage.hydrateCommunity();
       void storage.hydrateSharedCollections();
       void storage.hydrateMarketplace();
@@ -1011,6 +1030,18 @@ export default function App() {
       case 'job_alert':
         setActiveTab('jobs');
         break;
+
+      case 'follow': {
+        // Someone started following you: open their profile when they are in
+        // the directory, otherwise show the following feed in Lifestyle.
+        const follower = peerId ? storage.getUsers().find((u) => u.id === peerId) : undefined;
+        if (follower) {
+          setActiveProfileDetail(follower);
+        } else {
+          setActiveTab('lifestyle');
+        }
+        break;
+      }
 
       case 'page_message':
         setActiveTab('lifestyle');
@@ -1454,6 +1485,7 @@ export default function App() {
             onOpenProfile={(user) => setActiveProfileDetail(user)}
             onNavigate={(tab) => setActiveTab(tab)}
             onOpenKYC={() => setIsKYCOpen(true)}
+            onDiscover={() => setActiveTab('discover')}
           />
         )}
 
