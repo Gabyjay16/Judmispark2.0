@@ -44,6 +44,20 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
     }
   }, [user.id]);
 
+  // Escape always gets you out: a stuck modal covers the photo card AND the
+  // bottom dock (both sit under the modal's z-50), which felt like "the whole
+  // app stopped responding". Escape closes the moment viewer first, then the
+  // profile.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (viewingMomentMedia) setViewingMomentMedia(null);
+      else onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose, viewingMomentMedia]);
+
   const isKycVerified = user.kycStatus === 'approved' || user.isVerified;
   const isVip = storage.hasVipAccess(user);
   const isGoldBadge = user.kycBadgeTier === 'gold' || isVip;
@@ -90,7 +104,15 @@ export const ProfileDetailModal: React.FC<ProfileDetailModalProps> = ({
   const heroMedia = user.photos?.[0] || user.profilePicture;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md">
+    // Tapping the dark backdrop (or Escape) closes the profile — the card
+    // fills the screen on phones, so the small edge strips plus Back/✕ are
+    // the guaranteed escape hatches.
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="bg-white w-full max-w-md h-[var(--app-vh,100dvh)] sm:h-[var(--app-vh,100dvh)] rounded-[28px] shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200">
         {/* TikTok-style hero media */}
         <div className="relative h-[44vh] shrink-0 bg-black">

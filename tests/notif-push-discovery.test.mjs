@@ -162,3 +162,17 @@ test('notification rows render like the Match page chat list (avatar, name, late
   assert.ok(app.includes("case 'call':"), 'tapping a missed call opens the chat');
   assert.ok(app.includes('case \'djangi\':'), 'tapping a Djangi notification opens Djangi');
 });
+
+test('full-screen modals can never trap the user (backdrop tap and Escape both close)', () => {
+  // A modal backdrop sits at z-50 — above the Discover card AND the bottom
+  // dock (z-40) — so if a modal cannot be closed, every later tap looks dead:
+  // "the discovery page doesn't change by clicking". Both modals therefore
+  // need two independent escape hatches beyond their header buttons.
+  const notif = read('src/components/NotificationsModal.tsx');
+  assert.ok(notif.includes("e.key === 'Escape'"), 'notifications sheet closes on Escape');
+  assert.ok(notif.includes('e.target === e.currentTarget'), 'notifications sheet closes on backdrop tap');
+  const profile = read('src/components/ProfileDetailModal.tsx');
+  assert.ok(profile.includes("e.key !== 'Escape'"), 'profile view closes on Escape');
+  assert.ok(profile.includes('e.target === e.currentTarget'), 'profile view closes on backdrop tap');
+  assert.ok(profile.includes('z-20'), 'Back/Close render above the action rail (the rail used to swallow their taps)');
+});

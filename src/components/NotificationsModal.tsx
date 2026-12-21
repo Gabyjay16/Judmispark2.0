@@ -278,8 +278,23 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
     );
   };
 
+  // Escape closes the sheet too — same escape hatch as the backdrop tap, so
+  // the list can never trap the user behind its full-screen backdrop.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="bg-white border border-[#EFE3DB] rounded-3xl max-w-sm w-full p-4 space-y-3 shadow-2xl max-h-[var(--app-vh,100dvh)] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#EFE3DB] pb-3">
