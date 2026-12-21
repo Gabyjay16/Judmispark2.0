@@ -4575,7 +4575,9 @@ class StorageManager {
       }
       const localIds = this.getFollowedUserIds(me);
       // One-time upload of follows that only lived on this device before the
-      // server list existed. Each POST also notifies the followed member once.
+      // server list existed. Silent on purpose: these follows are old, so
+      // re-sending them must never ping anyone — only a follow made right now
+      // (from Discover, Lifestyle or a profile) notifies the followed member.
       if (!this.followsMigrationDone) {
         this.followsMigrationDone = true;
         for (const id of localIds) {
@@ -4585,7 +4587,7 @@ class StorageManager {
               method: 'POST',
               credentials: 'same-origin',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ userId: id })
+              body: JSON.stringify({ userId: id, silent: true })
             });
             if (res.ok) {
               seen.add(id);

@@ -36,7 +36,7 @@ export async function onRequestGet({ request, env }) {
   }
 }
 
-async function followMember({ env, request, session, targetUserId }) {
+async function followMember({ env, request, session, targetUserId, silent }) {
   if (!(await checkRateLimit(env, request, `follows:${session.account_id}`, 240, 3600))) {
     return json({ error: 'Too many follow changes. Try again later.' }, 429);
   }
@@ -52,12 +52,16 @@ async function followMember({ env, request, session, targetUserId }) {
   ).bind(session.app_user_id, targetUserId, new Date().toISOString()).run();
   const created = Number(result?.meta?.changes ?? 0) > 0;
 
-  // Only a genuinely new follow notifies; re-syncing the same follow is silent.
-  if (created) {
+  // Only the FOLLOWED member is ever notified, and only for a genuinely new
+  // follow. `silent` is used when syncing follows that already existed on this
+  // device before the server knew about them — those must not ping anyone.
+  if (created && !silent) {
     const followerName = String(
       session.user?.displayName || session.user?.username || 'A JudmiSpark member'
     ).trim().slice(0, 120) || 'A JudmiSpark member';
-    const preview = `${followerName} started following you`;
+    // The name already leads the notification row / push title, so the body
+    // carries only the action (Match-row structure: name, then activity).
+    const preview = 'Started following you';
     const photo = typeof session.user?.profilePicture === 'string' ? session.user.profilePicture.slice(0, 500) : '';
     await notifyUser(env, targetUserId, {
       title: followerName,
@@ -74,7 +78,10 @@ async function followMember({ env, request, session, targetUserId }) {
     }).catch(() => undefined);
   }
 
-  return json({ ok: true, following: true, userId: targetUserId, notified: created }, created ? 201 : 200);
+  return json(
+    { ok: true, following: true, userId: targetUserId, notified: created && !silent },
+    created ? 201 : 200
+  );
 }
 
 async function unfollowMember({ env, request, session, targetUserId }) {
@@ -103,6 +110,7 @@ async function handleChange({ request, env, unfollow }) {
   if (parsed.error) return json({ error: parsed.error }, 400);
   const body = parsed.value || {};
   const targetUserId = targetIdFromBody(body);
+  const silent = body.silent === true;
   if (!targetUserId || !USER_ID_PATTERN.test(targetUserId)) {
     return json({ error: 'Choose a member to follow.' }, 400);
   }
@@ -111,7 +119,7 @@ async function handleChange({ request, env, unfollow }) {
   }
 
   try {
-    return await (unfollow ? unfollowMember : followMember)({ env, request, session, targetUserId });
+    return await (unfollow ? unfollowMember : followMember)({ env, request, session, targetUserId, silent });
   } catch {
     return json({ error: 'Could not update this follow.' }, 503);
   }

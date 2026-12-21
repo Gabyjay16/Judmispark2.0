@@ -146,11 +146,25 @@ test('following a member stores the pair and sends them a follow notification (i
   assert.equal(notif.type, 'follow');
   assert.equal(notif.sender_app_user_id, 'usr_1', 'grouped under the follower');
   assert.equal(notif.sender_name, 'Awa');
-  assert.equal(notif.title, 'Awa');
-  assert.match(notif.body, /Awa started following you/);
+  assert.equal(notif.title, 'Awa', 'row leads with the follower name like a Match row');
+  assert.equal(notif.body, 'Started following you', 'body carries the action only, no name repeat');
   assert.equal(notif.tag, 'follow-usr_1-usr_2');
   assert.equal(notif.url, '/?tab=lifestyle');
   assert.equal(notif.source, 'Community');
+});
+
+test('silent sync of a pre-existing follow stores it without notifying anyone', async () => {
+  const db = makeDb();
+  const res = await postFollow({
+    request: request('/api/follows', { method: 'POST', body: { userId: 'usr_2', silent: true } }),
+    env: { DB: db }
+  });
+  assert.equal(res.status, 201);
+  const data = await res.json();
+  assert.equal(data.following, true);
+  assert.equal(data.notified, false, 'a synced legacy follow never notifies');
+  assert.ok(db.follows.has('usr_1|usr_2'), 'pair still stored');
+  assert.equal(db.notifications.length, 0, 'no notification row for the silent sync');
 });
 
 test('repeating the same follow is idempotent and never notifies twice', async () => {
@@ -259,6 +273,7 @@ test('follow notifications are hydrated, rendered and routed like other notifica
   const st = read('src/utils/storage.ts');
   assert.ok(st.includes("'follow'"), 'hydration knows the follow type');
   assert.ok(st.includes('async hydrateFollows()'), 'follows hydrate from the server');
+  assert.ok(st.includes('silent: true'), 'legacy follows sync silently (never re-notify anyone)');
   assert.ok(st.includes('async setFollowUser('), 'follow changes sync to the server');
   assert.ok(st.includes('const follow = tag.match(/^follow-'), 'legacy follow rows fold under the follower');
   const modal = read('src/components/NotificationsModal.tsx');
