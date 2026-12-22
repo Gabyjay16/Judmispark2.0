@@ -31,17 +31,19 @@ test('mobile dock stays inside the visual viewport and open tabs pick up new bui
   // Chrome Android's bottom address/tool bar covers the lowest ~56px, and on
   // non-scrolling Discover it never collapses. The dock must clear that bar
   // plus the home indicator, while staying anchored to the visual viewport.
-  assert.ok(css.includes('#bottom-navigation-bar') && css.includes('4.25rem'),
+  assert.ok(css.includes('#bottom-navigation-bar') && css.includes('5.75rem'),
     'mobile dock clears Chrome Android bottom toolbar and gesture area');
   assert.ok(css.includes('100% - var(--app-vh, 100dvh)'),
     'bottom dock is anchored to the visual viewport, not the layout viewport');
   assert.ok(css.includes('env(safe-area-inset-bottom'),
     'bottom dock respects the phone home-indicator safe area');
-  assert.ok(discover.includes('var(--app-vh,100dvh)-12rem'),
+  assert.ok(discover.includes('var(--app-vh,100dvh)-14rem'),
     'Discover card leaves room above the raised mobile dock');
   assert.ok(app.includes("event.data?.type !== 'JP_APP_UPDATED'"),
     'open tabs reload when a fresh service worker takes over');
-  assert.ok(swSource.includes("const CACHE_VERSION = 'jp-v7'"),
+  assert.ok(app.includes("type: 'JP_SW_VERSION'") && swSource.includes("type: 'JP_SW_VERSION'"),
+    'stale service workers are detected and force-updated on startup');
+  assert.ok(swSource.includes("const CACHE_VERSION = 'jp-v8'"),
     'bumped cache version invalidates stale cached bundles');
   assert.ok(swSource.includes("type: 'JP_APP_UPDATED'"),
     'activate tells open tabs that a new build is live');

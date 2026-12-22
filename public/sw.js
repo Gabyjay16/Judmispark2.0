@@ -1,6 +1,6 @@
 // Service Worker for JudmiSpark PWA & background notifications
 
-const CACHE_VERSION = 'jp-v7'; // bump on every fetch-strategy change or release
+const CACHE_VERSION = 'jp-v8'; // bump on every fetch-strategy change or release
 const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/sw.js',
   '/pwa-192x192.png', '/pwa-512x512.png', '/favicon.ico'];
 
@@ -350,6 +350,10 @@ self.addEventListener('pushsubscriptionchange', (event) => {
 
 // Handle direct message from client app to display a native system notification
 self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'JP_SW_VERSION' && event.source) {
+    event.source.postMessage({ type: 'JP_SW_VERSION', version: CACHE_VERSION });
+    return;
+  }
   if (event.data && event.data.type === 'SHOW_NOTIFICATION') {
     const { title, options } = event.data;
     event.waitUntil(

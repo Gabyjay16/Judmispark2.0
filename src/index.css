@@ -1,4 +1,4 @@
-@import "tailwindcss";
+﻿@import "tailwindcss";
 
 html,
 body,
@@ -13,21 +13,23 @@ body {
 /* Chrome Android can put its address/tool bar at the BOTTOM of the screen,
    covering the lowest ~56px. On non-scrolling screens like Discover that bar
    never collapses, so a bottom-3 dock sat behind Chrome and every nav tap went
-   to the browser instead of the buttons — while other tabs worked because
-   scrolling collapsed the bar. Give the dock real mobile clearance; desktop
-   keeps the compact 0.75rem offset. */
+   to the browser instead of the buttons - while other tabs worked because
+   scrolling collapsed the bar. Give the dock generous mobile clearance and
+   keep it anchored to the visual viewport so it is always tappable. */
 #bottom-navigation-bar {
-  bottom: calc(4.25rem + max(0px, 100% - var(--app-vh, 100dvh)) + env(safe-area-inset-bottom, 0px));
+  bottom: calc(5.75rem + max(0px, 100% - var(--app-vh, 100dvh)) + env(safe-area-inset-bottom, 0px)) !important;
+  pointer-events: auto;
+  touch-action: manipulation;
 }
 @media (min-width: 640px) {
   #bottom-navigation-bar {
-    bottom: calc(0.75rem + max(0px, 100% - var(--app-vh, 100dvh)) + env(safe-area-inset-bottom, 0px));
+    bottom: calc(0.75rem + max(0px, 100% - var(--app-vh, 100dvh)) + env(safe-area-inset-bottom, 0px)) !important;
   }
 }
 @media (max-width: 639px) {
   /* Keep action toasts clear of the raised dock. */
   #discover-action-toast,
   #matches-action-toast {
-    bottom: calc(9rem + env(safe-area-inset-bottom, 0px));
+    bottom: calc(10.5rem + env(safe-area-inset-bottom, 0px)) !important;
   }
 }

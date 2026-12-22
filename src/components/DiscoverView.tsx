@@ -607,7 +607,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   }, [filters, lang]);
 
   return (
-    <div id="discover-container" className="max-w-md mx-auto w-full px-3 pt-1 pb-2 h-[calc(var(--app-vh,100dvh)-12rem)] sm:h-[calc(var(--app-vh,100dvh)-8.5rem)] overflow-hidden flex flex-col justify-start">
+    <div id="discover-container" className="max-w-md mx-auto w-full px-3 pt-1 pb-2 h-[calc(var(--app-vh,100dvh)-14rem)] sm:h-[calc(var(--app-vh,100dvh)-8.5rem)] overflow-hidden flex flex-col justify-start">
       {/* FILTER & ALGORITHM MODAL */}
       <DiscoverFilterModal
         isOpen={isFilterModalOpen}
@@ -1001,7 +1001,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       {feedbackToast && (
         <div 
           id="discover-action-toast"
-          className="fixed bottom-20 sm:bottom-24 left-1/2 -translate-x-1/2 z-[120] max-w-sm w-[90%] bg-[#2D151E]/95 border border-[#482834] text-white px-3.5 py-2.5 rounded-2xl shadow-2xl backdrop-blur-xl flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-2 duration-200 pointer-events-none"
+          className="fixed bottom-28 sm:bottom-24 left-1/2 -translate-x-1/2 z-[120] max-w-sm w-[90%] bg-[#2D151E]/95 border border-[#482834] text-white px-3.5 py-2.5 rounded-2xl shadow-2xl backdrop-blur-xl flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-2 duration-200 pointer-events-none"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <div className={`w-8 h-8 rounded-xl flex items-center justify-center text-sm shrink-0 shadow-md ${

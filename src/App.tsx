@@ -659,6 +659,46 @@ export default function App() {
     return () => navigator.serviceWorker.removeEventListener('message', onUpdate);
   }, []);
 
+  // Android Chrome / installed PWAs can keep an old service worker in control
+  // for days after a deploy, so the old JS bundle (with dead nav buttons)
+  // keeps running even when the live site is fixed. Verify the controlling
+  // worker's version on startup and force one update + reload when stale.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const EXPECTED_SW_VERSION = 'jp-v8';
+    const CHECKED_KEY = `jp_sw_version_checked_${EXPECTED_SW_VERSION}`;
+    const verifyServiceWorker = async () => {
+      const controller = navigator.serviceWorker.controller;
+      const alreadyChecked = () => {
+        try { return sessionStorage.getItem(CHECKED_KEY) === '1'; } catch { return false; }
+      };
+      if (!controller || alreadyChecked()) return;
+      const reg = await navigator.serviceWorker.getRegistration().catch(() => null);
+      if (!reg) return;
+      const version = await new Promise<string>((resolve) => {
+        const channel = new MessageChannel();
+        const timer = window.setTimeout(() => resolve(''), 1500);
+        channel.port1.onmessage = (ev: MessageEvent) => {
+          window.clearTimeout(timer);
+          resolve(String(ev.data?.version || ''));
+        };
+        try {
+          controller.postMessage({ type: 'JP_SW_VERSION' }, [channel.port2]);
+        } catch {
+          window.clearTimeout(timer);
+          resolve('');
+        }
+      });
+      if (version === EXPECTED_SW_VERSION) return;
+      try { sessionStorage.setItem(CHECKED_KEY, '1'); } catch { /* ignore */ }
+      await reg.update().catch(() => undefined);
+      const url = new URL(window.location.href);
+      url.searchParams.set('jp_reload', EXPECTED_SW_VERSION);
+      window.location.replace(url.toString());
+    };
+    void verifyServiceWorker();
+  }, []);
+
   // "Answer" on an out-of-app call notification opens the app at /?call=...
   // Auto-accept once the incoming offer is available from call signaling.
   useEffect(() => {
