@@ -251,10 +251,30 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   // keep it pinned while the user is browsing.
   displayedProfileIdRef.current = currentProfile?.id ?? displayedProfileIdRef.current;
 
+  // When only one member has a verified uploaded photo, Next/Pass/arrows wrap
+  // back to the same person and look broken. Explain why instead of failing
+  // silently so the user knows the buttons are working and more members appear
+  // as soon as they complete full registration.
+  const showNoMoreProfilesToast = () => {
+    setFeedbackToast({
+      id: Date.now(),
+      type: 'removed',
+      title: txText("You've seen everyone for now", 'Vous avez vu tout le monde pour le moment'),
+      subtitle: txText(
+        `${rankedProfiles.length} verified photo profile online — more appear automatically`,
+        `${rankedProfiles.length} profil avec photo vérifiée en ligne — d’autres apparaîtront automatiquement`
+      )
+    });
+  };
+
   // Sync the pinned id the moment the USER navigates (before React re-renders)
   // so a hydration refresh landing in between can never snap back.
   const goToProfileIndex = (next: number) => {
     if (rankedProfiles.length === 0) return;
+    if (rankedProfiles.length === 1) {
+      showNoMoreProfilesToast();
+      return;
+    }
     const wrapped = ((next % rankedProfiles.length) + rankedProfiles.length) % rankedProfiles.length;
     displayedProfileIdRef.current = rankedProfiles[wrapped]?.profile.id ?? displayedProfileIdRef.current;
     setCurrentIndex(wrapped);
@@ -263,6 +283,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const goToNextProfile = () => {
     dismissOnboardingHints();
     if (rankedProfiles.length === 0) return;
+    if (rankedProfiles.length === 1) {
+      showNoMoreProfilesToast();
+      return;
+    }
     const newCount = interactionCount + 1;
     setInteractionCount(newCount);
 
@@ -285,6 +309,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const goToPrevProfile = () => {
     dismissOnboardingHints();
     if (rankedProfiles.length === 0) return;
+    if (rankedProfiles.length === 1) {
+      showNoMoreProfilesToast();
+      return;
+    }
     goToProfileIndex(safeIndex - 1);
   };
 
@@ -545,6 +573,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     }
 
     if (type === 'pass') {
+      if (rankedProfiles.length <= 1) {
+        showNoMoreProfilesToast();
+        return;
+      }
       const passedName = currentProfile.displayName;
       storage.recordPass(currentProfile.id);
 
@@ -831,6 +863,15 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   {renderFollowPill(currentProfile)}
                 </div>
               </>
+            )}
+
+            {rankedProfiles.length <= 1 && (
+              <p className="text-[10px] text-center text-[#8A767E] font-medium">
+                {txText(
+                  `${rankedProfiles.length} verified photo member online — others appear once they upload a real photo`,
+                  `${rankedProfiles.length} membre avec photo vérifiée en ligne — les autres apparaîtront après avoir téléversé une vraie photo`
+                )}
+              </p>
             )}
 
             {/* Action Buttons: Rewind, Pass (X), Next, Gift, Like (Heart) */}

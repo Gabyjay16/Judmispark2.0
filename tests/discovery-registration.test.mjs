@@ -34,6 +34,15 @@ test('discovery never excludes swiped users and loops forever without an empty p
   assert.ok(!d.includes('setRankedProfiles(nextRanked)'), 'passing must not empty the feed');
 });
 
+test('single-profile discovery explains why Next/Pass/arrows show the same person', () => {
+  const d = read('src/components/DiscoverView.tsx');
+  assert.ok(d.includes('showNoMoreProfilesToast'), 'explicit feedback replaces silent no-op wraps');
+  assert.ok(d.includes('if (rankedProfiles.length === 1)'),
+    'single-profile navigation must not wrap back to the same card silently');
+  assert.ok(d.includes('verified photo member online'),
+    'card states how many members currently qualify for Discovery');
+});
+
 test('super like button and handler are removed from discovery', () => {
   const d = read('src/components/DiscoverView.tsx');
   assert.ok(!d.includes('handleSuperLike'));
