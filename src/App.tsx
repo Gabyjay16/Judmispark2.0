@@ -378,7 +378,13 @@ export default function App() {
       });
       if (!response.ok) return;
       const summary = await response.json().catch(() => null);
-      if (!summary || summary.walletId !== user.walletId) return;
+      if (!summary) return;
+      // The session cookie already scopes this endpoint to the signed-in
+      // account. A stale local walletId must never make us discard the server
+      // ledger — that left each device showing its own local arithmetic.
+      if (summary.walletId && user.walletId && summary.walletId !== user.walletId) {
+        storage.setCurrentUser({ ...user, walletId: summary.walletId });
+      }
       storage.setServerWalletSummary(user.id, summary);
       setBalanceCfa(storage.calculateAvailableBalanceCfa(user.id));
     } catch {

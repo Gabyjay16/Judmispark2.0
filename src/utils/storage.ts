@@ -2337,6 +2337,15 @@ class StorageManager {
     for (const tx of txs) {
       if (tx.status !== 'COMPLETED') continue;
       if (tx.transactionType === 'DEPOSIT' && tx.provider === 'FAPSHI') continue;
+      // The server snapshot already includes confirmed top-ups, transfers,
+      // Fapshi payouts and escrow holds. Re-applying local mirrors of those
+      // double-counts on whichever device happens to hold them, producing
+      // different wallet balances on phone vs PC for the same account.
+      if (serverSnapshot && (
+        tx.transactionType === 'WITHDRAWAL' ||
+        tx.transactionType === 'ESCROW_HOLD' ||
+        tx.transactionType === 'ESCROW_RELEASE'
+      )) continue;
       if (serverSnapshot?.transferIds.has(tx.id)) continue;
       const amt = this.resolveTxCfa(tx);
       if ((tx.transactionType === 'DEPOSIT' || tx.transactionType === 'REFUND' || tx.transactionType === 'ESCROW_RELEASE' || tx.transactionType === 'SAVINGS_WITHDRAWAL') && tx.userId === userId) {

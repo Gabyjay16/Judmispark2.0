@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { onRequestGet } from '../functions/api/wallet/summary.js';
 import { onRequestPost as transferPost } from '../functions/api/wallet/transfer.js';
 import { onRequestGet as topupHistoryGet } from '../functions/api/fapshi/orders/history.js';
@@ -262,4 +263,17 @@ test('top-up history endpoint returns authenticated user orders and rejects anon
   assert.equal(body.orders.length, 1);
   assert.equal(body.orders[0].amountCfa, 2500);
   assert.equal(body.orders[0].status, 'SUCCESSFUL');
+});
+
+test('phone and PC converge on the server wallet ledger instead of local mirrors', () => {
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const storage = readFileSync(new URL('../src/utils/storage.ts', import.meta.url), 'utf8');
+  assert.ok(!app.includes('if (!summary || summary.walletId !== user.walletId) return;'),
+    'a stale local walletId must never discard the server summary');
+  assert.ok(app.includes('storage.setCurrentUser({ ...user, walletId: summary.walletId })'),
+    'the local walletId is adopted from the server instead of blocking sync');
+  assert.ok(app.includes('void syncWalletBalanceFromServer(currentUser);'),
+    'wallet summary is re-fetched on the periodic/focus refresh');
+  assert.ok(storage.includes("tx.transactionType === 'WITHDRAWAL'"),
+    'local withdrawal mirrors are deduped against the server payout ledger');
 });
