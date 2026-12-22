@@ -36,12 +36,23 @@ test('mobile dock stays inside the visual viewport and open tabs pick up new bui
     'bottom dock respects the phone home-indicator safe area');
   assert.ok(app.includes("event.data?.type !== 'JP_APP_UPDATED'"),
     'open tabs reload when a fresh service worker takes over');
-  assert.ok(swSource.includes("const CACHE_VERSION = 'jp-v5'"),
+  assert.ok(swSource.includes("const CACHE_VERSION = 'jp-v6'"),
     'bumped cache version invalidates stale cached bundles');
   assert.ok(swSource.includes("type: 'JP_APP_UPDATED'"),
     'activate tells open tabs that a new build is live');
+  assert.ok(swSource.includes('client.navigate('),
+    'activate force-navigates legacy bundles that have no message listener');
   assert.ok(discover.includes('pointer-events-none') && discover.includes('pointer-events-auto'),
     'Discover guide is display-only and never swallows card taps');
+});
+
+test('phone and PC share one canonical origin and one server-anchored wallet balance', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.ok(html.includes("location.hostname === 'www.judmispark.com'") && html.includes('location.replace('),
+    'www redirects to the canonical origin so sessions/localStorage/SW caches are shared');
+  assert.ok(app.includes('void syncWalletBalanceFromServer(currentUser);'),
+    'wallet balance re-syncs from the server on the periodic/focus refresh');
 });
 
 test('message notifications offer an inline text Reply action', () => {

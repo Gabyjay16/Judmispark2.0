@@ -677,6 +677,10 @@ export default function App() {
       void storage.hydrateMarketplace();
       void storage.hydrateJobInquiries();
       void storage.hydrateAdminTools();
+      // Keep the wallet anchored to the server ledger on every device, every
+      // 20s and on tab focus — local transaction mirrors alone drift over time
+      // and produced different balances on phone vs PC for the same account.
+      void syncWalletBalanceFromServer(currentUser);
       // Admins: auto-send queued payouts as soon as the Fapshi payout balance
       // can cover them — the admin funds Fapshi externally, the app detects it.
       if (storage.canUserApproveWallets(currentUser)) {

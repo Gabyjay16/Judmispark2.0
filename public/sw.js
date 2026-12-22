@@ -1,6 +1,6 @@
 // Service Worker for JudmiSpark PWA & background notifications
 
-const CACHE_VERSION = 'jp-v5'; // bump on every fetch-strategy change or release
+const CACHE_VERSION = 'jp-v6'; // bump on every fetch-strategy change or release
 const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/sw.js',
   '/pwa-192x192.png', '/pwa-512x512.png', '/favicon.ico'];
 
@@ -24,11 +24,21 @@ self.addEventListener('activate', (event) => {
       await self.clients.claim();
       // An already-open PWA tab keeps executing its old JS bundle until it is
       // reloaded, which makes freshly deployed fixes look like they "still
-      // don't work". Ask open tabs to reload once when a new build takes over.
+      // don't work". Old bundles have no message listener, so also force a
+      // navigate() — Chrome/Android PWA honors it even for legacy code.
       if (stale.length > 0) {
         const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
         for (const client of tabs) {
-          client.postMessage({ type: 'JP_APP_UPDATED' });
+          try {
+            client.postMessage({ type: 'JP_APP_UPDATED' });
+            const url = new URL(client.url);
+            if (url.origin === self.location.origin) {
+              url.searchParams.set('jp_reload', CACHE_VERSION);
+              await client.navigate(url.toString());
+            }
+          } catch {
+            // postMessage is the fallback where WindowClient.navigate is unsupported.
+          }
         }
       }
     })()

@@ -3,6 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content" />
+    <!-- One canonical origin: www and apex must share cookies, localStorage and
+         the service-worker cache, or phone and PC end up with different sessions
+         and different wallet balances. _redirects alone did not catch www here. -->
+    <script>
+      if (location.hostname === 'www.judmispark.com') {
+        location.replace('https://judmispark.com' + location.pathname + location.search + location.hash);
+      }
+    </script>
     <title>JudmiSpark — Dating, Friendship, Events, Jobs, Travel &amp; Wallet in Cameroon</title>
     <meta name="description" content="JudmiSpark (judmispark.com) is Cameroon's mobile-first social platform: voice-verified dating and friendship, LinkUps, community pages and 24h Moments, events with paid tickets, ride booking, jobs and services with escrow, and a digital wallet with instant MTN MoMo and Orange Money top-ups and withdrawals." />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
