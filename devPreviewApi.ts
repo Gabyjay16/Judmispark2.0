@@ -231,6 +231,7 @@ export function createDevPreviewRouter(): Router {
   const notifications: any[] = [];
   const callSignals: any[] = [];
   const callHistory: any[] = [];
+  const follows: Array<{ followerId: string; followedId: string; createdAt: string }> = [];
   const pageViews: Array<{ page: string; durationSeconds: number; createdAt: string }> = [];
 
   const getActiveUser = (): PreviewProfile | null => {
@@ -785,11 +786,78 @@ export function createDevPreviewRouter(): Router {
   router.post('/escrow/dispute/resolve', (_req, res) => res.json({ ok: true }));
 
   router.get('/push/config', (_req, res) => res.json({ enabled: false, publicKey: '' }));
-  router.get('/push/notifications', (_req, res) => res.json({ notifications }));
+  router.get('/push/notifications', (_req, res) => {
+    const user = getActiveUser();
+    if (!user) return res.status(401).json({ error: 'Sign in required.' });
+    return res.json({ notifications: notifications.filter((n) => n.appUserId === user.id) });
+  });
   router.post('/push/subscribe', (_req, res) => res.json({ ok: true }));
   router.post('/push/unsubscribe', (_req, res) => res.json({ ok: true }));
   router.post('/push/notify', (_req, res) => res.json({ ok: true }));
-  router.post('/push/read', (_req, res) => res.json({ ok: true }));
+  router.post('/push/read', (req, res) => {
+    const user = getActiveUser();
+    if (!user) return res.status(401).json({ error: 'Sign in required.' });
+    const ids = Array.isArray(req.body?.ids) ? new Set(req.body.ids) : null;
+    for (let i = notifications.length - 1; i >= 0; i--) {
+      if (notifications[i].appUserId !== user.id) continue;
+      if (!ids || ids.has(notifications[i].id)) notifications.splice(i, 1);
+    }
+    return res.json({ ok: true });
+  });
+
+  router.get('/follows', (_req, res) => {
+    const user = getActiveUser();
+    if (!user) return res.status(401).json({ error: 'Sign in required.' });
+    return res.json({
+      following: follows.filter((f) => f.followerId === user.id).map((f) => f.followedId),
+      followers: follows.filter((f) => f.followedId === user.id).map((f) => f.followerId)
+    });
+  });
+  router.post('/follows', (req, res) => {
+    const user = getActiveUser();
+    if (!user) return res.status(401).json({ error: 'Sign in required.' });
+    const targetUserId = String(req.body?.userId || req.body?.targetUserId || '').trim();
+    if (!targetUserId || targetUserId === user.id) {
+      return res.status(400).json({ error: 'Choose another member to follow.' });
+    }
+    const exists = follows.some((f) => f.followerId === user.id && f.followedId === targetUserId);
+    if (!exists) {
+      const now = new Date().toISOString();
+      follows.push({ followerId: user.id, followedId: targetUserId, createdAt: now });
+      if (req.body?.silent !== true) {
+        notifications.unshift({
+          id: crypto.randomUUID(),
+          appUserId: targetUserId,
+          title: user.displayName,
+          senderName: user.displayName,
+          senderAppUserId: user.id,
+          senderPhoto: user.profilePicture,
+          body: 'Started following you',
+          fullBody: 'Started following you',
+          type: 'follow',
+          tag: `follow-${user.id}-${targetUserId}`,
+          url: '/?tab=lifestyle',
+          createdAt: now,
+          delivered: 0,
+          readAt: null
+        });
+      }
+    }
+    return res.status(exists ? 200 : 201).json({
+      ok: true,
+      following: true,
+      userId: targetUserId,
+      notified: !exists && req.body?.silent !== true
+    });
+  });
+  router.delete('/follows', (req, res) => {
+    const user = getActiveUser();
+    if (!user) return res.status(401).json({ error: 'Sign in required.' });
+    const targetUserId = String(req.body?.userId || req.body?.targetUserId || '').trim();
+    const idx = follows.findIndex((f) => f.followerId === user.id && f.followedId === targetUserId);
+    if (idx >= 0) follows.splice(idx, 1);
+    return res.json({ ok: true, following: false, userId: targetUserId, removed: idx >= 0 });
+  });
 
   router.get('/calls/signals', (_req, res) => res.json({ signals: callSignals }));
   router.post('/calls/signals', (req, res) => {

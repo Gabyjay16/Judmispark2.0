@@ -620,11 +620,23 @@ export default function App() {
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type !== 'JP_NOTIFICATIONS_CHANGED' || !isLoggedIn || !currentUser.id) return;
       void storage.hydrateNotifications().then(() => {
-        setNotifications(storage.getUserNotifications(currentUser.id));
+        refreshData();
       });
     };
     navigator.serviceWorker.addEventListener('message', onMessage);
     return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, [isLoggedIn, currentUser.id]);
+
+  // Lightweight live notification poll so Follow/Match alerts and unread
+  // badge counts update quickly even when Web Push is blocked or unsupported.
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser.id) return;
+    const pollNotifications = () => {
+      if (document.visibilityState !== 'visible') return;
+      void storage.hydrateNotifications();
+    };
+    const notifTimer = setInterval(pollNotifications, 5_000);
+    return () => clearInterval(notifTimer);
   }, [isLoggedIn, currentUser.id]);
 
   // A new build has taken over the service worker: reload once so an open tab
@@ -1650,7 +1662,7 @@ export default function App() {
           Discover, so every nav tap appears dead. */}
       <nav
         id="bottom-navigation-bar"
-        className="fixed left-1/2 -translate-x-1/2 z-40 w-[94%] max-w-md bg-white/95 backdrop-blur-md border border-[#E5D7CE] rounded-full shadow-2xl px-2 py-1.5"
+        className="fixed left-1/2 -translate-x-1/2 z-[45] w-[94%] max-w-md bg-white/95 backdrop-blur-md border border-[#E5D7CE] rounded-full shadow-2xl px-2 py-1.5"
       >
         <div className="grid grid-cols-5 items-center">
           <button

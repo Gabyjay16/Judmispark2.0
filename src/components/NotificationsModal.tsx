@@ -211,7 +211,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
       ? usersById.get(peerId)
       : usersByTitle.get(String(notif.title || '').toLowerCase());
     const displayName = peerUser?.displayName || notif.title;
-    const avatar = peerUser?.profilePicture;
+    const avatar = peerUser?.profilePicture || notif.senderPhoto;
     // If this row combines several things from one person, tapping it should
     // open their chat when there is a message/call in the group (like Match).
     const CHAT_ROUTE_TYPES = ['message', 'call', 'voice_requirement', 'job_inquiry', 'page_message', 'travel_update', 'talk_reply'];
@@ -221,7 +221,11 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
     // never the legacy "first 3 messages" block.
     const rawPreview = String(notif.message || '');
     const previewLines = rawPreview.split('\n').map((s) => s.trim()).filter(Boolean);
-    const previewText = previewLines[previewLines.length - 1] || rawPreview;
+    const rawPreviewText = previewLines[previewLines.length - 1] || rawPreview;
+    const previewText =
+      notif.type === 'follow' && rawPreviewText === 'Started following you'
+        ? txText('Started following you', 'A commencé à vous suivre')
+        : rawPreviewText;
     const foldedExtra = Number(String(rawPreview).match(/\+(\d+) other messages?/)?.[1] || 0);
     const extraMessages = Math.max(
       Number(notif.extraCount || 0),

@@ -41,7 +41,7 @@ test('mobile dock stays inside the visual viewport and open tabs pick up new bui
     'Discover card leaves room above the raised mobile dock');
   assert.ok(app.includes("event.data?.type !== 'JP_APP_UPDATED'"),
     'open tabs reload when a fresh service worker takes over');
-  assert.ok(swSource.includes("const CACHE_VERSION = 'jp-v6'"),
+  assert.ok(swSource.includes("const CACHE_VERSION = 'jp-v7'"),
     'bumped cache version invalidates stale cached bundles');
   assert.ok(swSource.includes("type: 'JP_APP_UPDATED'"),
     'activate tells open tabs that a new build is live');

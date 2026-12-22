@@ -1137,6 +1137,7 @@ export interface InAppNotification {
   // so all notification types from one peer fold under one WhatsApp-style row.
   groupKey?: string;
   senderId?: string;
+  senderPhoto?: string;
   // Extra folded messages hidden behind the preview (server-folded chats).
   extraCount?: number;
   read: boolean;

@@ -399,52 +399,102 @@ export async function notifyUser(env, appUserId, payload) {
           ORDER BY created_at DESC LIMIT 1`
       ).bind(appUserId, pushPayload.tag).first().catch(() => null);
 
+  const isMissingSenderCol = (err) => /no such column:\s*sender_app_user_id/i.test(String(err?.message || err || ''));
+
   if (existing) {
     // Folded messages store the full list in full_body and the grouped preview
     // (first message + "+N") in body, so the in-app list shows one row per chat.
     const storedFullBody = isChat ? JSON.stringify(storedMessages) : pushPayload.fullBody;
     const storedBody = isChat ? groupedBody : displayBody;
-    await env.DB.prepare(
-      `UPDATE push_notifications SET title = ?, body = ?, url = ?, type = ?, created_at = ?,
-         delivered = ?, sender_name = ?, full_body = ?, conversation_id = ?, source = ?,
-         sender_app_user_id = ?
-       WHERE id = ?`
-    ).bind(
-      displayTitle,
-      storedBody,
-      pushPayload.url,
-      type,
-      createdAt,
-      delivered > 0 ? 1 : 0,
-      pushPayload.senderName,
-      storedFullBody,
-      pushPayload.conversationId || null,
-      source || null,
-      senderUserId,
-      existing.id
-    ).run();
+    try {
+      await env.DB.prepare(
+        `UPDATE push_notifications SET title = ?, body = ?, url = ?, type = ?, created_at = ?,
+           delivered = ?, sender_name = ?, full_body = ?, conversation_id = ?, source = ?,
+           sender_app_user_id = ?
+         WHERE id = ?`
+      ).bind(
+        displayTitle,
+        storedBody,
+        pushPayload.url,
+        type,
+        createdAt,
+        delivered > 0 ? 1 : 0,
+        pushPayload.senderName,
+        storedFullBody,
+        pushPayload.conversationId || null,
+        source || null,
+        senderUserId,
+        existing.id
+      ).run();
+    } catch (err) {
+      if (!isMissingSenderCol(err)) throw err;
+      await env.DB.prepare(
+        `UPDATE push_notifications SET title = ?, body = ?, url = ?, type = ?, created_at = ?,
+           delivered = ?, sender_name = ?, full_body = ?, conversation_id = ?, source = ?
+         WHERE id = ?`
+      ).bind(
+        displayTitle,
+        storedBody,
+        pushPayload.url,
+        type,
+        createdAt,
+        delivered > 0 ? 1 : 0,
+        pushPayload.senderName,
+        storedFullBody,
+        pushPayload.conversationId || null,
+        source || null,
+        existing.id
+      ).run();
+    }
   } else {
-    await env.DB.prepare(
-      `INSERT INTO push_notifications
-       (id, app_user_id, title, body, url, type, created_at, delivered, sender_name, full_body, conversation_id, tag, source, read_at, sender_app_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(
-      crypto.randomUUID(),
-      appUserId,
-      displayTitle,
-      isChat ? groupedBody : displayBody,
-      pushPayload.url,
-      type,
-      createdAt,
-      delivered > 0 ? 1 : 0,
-      pushPayload.senderName,
-      isChat ? JSON.stringify(storedMessages) : pushPayload.fullBody,
-      pushPayload.conversationId || null,
-      pushPayload.tag,
-      source || null,
-      null,
-      senderUserId
-    ).run();
+    const newId = crypto.randomUUID();
+    const storedFullBody = isChat ? JSON.stringify(storedMessages) : pushPayload.fullBody;
+    const storedBody = isChat ? groupedBody : displayBody;
+    try {
+      await env.DB.prepare(
+        `INSERT INTO push_notifications
+         (id, app_user_id, title, body, url, type, created_at, delivered, sender_name, full_body, conversation_id, tag, source, read_at, sender_app_user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(
+        newId,
+        appUserId,
+        displayTitle,
+        storedBody,
+        pushPayload.url,
+        type,
+        createdAt,
+        delivered > 0 ? 1 : 0,
+        pushPayload.senderName,
+        storedFullBody,
+        pushPayload.conversationId || null,
+        pushPayload.tag,
+        source || null,
+        null,
+        senderUserId
+      ).run();
+    } catch (err) {
+      if (!isMissingSenderCol(err)) throw err;
+      await env.DB.prepare(
+        `INSERT INTO push_notifications
+         (id, app_user_id, title, body, url, type, created_at, delivered, sender_name, full_body, conversation_id, tag, source, read_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(
+        newId,
+        appUserId,
+        displayTitle,
+        storedBody,
+        pushPayload.url,
+        type,
+        createdAt,
+        delivered > 0 ? 1 : 0,
+        pushPayload.senderName,
+        storedFullBody,
+        pushPayload.conversationId || null,
+        pushPayload.tag,
+        source || null,
+        null
+      ).run();
+    }
   }
 
   return { delivered, subscriptions: (subs.results || []).length };

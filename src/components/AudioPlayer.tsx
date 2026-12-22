@@ -181,12 +181,12 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
       <div 
         id="audio-player-compact"
         onClick={handlePlayPause}
-        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#F2E7DF] border border-[#E9DDD5] text-[#2D151E] hover:bg-[#EBDED6] transition-all cursor-pointer select-none text-xs font-medium"
+        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#F2E7DF] border border-[#E9DDD5] text-[#2D151E] hover:bg-[#EBDED6] transition-all cursor-pointer select-none text-xs font-medium max-w-full overflow-hidden"
       >
         <div className="w-5 h-5 rounded-full bg-gradient-to-tr from-[#FF4A70] to-[#FF7B60] text-white flex items-center justify-center shrink-0 shadow-xs">
           {isPlaying ? <Pause size={10} className="fill-current" /> : <Play size={10} className="fill-current ml-0.5" />}
         </div>
-        <div className="flex items-center gap-0.5 h-3">
+        <div className="flex items-center gap-0.5 h-3 shrink-0">
           {bars.slice(0, 8).map((bar, idx) => (
             <div
               key={idx}
@@ -197,8 +197,8 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
             />
           ))}
         </div>
-        <span className="text-[#8A767E] text-[11px] font-bold">{isPlaying ? formatAudioDuration(currentTime) : formatAudioDuration(effectiveDuration)}</span>
-        {playError && <span className="text-rose-600 text-[10px] font-bold">{playError}</span>}
+        <span className="text-[#8A767E] text-[11px] font-bold shrink-0">{isPlaying ? formatAudioDuration(currentTime) : formatAudioDuration(effectiveDuration)}</span>
+        {playError && <span className="text-rose-600 text-[10px] font-bold truncate min-w-0">{playError}</span>}
       </div>
     );
   }

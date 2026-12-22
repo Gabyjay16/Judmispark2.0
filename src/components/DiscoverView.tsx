@@ -108,6 +108,16 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     }
   }, [feedbackToast]);
 
+  // Clear pending single-tap like timer if the user switches tabs mid-tap.
+  useEffect(() => {
+    return () => {
+      if (clickTimerRef.current) {
+        clearTimeout(clickTimerRef.current);
+        clickTimerRef.current = null;
+      }
+    };
+  }, []);
+
   // Load profiles only when the user or filters change. There is deliberately NO
   // storage-hydration listener: App.tsx dispatches that event every 20s, which made
   // the card change on its own. ONLY explicit user actions change the profile.
@@ -188,7 +198,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           ? txText(`Following ${profile.displayName}`, `Vous suivez ${profile.displayName}`)
           : txText(`Unfollowed ${profile.displayName}`, `Vous ne suivez plus ${profile.displayName}`),
         subtitle: next
-          ? txText('They got a notification — see their 24h feed in Lifestyle.', 'Il/Elle a reçu une notification — retrouvez son fil 24h dans Lifestyle.')
+          ? txText('Their 24h feed is now in Lifestyle.', 'Son fil 24h est maintenant dans Lifestyle.')
           : txText('Removed from your Lifestyle 24h feed.', 'Retiré de votre fil 24h Lifestyle.')
       });
     } else {
@@ -597,7 +607,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   }, [filters, lang]);
 
   return (
-    <div id="discover-container" className="max-w-md mx-auto w-full px-3 pt-1 pb-2 h-[calc(var(--app-vh,100dvh)-12rem)] sm:h-[calc(var(--app-vh,100dvh)-7.35rem)] overflow-hidden flex flex-col justify-start">
+    <div id="discover-container" className="max-w-md mx-auto w-full px-3 pt-1 pb-2 h-[calc(var(--app-vh,100dvh)-12rem)] sm:h-[calc(var(--app-vh,100dvh)-8.5rem)] overflow-hidden flex flex-col justify-start">
       {/* FILTER & ALGORITHM MODAL */}
       <DiscoverFilterModal
         isOpen={isFilterModalOpen}
@@ -730,6 +740,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         /* MAIN PROFILE CARD */
         <div 
           id={`profile-card-${currentProfile.id}`}
+          onClickCapture={showOnboardingHints ? dismissOnboardingHints : undefined}
           className="flex-1 min-h-0 flex flex-col bg-white border border-[#EFE3DB] rounded-3xl overflow-hidden shadow-xl relative group"
         >
           {/* Main Photo & Video Swiper Carousel with In-Card Location & Matching Algorithm Filter */}
@@ -753,7 +764,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               <>
             {/* Voice Introduction + Follow share one line: the player stays
                 centred and the Follow pill is pinned to the right edge. */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 w-full flex-nowrap">
               <div className="flex-1 min-w-0 flex justify-center">
                 <AudioPlayer
                   audioUrl={currentProfile.registrationVoiceUrl}
@@ -816,7 +827,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     📍 {currentProfile.town}
                   </p>
                 </div>
-                <div className="flex justify-end">
+                <div className="flex items-center justify-end w-full">
                   {renderFollowPill(currentProfile)}
                 </div>
               </>
@@ -990,7 +1001,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       {feedbackToast && (
         <div 
           id="discover-action-toast"
-          className="fixed bottom-16 left-1/2 -translate-x-1/2 z-[120] max-w-sm w-[90%] bg-[#2D151E]/95 border border-[#482834] text-white px-3.5 py-2.5 rounded-2xl shadow-2xl backdrop-blur-xl flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-2 duration-200"
+          className="fixed bottom-20 sm:bottom-24 left-1/2 -translate-x-1/2 z-[120] max-w-sm w-[90%] bg-[#2D151E]/95 border border-[#482834] text-white px-3.5 py-2.5 rounded-2xl shadow-2xl backdrop-blur-xl flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-2 duration-200 pointer-events-none"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <div className={`w-8 h-8 rounded-xl flex items-center justify-center text-sm shrink-0 shadow-md ${
@@ -1027,7 +1038,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           <button 
             type="button" 
             onClick={() => setFeedbackToast(null)}
-            className="text-neutral-400 hover:text-white p-1 rounded-lg transition shrink-0 cursor-pointer"
+            className="text-neutral-400 hover:text-white p-1 rounded-lg transition shrink-0 cursor-pointer pointer-events-auto"
             title={txText('Dismiss', 'Fermer')}
           >
             <X size={14} />

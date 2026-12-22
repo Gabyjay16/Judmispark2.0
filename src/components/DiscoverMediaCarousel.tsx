@@ -84,6 +84,7 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
   const touchStartTimeRef = useRef<number>(0);
   const isDraggingRef = useRef<boolean>(false);
   const mouseStartXRef = useRef<number>(0);
+  const didSwipeRef = useRef<boolean>(false);
 
   // Build the list of media items:
   // 1. MUST start with user's chosen display picture (user.profilePicture)
@@ -172,20 +173,24 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
 
   // Touch Swipe Handlers (Right to Left to see next photos/videos)
   const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartXRef.current = e.touches[0].clientX;
-    touchStartYRef.current = e.touches[0].clientY;
+    const touch = e.touches[0];
+    if (!touch) return;
+    didSwipeRef.current = false;
+    touchStartXRef.current = touch.clientX;
+    touchStartYRef.current = touch.clientY;
     touchStartTimeRef.current = Date.now();
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
-    const touchEndX = e.changedTouches[0].clientX;
-    const touchEndY = e.changedTouches[0].clientY;
-    const deltaX = touchEndX - touchStartXRef.current;
-    const deltaY = touchEndY - touchStartYRef.current;
+    const touch = e.changedTouches[0];
+    if (!touch) return;
+    const deltaX = touch.clientX - touchStartXRef.current;
+    const deltaY = touch.clientY - touchStartYRef.current;
     const timeElapsed = Date.now() - touchStartTimeRef.current;
 
     // Determine if it was a horizontal swipe
     if (Math.abs(deltaX) > 35 && Math.abs(deltaX) > Math.abs(deltaY) && timeElapsed < 800) {
+      didSwipeRef.current = true;
       if (deltaX < 0) {
         // Swiped right to left -> NEXT photo/video
         goToNextMedia();
@@ -199,6 +204,7 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
   // Mouse drag handler for desktop
   const handleMouseDown = (e: React.MouseEvent) => {
     isDraggingRef.current = true;
+    didSwipeRef.current = false;
     mouseStartXRef.current = e.clientX;
   };
 
@@ -208,6 +214,7 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
     const deltaX = e.clientX - mouseStartXRef.current;
 
     if (Math.abs(deltaX) > 35) {
+      didSwipeRef.current = true;
       if (deltaX < 0) {
         goToNextMedia();
       } else {
@@ -247,7 +254,7 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
 
   return (
     <div 
-      className="relative flex-1 min-h-[180px] w-full overflow-hidden bg-neutral-950 select-none group"
+      className="relative flex-1 min-h-[180px] w-full overflow-hidden bg-neutral-950 select-none group touch-pan-y"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
       onMouseDown={handleMouseDown}
@@ -424,11 +431,18 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
       <div className="absolute inset-0 z-20 flex pointer-events-auto">
         {/* Left Tap Zone -> Previous User Card */}
         <div 
+          role="button"
+          tabIndex={0}
+          aria-label={txText('Previous profile', 'Profil précédent')}
           onClick={(e) => {
             e.stopPropagation();
+            if (didSwipeRef.current) {
+              didSwipeRef.current = false;
+              return;
+            }
             onPrevUser?.();
           }}
-          className="w-1/2 h-full cursor-pointer flex items-center justify-start pl-2 select-none"
+          className="w-1/2 h-full cursor-pointer flex items-center justify-start pl-2 select-none active:bg-white/10 transition-colors"
           title={txText('Tap to swap to previous user card', 'Appuyer pour le profil précédent')}
         >
           <div className="w-8 h-8 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center backdrop-blur-sm border border-white/20 opacity-40 hover:opacity-100 hover:scale-110 active:scale-95 transition shadow-lg">
@@ -438,11 +452,18 @@ export const DiscoverMediaCarousel: React.FC<DiscoverMediaCarouselProps> = ({
 
         {/* Right Tap Zone -> Next User Card */}
         <div 
+          role="button"
+          tabIndex={0}
+          aria-label={txText('Next profile', 'Profil suivant')}
           onClick={(e) => {
             e.stopPropagation();
+            if (didSwipeRef.current) {
+              didSwipeRef.current = false;
+              return;
+            }
             onNextUser?.();
           }}
-          className="w-1/2 h-full cursor-pointer flex items-center justify-end pr-2 select-none"
+          className="w-1/2 h-full cursor-pointer flex items-center justify-end pr-2 select-none active:bg-white/10 transition-colors"
           title={txText('Tap to swap to next user card', 'Appuyer pour le profil suivant')}
         >
           <div className="w-8 h-8 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center backdrop-blur-sm border border-white/20 opacity-40 hover:opacity-100 hover:scale-110 active:scale-95 transition shadow-lg">

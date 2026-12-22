@@ -459,8 +459,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   }>>([]);
   const [payoutHistoryLoading, setPayoutHistoryLoading] = useState(false);
   const [payoutCheckingId, setPayoutCheckingId] = useState<string | null>(null);
-  const walletAuthMatchesCurrentUser =
-    walletAuthSession?.appUserId === currentUser.id && walletAuthSession?.walletId === currentUser.walletId;
+  const walletAuthMatchesCurrentUser = walletAuthSession?.appUserId === currentUser.id;
 
   // International Manual Deposit Form State
   const [intlDeposit, setIntlDeposit] = useState({
@@ -785,8 +784,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
       cache: 'no-store'
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok || data?.walletId !== currentUser.walletId) {
+    if (!response.ok || typeof data?.walletId !== 'string' || !data.walletId) {
       throw new Error(data?.error || 'Unable to load your wallet summary.');
+    }
+    if (data.walletId !== currentUser.walletId) {
+      storage.setCurrentUser({ ...currentUser, walletId: data.walletId });
     }
     storage.setServerWalletSummary(currentUser.id, data);
     setServerWalletSummary(data);
@@ -820,7 +822,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
         const data = await response.json().catch(() => ({}));
         if (!active) return;
         const session = data?.authenticated && data?.session ? data.session : null;
-        if (session?.appUserId !== currentUser.id || session?.walletId !== currentUser.walletId) {
+        if (session?.appUserId !== currentUser.id) {
           setWalletAuthSession(null);
           setServerWalletSummary(null);
           setWalletSummaryLoading(false);
@@ -846,7 +848,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
         if (active && pendingResponse.ok && pendingData?.order?.orderId) {
           setFapshiPendingTx(pendingData.order);
         }
-        if (active && summaryResponse.ok && summaryData?.walletId === currentUser.walletId) {
+        if (active && summaryResponse.ok && typeof summaryData?.walletId === 'string' && summaryData.walletId) {
+          if (summaryData.walletId !== currentUser.walletId) {
+            storage.setCurrentUser({ ...currentUser, walletId: summaryData.walletId });
+          }
           storage.setServerWalletSummary(currentUser.id, summaryData);
           setServerWalletSummary(summaryData);
           if (typeof window !== 'undefined') {

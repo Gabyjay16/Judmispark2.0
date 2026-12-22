@@ -51,10 +51,18 @@ export async function onRequestPost({ request, env }) {
         marked += Number(result?.meta?.changes || 0);
       }
       if (senderId) {
-        const result = await env.DB.prepare(
-          'DELETE FROM push_notifications WHERE app_user_id = ? AND sender_app_user_id = ?'
-        ).bind(session.app_user_id, senderId).run();
-        marked += Number(result?.meta?.changes || 0);
+        try {
+          const result = await env.DB.prepare(
+            'DELETE FROM push_notifications WHERE app_user_id = ? AND sender_app_user_id = ?'
+          ).bind(session.app_user_id, senderId).run();
+          marked += Number(result?.meta?.changes || 0);
+        } catch (err) {
+          if (!/no such column:\s*sender_app_user_id/i.test(String(err?.message || err || ''))) throw err;
+          const result = await env.DB.prepare(
+            'DELETE FROM push_notifications WHERE app_user_id = ? AND (tag LIKE ? OR tag LIKE ?)'
+          ).bind(session.app_user_id, `follow-${senderId}-%`, `like-${senderId}-%`).run();
+          marked += Number(result?.meta?.changes || 0);
+        }
       }
     } else {
       // Mark-all-read (empty body) clears every server row for this user.

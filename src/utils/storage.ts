@@ -1092,7 +1092,7 @@ class StorageManager {
       const response = await fetch('/api/push/notifications', { credentials: 'same-origin', cache: 'no-store' });
       if (!response.ok) return;
       const data = await response.json().catch(() => ({}));
-      if (!Array.isArray(data?.notifications) || !data.notifications.length) return;
+      if (!Array.isArray(data?.notifications)) return;
       // Preserve the server type so support/wallet/system notifications reach
       // their dedicated handlers instead of all becoming generic "match" rows.
       const knownTypes = new Set([
@@ -1176,6 +1176,7 @@ class StorageManager {
           relatedId: row.conversationId || '',
           groupKey: peerKeyFromRow(row),
           senderId: senderId || undefined,
+          senderPhoto: typeof row.senderPhoto === 'string' && row.senderPhoto ? row.senderPhoto : undefined,
           extraCount,
           read: Boolean(row.readAt),
           createdAt: row.createdAt
@@ -2337,14 +2338,19 @@ class StorageManager {
     for (const tx of txs) {
       if (tx.status !== 'COMPLETED') continue;
       if (tx.transactionType === 'DEPOSIT' && tx.provider === 'FAPSHI') continue;
-      // The server snapshot already includes confirmed top-ups, transfers,
-      // Fapshi payouts and escrow holds. Re-applying local mirrors of those
-      // double-counts on whichever device happens to hold them, producing
-      // different wallet balances on phone vs PC for the same account.
+      // The server snapshot is authoritative for all server-settled wallet
+      // activity (top-ups, transfers, gifts, Fapshi payouts, escrows, refunds,
+      // and admin adjustments). Skipping all local mirrors of those prevents
+      // stale device-only entries from trapping a phone or PC on an old balance.
       if (serverSnapshot && (
+        tx.transactionType === 'DEPOSIT' ||
         tx.transactionType === 'WITHDRAWAL' ||
+        tx.transactionType === 'TRANSFER' ||
+        tx.transactionType === 'GIFT' ||
         tx.transactionType === 'ESCROW_HOLD' ||
-        tx.transactionType === 'ESCROW_RELEASE'
+        tx.transactionType === 'ESCROW_RELEASE' ||
+        tx.transactionType === 'REFUND' ||
+        tx.transactionType === 'ADMIN_ADJUSTMENT'
       )) continue;
       if (serverSnapshot?.transferIds.has(tx.id)) continue;
       const amt = this.resolveTxCfa(tx);
@@ -2747,12 +2753,17 @@ class StorageManager {
   }
 
   calculateAvailableBalanceCfa(userId: string): number {
+    const serverSnapshot = this.serverWalletByUserId.get(userId);
     const totalCfa = this.calculateCfaBalance(userId);
-    const txs = this.getTransactions();
     let pendingWithdrawalCfa = 0;
-    for (const tx of txs) {
-      if (tx.userId === userId && tx.transactionType === 'WITHDRAWAL' && (tx.status === 'PENDING' || tx.status === 'QUEUED_LOW_FLOAT')) {
-        pendingWithdrawalCfa += this.resolveTxCfa(tx);
+    // The server summary already deducts every non-failed payout, so only
+    // subtract local pending withdrawal mirrors when offline / unsynced.
+    if (!serverSnapshot) {
+      const txs = this.getTransactions();
+      for (const tx of txs) {
+        if (tx.userId === userId && tx.transactionType === 'WITHDRAWAL' && (tx.status === 'PENDING' || tx.status === 'QUEUED_LOW_FLOAT')) {
+          pendingWithdrawalCfa += this.resolveTxCfa(tx);
+        }
       }
     }
     const lockedEscrowCfa = this.calculateLockedEscrowCfa(userId);
