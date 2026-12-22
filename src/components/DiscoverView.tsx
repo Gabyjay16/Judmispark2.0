@@ -597,7 +597,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   }, [filters, lang]);
 
   return (
-    <div id="discover-container" className="max-w-md mx-auto w-full px-3 pt-1 pb-2 h-[calc(100dvh-7.35rem)] overflow-hidden flex flex-col justify-start">
+    <div id="discover-container" className="max-w-md mx-auto w-full px-3 pt-1 pb-2 h-[calc(var(--app-vh,100dvh)-12rem)] sm:h-[calc(var(--app-vh,100dvh)-7.35rem)] overflow-hidden flex flex-col justify-start">
       {/* FILTER & ALGORITHM MODAL */}
       <DiscoverFilterModal
         isOpen={isFilterModalOpen}

@@ -26,14 +26,19 @@ test('registrations bypass the HTTP cache so stale workers cannot persist', () =
 
 test('mobile dock stays inside the visual viewport and open tabs pick up new builds', () => {
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
   const discover = readFileSync(new URL('../src/components/DiscoverView.tsx', import.meta.url), 'utf8');
-  // On phones, --app-vh tracks visualViewport.height (smaller than innerHeight
-  // whenever browser chrome or the keyboard is up). A plain `bottom-3` dock
-  // lands below the visible area on non-scrolling Discover, so nav taps die.
-  assert.ok(app.includes('100% - var(--app-vh, 100dvh)'),
+  // Chrome Android's bottom address/tool bar covers the lowest ~56px, and on
+  // non-scrolling Discover it never collapses. The dock must clear that bar
+  // plus the home indicator, while staying anchored to the visual viewport.
+  assert.ok(css.includes('#bottom-navigation-bar') && css.includes('4.25rem'),
+    'mobile dock clears Chrome Android bottom toolbar and gesture area');
+  assert.ok(css.includes('100% - var(--app-vh, 100dvh)'),
     'bottom dock is anchored to the visual viewport, not the layout viewport');
-  assert.ok(app.includes('env(safe-area-inset-bottom'),
+  assert.ok(css.includes('env(safe-area-inset-bottom'),
     'bottom dock respects the phone home-indicator safe area');
+  assert.ok(discover.includes('var(--app-vh,100dvh)-12rem'),
+    'Discover card leaves room above the raised mobile dock');
   assert.ok(app.includes("event.data?.type !== 'JP_APP_UPDATED'"),
     'open tabs reload when a fresh service worker takes over');
   assert.ok(swSource.includes("const CACHE_VERSION = 'jp-v6'"),

@@ -1650,9 +1650,6 @@ export default function App() {
           Discover, so every nav tap appears dead. */}
       <nav
         id="bottom-navigation-bar"
-        style={{
-          bottom: 'calc(100% - var(--app-vh, 100dvh) + 0.75rem + env(safe-area-inset-bottom, 0px))'
-        }}
         className="fixed left-1/2 -translate-x-1/2 z-40 w-[94%] max-w-md bg-white/95 backdrop-blur-md border border-[#E5D7CE] rounded-full shadow-2xl px-2 py-1.5"
       >
         <div className="grid grid-cols-5 items-center">
