@@ -273,6 +273,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   };
 
   const goToPrevProfile = () => {
+    dismissOnboardingHints();
     if (rankedProfiles.length === 0) return;
     goToProfileIndex(safeIndex - 1);
   };
@@ -517,6 +518,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   };
 
   const handleInteraction = (type: 'like' | 'pass') => {
+    dismissOnboardingHints();
     if (!currentProfile) return;
 
     if (type === 'like' && currentUser.registrationTier !== 'full') {
@@ -885,23 +887,20 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             </div>
           </div>
 
-          {/* ONE-TIME ANIMATED ONBOARDING HINTS FOR FIRST-TIME USERS */}
+          {/* ONE-TIME ONBOARDING HINTS — display only, never an input trap.
+              Keeping the overlay pointer-events-none means photo/card/nav
+              buttons are reachable on the very first tap (and dismiss the
+              guide as soon as the member acts). */}
           {showOnboardingHints && (
-            <div
-              onClick={dismissOnboardingHints}
-              className="absolute inset-0 z-40 bg-black/70 backdrop-blur-[2px] flex flex-col justify-between p-4 text-white animate-in fade-in duration-200 cursor-pointer"
-            >
+            <div className="absolute inset-0 z-40 bg-black/70 backdrop-blur-[2px] flex flex-col justify-between p-4 text-white animate-in fade-in duration-200 pointer-events-none">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
                   {txText('Quick Discover Guide', 'Guide rapide Découvrir')}
                 </span>
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    dismissOnboardingHints();
-                  }}
-                  className="px-3 py-1 rounded-full bg-white text-[#2D151E] text-xs font-extrabold shadow cursor-pointer"
+                  onClick={dismissOnboardingHints}
+                  className="px-3 py-1 rounded-full bg-white text-[#2D151E] text-xs font-extrabold shadow cursor-pointer pointer-events-auto"
                 >
                   {txText('Got it', 'Compris')}
                 </button>
@@ -939,7 +938,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               </div>
 
               <p className="text-[10px] text-center text-white/75">
-                {txText('Tap anywhere to dismiss · Shown only once', 'Touchez n’importe où pour fermer · Affiché une seule fois')}
+                {txText('Tap Got it or use Discover · Shown only once', 'Touchez Compris ou utilisez Découvrir · Affiché une seule fois')}
               </p>
             </div>
           )}

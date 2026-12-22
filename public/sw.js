@@ -1,6 +1,6 @@
 // Service Worker for JudmiSpark PWA & background notifications
 
-const CACHE_VERSION = 'jp-v4'; // bump on every fetch-strategy change
+const CACHE_VERSION = 'jp-v5'; // bump on every fetch-strategy change or release
 const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/sw.js',
   '/pwa-192x192.png', '/pwa-512x512.png', '/favicon.ico'];
 
@@ -19,10 +19,18 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys();
-      await Promise.all(
-        keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k))
-      );
+      const stale = keys.filter((k) => k !== CACHE_VERSION);
+      await Promise.all(stale.map((k) => caches.delete(k)));
       await self.clients.claim();
+      // An already-open PWA tab keeps executing its old JS bundle until it is
+      // reloaded, which makes freshly deployed fixes look like they "still
+      // don't work". Ask open tabs to reload once when a new build takes over.
+      if (stale.length > 0) {
+        const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const client of tabs) {
+          client.postMessage({ type: 'JP_APP_UPDATED' });
+        }
+      }
     })()
   );
 });

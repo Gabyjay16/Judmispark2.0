@@ -621,6 +621,26 @@ export default function App() {
     return () => navigator.serviceWorker.removeEventListener('message', onMessage);
   }, [isLoggedIn, currentUser.id]);
 
+  // A new build has taken over the service worker: reload once so an open tab
+  // or installed PWA never keeps running a stale bundle with broken controls.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    let reloaded = false;
+    const onUpdate = (event: MessageEvent) => {
+      if (event.data?.type !== 'JP_APP_UPDATED' || reloaded) return;
+      const el = document.activeElement;
+      const editing = Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || (el as HTMLElement).isContentEditable));
+      if (editing) {
+        document.addEventListener('focusout', () => window.location.reload(), { once: true });
+        return;
+      }
+      reloaded = true;
+      window.location.reload();
+    };
+    navigator.serviceWorker.addEventListener('message', onUpdate);
+    return () => navigator.serviceWorker.removeEventListener('message', onUpdate);
+  }, []);
+
   // "Answer" on an out-of-app call notification opens the app at /?call=...
   // Auto-accept once the incoming offer is available from call signaling.
   useEffect(() => {
@@ -1613,10 +1633,17 @@ export default function App() {
         )}
       </main>
 
-      {/* FLOATING 5-ITEM PILL DOCK: Discover · Match · Lifestyle · Jobs · Events */}
+      {/* FLOATING 5-ITEM PILL DOCK: Discover · Match · Lifestyle · Jobs · Events
+          Anchored to the VISUAL viewport (--app-vh), not the layout viewport:
+          on phones with an address bar or keyboard, `fixed bottom-3` alone
+          drops the dock below the visible area on non-scrolling pages like
+          Discover, so every nav tap appears dead. */}
       <nav
         id="bottom-navigation-bar"
-        className="fixed bottom-3 left-1/2 -translate-x-1/2 z-40 w-[94%] max-w-md bg-white/95 backdrop-blur-md border border-[#E5D7CE] rounded-full shadow-2xl px-2 py-1.5"
+        style={{
+          bottom: 'calc(100% - var(--app-vh, 100dvh) + 0.75rem + env(safe-area-inset-bottom, 0px))'
+        }}
+        className="fixed left-1/2 -translate-x-1/2 z-40 w-[94%] max-w-md bg-white/95 backdrop-blur-md border border-[#E5D7CE] rounded-full shadow-2xl px-2 py-1.5"
       >
         <div className="grid grid-cols-5 items-center">
           <button

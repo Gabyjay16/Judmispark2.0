@@ -24,6 +24,26 @@ test('registrations bypass the HTTP cache so stale workers cannot persist', () =
   assert.ok(pushTs.includes("updateViaCache: 'none'"), 'push fallback registration must use updateViaCache none');
 });
 
+test('mobile dock stays inside the visual viewport and open tabs pick up new builds', () => {
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const discover = readFileSync(new URL('../src/components/DiscoverView.tsx', import.meta.url), 'utf8');
+  // On phones, --app-vh tracks visualViewport.height (smaller than innerHeight
+  // whenever browser chrome or the keyboard is up). A plain `bottom-3` dock
+  // lands below the visible area on non-scrolling Discover, so nav taps die.
+  assert.ok(app.includes('100% - var(--app-vh, 100dvh)'),
+    'bottom dock is anchored to the visual viewport, not the layout viewport');
+  assert.ok(app.includes('env(safe-area-inset-bottom'),
+    'bottom dock respects the phone home-indicator safe area');
+  assert.ok(app.includes("event.data?.type !== 'JP_APP_UPDATED'"),
+    'open tabs reload when a fresh service worker takes over');
+  assert.ok(swSource.includes("const CACHE_VERSION = 'jp-v5'"),
+    'bumped cache version invalidates stale cached bundles');
+  assert.ok(swSource.includes("type: 'JP_APP_UPDATED'"),
+    'activate tells open tabs that a new build is live');
+  assert.ok(discover.includes('pointer-events-none') && discover.includes('pointer-events-auto'),
+    'Discover guide is display-only and never swallows card taps');
+});
+
 test('message notifications offer an inline text Reply action', () => {
   assert.ok(swSource.includes("action: 'reply', title: 'Reply', placeholder:"),
     'message push notifications must offer an inline reply field');
