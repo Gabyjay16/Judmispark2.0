@@ -89,7 +89,9 @@ test('registration creates an authenticated account with an automatic wallet ide
         displayName: 'Gaby',
         username: 'gaby_jay',
         registrationTier: 'simple',
-        preferredLanguage: 'en'
+        preferredLanguage: 'en',
+        profilePicture: 'https://example.test/photo.jpg',
+        photos: ['https://example.test/photo.jpg']
       }
     }),
     env
@@ -133,7 +135,12 @@ test('login uses a supported dummy hash and fails closed for stored iteration co
   const registration = await register({
     request: requestJson('/api/auth/register', {
       password: 'SafePassphrase2026',
-      profile: { email: 'over-limit@example.test', fullName: 'Over Limit' }
+      profile: {
+        email: 'over-limit@example.test',
+        fullName: 'Over Limit',
+        profilePicture: 'https://example.test/photo.jpg',
+        photos: ['https://example.test/photo.jpg']
+      }
     }),
     env
   });
@@ -157,7 +164,12 @@ test('registration backend errors return a support reference and log a scrubbed 
     response = await register({
       request: requestJson('/api/auth/register', {
         password: 'SafePassphrase2026',
-        profile: { email, fullName: 'Diagnostic Member' }
+        profile: {
+          email,
+          fullName: 'Diagnostic Member',
+          profilePicture: 'https://example.test/photo.jpg',
+          photos: ['https://example.test/photo.jpg']
+        }
       }),
       env
     });
@@ -182,7 +194,9 @@ test('profile updates cannot self-assign admin, wallet-approval, or premium acce
     request: requestJson('/api/wallet/auth/register', {
       password: 'SafePassphrase2026',
       profile: {
-        email: 'member@example.test', fullName: 'Member One', displayName: 'Member', username: 'member_one', registrationTier: 'simple'
+        email: 'member@example.test', fullName: 'Member One', displayName: 'Member', username: 'member_one', registrationTier: 'simple',
+        profilePicture: 'https://example.test/photo.jpg',
+        photos: ['https://example.test/photo.jpg']
       }
     }),
     env
@@ -215,6 +229,25 @@ test('profile updates cannot self-assign admin, wallet-approval, or premium acce
   assert.equal(updated.user.walletId, body.user.walletId);
 });
 
+test('simple registration requires a real uploaded profile photo', async () => {
+  const env = { DB: new MemoryD1() };
+  const noPhoto = await register({
+    request: requestJson('/api/wallet/auth/register', {
+      password: 'SafePassphrase2026',
+      profile: {
+        email: 'nophoto@example.test',
+        displayName: 'NoPhoto',
+        registrationTier: 'simple',
+        preferredLanguage: 'en'
+      }
+    }),
+    env
+  });
+  assert.equal(noPhoto.status, 400);
+  const body = await noPhoto.json();
+  assert.match(String(body.error || ''), /photo/i);
+});
+
 test('simple registration accepts nickname-only displayName without requiring separate full name', async () => {
   const env = { DB: new MemoryD1() };
   const registration = await register({
@@ -224,7 +257,9 @@ test('simple registration accepts nickname-only displayName without requiring se
         email: 'sparky@example.test',
         displayName: 'Sparky 237',
         registrationTier: 'simple',
-        preferredLanguage: 'en'
+        preferredLanguage: 'en',
+        profilePicture: 'https://example.test/photo.jpg',
+        photos: ['https://example.test/photo.jpg']
       }
     }),
     env

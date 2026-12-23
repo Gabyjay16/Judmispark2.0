@@ -155,6 +155,12 @@ export async function onRequestPost({ request, env }) {
   const submittedName = cleanText(source.displayName, 80) || cleanText(source.fullName, 120);
   if (submittedName.length < 2) return json({ error: 'Enter your nickname or name.' }, 400);
 
+  // Simple registration must include a real uploaded photo so the member can
+  // appear on Discover. A stock/default/Google avatar is not accepted here.
+  if (!isAcceptedProfilePicture(source.profilePicture)) {
+    return json({ error: 'Upload a real profile photo to continue.' }, 400);
+  }
+
   const failureId = crypto.randomUUID();
   let stage = 'rate_limit';
   try {

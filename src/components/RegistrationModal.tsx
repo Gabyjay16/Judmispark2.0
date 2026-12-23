@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import {
   TownLocation,
   RelationshipIntention,
@@ -51,15 +51,15 @@ interface IntentionOption {
 const RELATIONSHIP_INTENTIONS_LIST: IntentionOption[] = [
   {
     value: 'Relationship',
-    icon: '❤️',
+    icon: 'â¤ï¸',
     labelEn: 'Relationship',
     labelFr: 'Relation',
     descEn: 'Committed love & deep bond',
-    descFr: 'Amour sincère & durable'
+    descFr: 'Amour sincÃ¨re & durable'
   },
   {
     value: 'Marriage',
-    icon: '💍',
+    icon: 'ðŸ’',
     labelEn: 'Marriage',
     labelFr: 'Mariage',
     descEn: 'Intentional future together',
@@ -67,35 +67,35 @@ const RELATIONSHIP_INTENTIONS_LIST: IntentionOption[] = [
   },
   {
     value: 'Friendship',
-    icon: '🤝',
+    icon: 'ðŸ¤',
     labelEn: 'Friendship',
-    labelFr: 'Amitié',
+    labelFr: 'AmitiÃ©',
     descEn: 'Authentic & trusted friends',
     descFr: 'Vrais amis & confiance'
   },
   {
     value: 'Casual social connection',
-    icon: '☕',
+    icon: 'â˜•',
     labelEn: 'Casual Connection',
-    labelFr: 'Sorties & Détente',
+    labelFr: 'Sorties & DÃ©tente',
     descEn: 'Hangouts & good company',
-    descFr: 'Sorties, cafés & détente'
+    descFr: 'Sorties, cafÃ©s & dÃ©tente'
   },
   {
     value: 'Networking',
-    icon: '💼',
+    icon: 'ðŸ’¼',
     labelEn: 'Networking',
-    labelFr: 'Réseautage',
+    labelFr: 'RÃ©seautage',
     descEn: 'Career & creative contacts',
-    descFr: 'Opportunités & projets'
+    descFr: 'OpportunitÃ©s & projets'
   },
   {
     value: 'Just meeting people',
-    icon: '✨',
+    icon: 'âœ¨',
     labelEn: 'Just Meeting People',
     labelFr: 'Faire des rencontres',
     descEn: 'Spontaneous conversations',
-    descFr: 'Échanges sans prise de tête'
+    descFr: 'Ã‰changes sans prise de tÃªte'
   }
 ];
 
@@ -137,6 +137,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     password: '',
     confirmPassword: ''
   });
+  const [simplePhotoUrl, setSimplePhotoUrl] = useState('');
 
   const [googleClientId, setGoogleClientId] = useState<string | null>(null);
   const [nicknameCheck, setNicknameCheck] = useState<{
@@ -220,7 +221,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
   const [recordedVoice, setRecordedVoice] = useState<RecordedAudioData | null>(null);
   // Simple/Google accounts must upload a real profile photo during full
-  // registration — a default/Google avatar must never satisfy the requirement.
+  // registration â€” a default/Google avatar must never satisfy the requirement.
   const [profilePhotoUploaded, setProfilePhotoUploaded] = useState(false);
   // Simple (nickname/password) and Google accounts start on the 'simple' tier.
   // They must upload a real photo as part of completing full registration.
@@ -235,6 +236,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     setMode(initialMode);
     setStep(1);
     setError(null);
+    setSimplePhotoUrl('');
     // A new full registration always requires a freshly uploaded photo, so start
     // with the upload flag cleared on every open.
     setProfilePhotoUploaded(false);
@@ -319,20 +321,20 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     const cleanNickname = simpleForm.nickname.trim();
     const cleanContact = simpleForm.contact.trim();
     if (cleanNickname.length < 2) {
-      setError(lang === 'fr' ? 'Veuillez entrer un surnom (au moins 2 caractères).' : 'Please enter your nickname (at least 2 characters).');
+      setError(lang === 'fr' ? 'Veuillez entrer un surnom (au moins 2 caractÃ¨res).' : 'Please enter your nickname (at least 2 characters).');
       return;
     }
     const usernameCandidate = nicknameToUsername(cleanNickname);
     if (usernameCandidate.length >= 3 && nicknameCheck.available === false) {
       setError(
         lang === 'fr'
-          ? `Ce pseudo est déjà utilisé. Choisissez-en un autre${nicknameCheck.suggestions.length ? ` : ${nicknameCheck.suggestions.join(' ou ')}` : ''}.`
+          ? `Ce pseudo est dÃ©jÃ  utilisÃ©. Choisissez-en un autre${nicknameCheck.suggestions.length ? ` : ${nicknameCheck.suggestions.join(' ou ')}` : ''}.`
           : `That nickname is already taken. Please choose another${nicknameCheck.suggestions.length ? `: ${nicknameCheck.suggestions.join(' or ')}` : ''}.`
       );
       return;
     }
     if (!cleanContact) {
-      setError(lang === 'fr' ? 'Veuillez entrer votre email ou numéro de téléphone.' : 'Please enter your email or phone number.');
+      setError(lang === 'fr' ? 'Veuillez entrer votre email ou numÃ©ro de tÃ©lÃ©phone.' : 'Please enter your email or phone number.');
       return;
     }
     const isEmail = cleanContact.includes('@');
@@ -344,16 +346,22 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     } else {
       const digits = cleanContact.replace(/[^0-9]/g, '');
       if (digits.length < 6) {
-        setError(lang === 'fr' ? 'Numéro de téléphone invalide.' : 'Please enter a valid phone number.');
+        setError(lang === 'fr' ? 'NumÃ©ro de tÃ©lÃ©phone invalide.' : 'Please enter a valid phone number.');
         return;
       }
     }
 
     if (simpleForm.password.length < 10) {
-      setError(lang === 'fr' ? 'Le mot de passe doit contenir au moins 10 caractères.' : 'Password must be at least 10 characters.');
+      setError(lang === 'fr' ? 'Le mot de passe doit contenir au moins 10 caractÃ¨res.' : 'Password must be at least 10 characters.');
       return;
     }
-    if (simpleForm.password !== simpleForm.confirmPassword) {
+        if (!simplePhotoUrl) {
+      setError(lang === 'fr'
+        ? 'Veuillez ajouter une photo de profil pour continuer.'
+        : 'Please upload a profile photo to continue.');
+      return;
+    }
+if (simpleForm.password !== simpleForm.confirmPassword) {
       setError(lang === 'fr' ? 'Les mots de passe ne correspondent pas.' : 'Passwords do not match.');
       return;
     }
@@ -379,8 +387,8 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
             currency: country.currency,
             preferredLanguage: simpleForm.language,
             town: finalTown,
-            profilePicture: DEFAULT_AVATARS.female,
-            photos: [DEFAULT_AVATARS.female],
+profilePicture: simplePhotoUrl,
+            photos: [simplePhotoUrl],
             bio: simpleForm.language === 'fr' ? 'Nouveau membre sur la plateforme.' : 'New community member.',
             interests: ['Networking', 'Travel'],
             relationshipIntention: 'Networking',
@@ -391,14 +399,14 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data?.authenticated || !data?.user?.id) {
-        setError(data?.error || (lang === 'fr' ? 'Impossible de créer le compte.' : 'Unable to create your account.'));
+        setError(data?.error || (lang === 'fr' ? 'Impossible de crÃ©er le compte.' : 'Unable to create your account.'));
         return;
       }
       setStoredLanguage(simpleForm.language);
       setLang(simpleForm.language);
       onRegistered(data.user as UserProfile);
     } catch {
-      setError(lang === 'fr' ? 'Erreur réseau pendant l’inscription.' : 'Network error during registration.');
+      setError(lang === 'fr' ? 'Erreur rÃ©seau pendant lâ€™inscription.' : 'Network error during registration.');
     } finally {
       setIsSubmitting(false);
     }
@@ -423,7 +431,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       setLang(simpleForm.language);
       onRegistered(data.user as UserProfile);
     } catch {
-      setError(lang === 'fr' ? 'Erreur réseau lors de la connexion Google.' : 'Network error during Google sign-in.');
+      setError(lang === 'fr' ? 'Erreur rÃ©seau lors de la connexion Google.' : 'Network error during Google sign-in.');
     } finally {
       setIsSubmitting(false);
     }
@@ -438,7 +446,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     }
     if (requiresPhotoUpload && !profilePhotoUploaded) {
       setError(lang === 'fr'
-        ? 'Vous devez téléverser une photo de profil pour terminer l’inscription complète.'
+        ? 'Vous devez tÃ©lÃ©verser une photo de profil pour terminer lâ€™inscription complÃ¨te.'
         : 'You must upload a profile photo to complete full registration.');
       return;
     }
@@ -452,7 +460,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       return;
     }
     if (!formData.phoneNumber.trim()) {
-      setError(lang === 'fr' ? 'Veuillez entrer votre numéro de téléphone mobile' : 'Please enter your mobile phone number');
+      setError(lang === 'fr' ? 'Veuillez entrer votre numÃ©ro de tÃ©lÃ©phone mobile' : 'Please enter your mobile phone number');
       return;
     }
     if (formData.town === 'custom' && !formData.customTown.trim()) {
@@ -460,7 +468,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       return;
     }
     if (formData.relationshipIntentions.length === 0) {
-      setError(lang === 'fr' ? 'Veuillez cocher au moins une intention relationnelle (jusqu’à 2)' : 'Please select at least one relationship intention (up to 2)');
+      setError(lang === 'fr' ? 'Veuillez cocher au moins une intention relationnelle (jusquâ€™Ã  2)' : 'Please select at least one relationship intention (up to 2)');
       return;
     }
     setError(null);
@@ -470,12 +478,12 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const handleFinalSubmit = async () => {
     if (requiresPhotoUpload && !profilePhotoUploaded) {
       setError(lang === 'fr'
-        ? 'Vous devez téléverser une photo de profil pour terminer l’inscription complète.'
+        ? 'Vous devez tÃ©lÃ©verser une photo de profil pour terminer lâ€™inscription complÃ¨te.'
         : 'You must upload a profile photo to complete full registration.');
       return;
     }
     if (!recordedVoice) {
-      setError(lang === 'fr' ? "Un enregistrement vocal de présentation est obligatoire." : 'A permanent registration voice recording is required before completing registration.');
+      setError(lang === 'fr' ? "Un enregistrement vocal de prÃ©sentation est obligatoire." : 'A permanent registration voice recording is required before completing registration.');
       return;
     }
     const finalTown = formData.town === 'custom' ? formData.customTown.trim() : formData.town;
@@ -483,7 +491,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     // upload flag guarantees profilePhotoUrl is a real uploaded photo here.
     if (!formData.profilePhotoUrl || isDefaultAvatar(formData.profilePhotoUrl)) {
       setError(lang === 'fr'
-        ? 'Vous devez téléverser une vraie photo de profil.'
+        ? 'Vous devez tÃ©lÃ©verser une vraie photo de profil.'
         : 'You must upload a real profile photo.');
       return;
     }
@@ -520,7 +528,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     if (voiceUrl.startsWith('data:')) {
       setError(
         lang === 'fr'
-          ? 'Impossible d’enregistrer votre voix. Vérifiez votre connexion et réessayez.'
+          ? 'Impossible dâ€™enregistrer votre voix. VÃ©rifiez votre connexion et rÃ©essayez.'
           : 'Could not save your voice recording. Check your connection and try again.'
       );
       return;
@@ -543,7 +551,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       neighborhood: formData.neighborhood,
       profilePicture: defaultPic,
       photos: existingUser?.photos?.length ? existingUser.photos : [defaultPic],
-      bio: formData.bio || (lang === 'fr' ? 'Membre prêt à se connecter.' : 'Community member ready to connect.'),
+      bio: formData.bio || (lang === 'fr' ? 'Membre prÃªt Ã  se connecter.' : 'Community member ready to connect.'),
       interests: formData.interests.length > 0 ? formData.interests : ['Music', 'Travel'],
       relationshipIntention: finalIntentionString,
       relationshipIntentions: finalIntentions,
@@ -563,12 +571,12 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data?.user?.id || (existingUser ? !data.authenticated : !data.authenticated)) {
-        setError(data?.error || (lang === 'fr' ? 'Impossible de terminer l’inscription.' : 'Unable to complete registration.'));
+        setError(data?.error || (lang === 'fr' ? 'Impossible de terminer lâ€™inscription.' : 'Unable to complete registration.'));
         return;
       }
       onRegistered(data.user as UserProfile);
     } catch {
-      setError(lang === 'fr' ? 'Erreur réseau pendant l’inscription.' : 'Network error during registration.');
+      setError(lang === 'fr' ? 'Erreur rÃ©seau pendant lâ€™inscription.' : 'Network error during registration.');
     } finally {
       setIsSubmitting(false);
     }
@@ -590,15 +598,15 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
             <div>
               <h2 className="text-base font-extrabold text-[#2D151E]">
                 {mode === 'upgrade'
-                  ? (lang === 'fr' ? 'Compléter le profil' : 'Complete Full Registration')
+                  ? (lang === 'fr' ? 'ComplÃ©ter le profil' : 'Complete Full Registration')
                   : mode === 'simple'
                   ? (lang === 'fr' ? 'Inscription Rapide' : 'Simple Registration')
-                  : (lang === 'fr' ? 'Inscription Complète' : 'Full Registration')}
+                  : (lang === 'fr' ? 'Inscription ComplÃ¨te' : 'Full Registration')}
               </h2>
               <p className="text-[10px] text-[#8A767E]">
                 {mode === 'simple'
-                  ? (lang === 'fr' ? 'Accès rapide aux discussions, trajets, avis & favoris' : 'Quick access to chat, saves, reviews & ride bookings')
-                  : (lang === 'fr' ? 'Complétez votre profil pour publier des emplois et services' : 'Complete your profile to post Jobs & Services')}
+                  ? (lang === 'fr' ? 'AccÃ¨s rapide aux discussions, trajets, avis & favoris' : 'Quick access to chat, saves, reviews & ride bookings')
+                  : (lang === 'fr' ? 'ComplÃ©tez votre profil pour publier des emplois et services' : 'Complete your profile to post Jobs & Services')}
               </p>
             </div>
           </div>
@@ -619,7 +627,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
               onClick={onClose}
               className="text-[#8A767E] hover:text-[#2D151E] text-xs font-bold px-2 py-1 rounded-full hover:bg-[#FAF4F0] cursor-pointer"
             >
-              ✕
+              âœ•
             </button>
           </div>
         </div>
@@ -656,7 +664,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
               }`}
             >
               <Crown size={13} />
-              <span>{lang === 'fr' ? 'Complète' : 'Full'}</span>
+              <span>{lang === 'fr' ? 'ComplÃ¨te' : 'Full'}</span>
             </button>
           </div>
         )}
@@ -679,7 +687,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 />
                 <p className="text-center text-[10px] text-[#8A767E]">
                   {lang === 'fr'
-                    ? 'Un compte simple est créé avec votre email Google vérifié.'
+                    ? 'Un compte simple est crÃ©Ã© avec votre email Google vÃ©rifiÃ©.'
                     : 'A simple account is created with your verified Google email.'}
                 </p>
               </div>
@@ -714,18 +722,18 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 <div className="mt-1.5 text-[10px] flex flex-wrap items-center gap-1.5">
                   {nicknameCheck.checking && (
                     <span className="text-[#8A767E]">
-                      {lang === 'fr' ? 'Vérification du pseudo…' : 'Checking nickname…'}
+                      {lang === 'fr' ? 'VÃ©rification du pseudoâ€¦' : 'Checking nicknameâ€¦'}
                     </span>
                   )}
                   {!nicknameCheck.checking && nicknameCheck.available === true && (
                     <span className="text-emerald-600 font-bold">
-                      ✓ {lang === 'fr' ? 'Pseudo disponible' : 'Nickname available'}
+                      âœ“ {lang === 'fr' ? 'Pseudo disponible' : 'Nickname available'}
                     </span>
                   )}
                   {!nicknameCheck.checking && nicknameCheck.available === false && (
                     <>
                       <span className="text-rose-600 font-bold">
-                        {lang === 'fr' ? 'Déjà utilisé. Essayez :' : 'Already taken. Try:'}
+                        {lang === 'fr' ? 'DÃ©jÃ  utilisÃ©. Essayez :' : 'Already taken. Try:'}
                       </span>
                       {nicknameCheck.suggestions.map((suggestion) => (
                         <button
@@ -745,7 +753,38 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                {lang === 'fr' ? 'Email ou Numéro de Téléphone' : 'Email or Phone Number'}
+                {lang === 'fr' ? 'Photo de profil (obligatoire)' : 'Profile photo (required)'}
+              </label>
+              <label className="flex items-center gap-2 bg-[#FAF4F0] border border-dashed border-[#E5D7CE] hover:border-[#FF4A70] rounded-xl py-2.5 px-3 text-xs text-[#5C454F] cursor-pointer transition">
+                <Camera size={14} className="text-[#FF4A70] shrink-0" />
+                <span className="truncate">
+                  {simplePhotoUrl
+                    ? (lang === 'fr' ? 'Photo ajoutee' : 'Photo added')
+                    : (lang === 'fr' ? 'Ajouter une photo' : 'Upload a photo')}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    void processAndUploadMediaFile(file, { publicUpload: true }).then((url) => {
+                      if (url) setSimplePhotoUrl(url);
+                    });
+                  }}
+                />
+              </label>
+              <p className="text-[10px] text-[#8A767E] mt-1 leading-relaxed">
+                {lang === 'fr'
+                  ? "Ajoute une vraie photo pour apparaitre sur Discover. Termine l'inscription complete pour debloquer messages, likes et appels."
+                  : "Add a real photo to appear on Discover. Complete full registration to unlock messages, likes and calls."}
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#2D151E] mb-1">
+                {lang === 'fr' ? 'Email ou NumÃ©ro de TÃ©lÃ©phone' : 'Email or Phone Number'}
               </label>
               <div className="relative">
                 <Mail size={14} className="absolute left-3 top-3 text-[#8A767E]" />
@@ -807,7 +846,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                {lang === 'fr' ? 'Langue préférée' : 'Preferred Language'}
+                {lang === 'fr' ? 'Langue prÃ©fÃ©rÃ©e' : 'Preferred Language'}
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {(['en', 'fr'] as SupportedLanguage[]).map(code => (
@@ -821,7 +860,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                         : 'bg-[#FAF4F0] text-[#5C454F] border-[#E5D7CE]'
                     }`}
                   >
-                    {code === 'en' ? 'English (EN)' : 'Français (FR)'}
+                    {code === 'en' ? 'English (EN)' : 'FranÃ§ais (FR)'}
                   </button>
                 ))}
               </div>
@@ -840,7 +879,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                     minLength={10}
                     value={simpleForm.password}
                     onChange={(e) => setSimpleForm({ ...simpleForm, password: e.target.value })}
-                    placeholder="••••••"
+                    placeholder="â€¢â€¢â€¢â€¢â€¢â€¢"
                     className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-9 text-xs text-[#2D151E]"
                   />
                   <button
@@ -863,7 +902,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   minLength={10}
                   value={simpleForm.confirmPassword}
                   onChange={(e) => setSimpleForm({ ...simpleForm, confirmPassword: e.target.value })}
-                  placeholder="••••••"
+                  placeholder="â€¢â€¢â€¢â€¢â€¢â€¢"
                   className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 px-3 text-xs text-[#2D151E]"
                 />
               </div>
@@ -873,7 +912,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
               type="submit"
               className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs shadow-md shadow-rose-500/20 transition cursor-pointer flex items-center justify-center gap-2"
             >
-              <span>{lang === 'fr' ? 'Créer mon compte rapide' : 'Create Simple Account'}</span>
+              <span>{lang === 'fr' ? 'CrÃ©er mon compte rapide' : 'Create Simple Account'}</span>
               <ArrowRight size={14} />
             </button>
             </form>
@@ -888,10 +927,10 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs ${
                   step === 1 ? 'bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white shadow-2xs' : 'bg-emerald-600 text-white'
                 }`}>
-                  {step === 1 ? '1' : '✓'}
+                  {step === 1 ? '1' : 'âœ“'}
                 </span>
                 <span className={step === 1 ? 'text-[#2D151E]' : 'text-[#8A767E]'}>
-                  {lang === 'fr' ? 'Profil & Localité' : 'Profile & Location'}
+                  {lang === 'fr' ? 'Profil & LocalitÃ©' : 'Profile & Location'}
                 </span>
               </div>
 
@@ -913,7 +952,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
               <form onSubmit={handleStep1Next} className="space-y-3.5">
                 <div>
                   <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                    {lang === 'fr' ? 'Nom Complet (comme sur votre carte d’identité)' : 'Full Name (exactly as on your ID card)'}
+                    {lang === 'fr' ? 'Nom Complet (comme sur votre carte dâ€™identitÃ©)' : 'Full Name (exactly as on your ID card)'}
                   </label>
                   <div className="relative">
                     <User size={14} className="absolute left-3 top-3 text-[#8A767E]" />
@@ -928,7 +967,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   </div>
                   <p className="text-[10px] text-amber-700 mt-1 leading-relaxed">
                     {lang === 'fr'
-                      ? 'Utilisez exactement les noms figurant sur votre carte d’identité. Si les noms ne correspondent pas lors du KYC, vous pourriez perdre votre compte.'
+                      ? 'Utilisez exactement les noms figurant sur votre carte dâ€™identitÃ©. Si les noms ne correspondent pas lors du KYC, vous pourriez perdre votre compte.'
                       : 'Use exactly the names shown on your ID card. If the names do not match during KYC, you could lose your account.'}
                   </p>
                 </div>
@@ -942,7 +981,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                       <Camera size={14} className="text-[#FF4A70] shrink-0" />
                       <span className="truncate">
                         {formData.profilePhotoUrl
-                          ? (lang === 'fr' ? 'Photo ajoutée ✓' : 'Photo attached ✓')
+                          ? (lang === 'fr' ? 'Photo ajoutÃ©e âœ“' : 'Photo attached âœ“')
                           : (lang === 'fr' ? 'Ajouter selfie/photo' : 'Upload selfie/photo')}
                       </span>
                       <input
@@ -963,7 +1002,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                     </label>
                     <p className="text-[10px] text-[#8A767E] mt-1">
                       {lang === 'fr'
-                        ? 'Vous pourrez ajouter d’autres photos à votre profil après l’inscription.'
+                        ? 'Vous pourrez ajouter dâ€™autres photos Ã  votre profil aprÃ¨s lâ€™inscription.'
                         : 'You can add more photos to your profile after registration.'}
                     </p>
                   </div>
@@ -972,7 +1011,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="block text-xs font-semibold text-[#2D151E]">
-                      {lang === 'fr' ? 'Pays d’origine' : 'Country'}
+                      {lang === 'fr' ? 'Pays dâ€™origine' : 'Country'}
                     </label>
                     <span className="text-[10px] text-[#FF4A70] font-semibold flex items-center gap-1">
                       <Globe size={11} />
@@ -1012,7 +1051,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
                   <div>
                     <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                      {lang === 'fr' ? 'Téléphone Mobile' : 'Mobile Phone'}
+                      {lang === 'fr' ? 'TÃ©lÃ©phone Mobile' : 'Mobile Phone'}
                     </label>
                     <div className="relative">
                       <Phone size={14} className="absolute left-3 top-3 text-[#8A767E]" />
@@ -1141,7 +1180,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                           <div className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 text-[10px] ${
                             isSelected ? 'bg-[#FF4A70] border-[#FF4A70] text-white font-bold' : 'border-[#E5D7CE]'
                           }`}>
-                            {isSelected && '✓'}
+                            {isSelected && 'âœ“'}
                           </div>
                         </button>
                       );
@@ -1161,7 +1200,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-xs font-semibold text-[#2D151E]">
-                        {lang === 'fr' ? 'Centres d’intérêt' : 'Interests'}
+                        {lang === 'fr' ? 'Centres dâ€™intÃ©rÃªt' : 'Interests'}
                       </span>
                       <span className="text-[10px] text-[#8A767E]">{formData.interests.length}/6</span>
                     </div>
@@ -1207,7 +1246,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   type="submit"
                   className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs shadow-md shadow-rose-500/20 transition cursor-pointer flex items-center justify-center gap-2"
                 >
-                  <span>{lang === 'fr' ? 'Continuer vers l’enregistrement vocal' : 'Continue to Voice Recording'}</span>
+                  <span>{lang === 'fr' ? 'Continuer vers lâ€™enregistrement vocal' : 'Continue to Voice Recording'}</span>
                   <ArrowRight size={14} />
                 </button>
               </form>
@@ -1222,7 +1261,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   </div>
                   <p className="text-xs text-[#5C454F] leading-relaxed">
                     {lang === 'fr'
-                      ? `Enregistrez une courte salutation vocale (5-15s) pour confirmer votre authenticité.`
+                      ? `Enregistrez une courte salutation vocale (5-15s) pour confirmer votre authenticitÃ©.`
                       : `Record a short 5-15 second voice greeting to verify your profile.`}
                   </p>
                 </div>
@@ -1238,7 +1277,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                     <CheckCircle2 size={16} />
                     <span>
                       {lang === 'fr'
-                        ? `Voix enregistrée (${recordedVoice.duration}s). Prête à être envoyée.`
+                        ? `Voix enregistrÃ©e (${recordedVoice.duration}s). PrÃªte Ã  Ãªtre envoyÃ©e.`
                         : `Voice recorded (${recordedVoice.duration}s). Ready to submit.`}
                     </span>
                   </div>
@@ -1264,7 +1303,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                         : 'bg-[#FAF4F0] text-[#8A767E] border border-[#E5D7CE] cursor-not-allowed opacity-60'
                     }`}
                   >
-                    <span>{lang === 'fr' ? 'Terminer l’inscription' : 'Complete Registration'}</span>
+                    <span>{lang === 'fr' ? 'Terminer lâ€™inscription' : 'Complete Registration'}</span>
                     <CheckCircle2 size={14} />
                   </button>
                 </div>
@@ -1276,3 +1315,6 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     </div>
   );
 };
+
+
+
