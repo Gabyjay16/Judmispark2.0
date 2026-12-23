@@ -1,6 +1,6 @@
-// Service Worker for JudmiSpark PWA & background notifications
+﻿// Service Worker for JudmiSpark PWA & background notifications
 
-const CACHE_VERSION = 'jp-v8'; // bump on every fetch-strategy change or release
+const CACHE_VERSION = 'jp-v9'; // bump on every fetch-strategy change or release
 const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/sw.js',
   '/pwa-192x192.png', '/pwa-512x512.png', '/favicon.ico'];
 
@@ -25,7 +25,7 @@ self.addEventListener('activate', (event) => {
       // An already-open PWA tab keeps executing its old JS bundle until it is
       // reloaded, which makes freshly deployed fixes look like they "still
       // don't work". Old bundles have no message listener, so also force a
-      // navigate() — Chrome/Android PWA honors it even for legacy code.
+      // navigate() â€” Chrome/Android PWA honors it even for legacy code.
       if (stale.length > 0) {
         const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
         for (const client of tabs) {
@@ -116,7 +116,7 @@ self.addEventListener('push', (event) => {
   }
 
   // body is already the folded WhatsApp-style preview (first 3 messages +
-  // "+N other messages"). Do not append the full message list here — that is
+  // "+N other messages"). Do not append the full message list here â€” that is
   // what made the OS notification show "+N" AND every message underneath.
   const fullBodyText = data.body;
 
@@ -153,7 +153,7 @@ self.addEventListener('push', (event) => {
             // Chrome/Android render a text input inline in the notification;
             // browsers without inline-reply support show "Reply" as a button
             // that opens the chat instead.
-            { action: 'reply', title: 'Reply', placeholder: 'Type a reply…', type: 'text' },
+            { action: 'reply', title: 'Reply', placeholder: 'Type a replyâ€¦', type: 'text' },
             { action: 'open', title: 'Open' }
           ]
         : data.type === 'job_inquiry'
@@ -174,7 +174,7 @@ self.addEventListener('push', (event) => {
         client.postMessage({ type: 'JP_NOTIFICATIONS_CHANGED' });
       }
     } catch {
-      // No open clients — the OS notification still covers this case.
+      // No open clients â€” the OS notification still covers this case.
     }
 
     await self.registration.showNotification(data.title, options).catch(() =>

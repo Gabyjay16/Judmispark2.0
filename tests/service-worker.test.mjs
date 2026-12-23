@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
@@ -43,7 +43,7 @@ test('mobile dock stays inside the visual viewport and open tabs pick up new bui
     'open tabs reload when a fresh service worker takes over');
   assert.ok(app.includes("type: 'JP_SW_VERSION'") && swSource.includes("type: 'JP_SW_VERSION'"),
     'stale service workers are detected and force-updated on startup');
-  assert.ok(swSource.includes("const CACHE_VERSION = 'jp-v8'"),
+  assert.ok(swSource.includes("const CACHE_VERSION = 'jp-v9'"),
     'bumped cache version invalidates stale cached bundles');
   assert.ok(swSource.includes("type: 'JP_APP_UPDATED'"),
     'activate tells open tabs that a new build is live');

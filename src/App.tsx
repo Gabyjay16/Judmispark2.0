@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+﻿import React, { useState, useEffect, useRef } from 'react';
 import {
   UserProfile,
   MatchConversation,
@@ -381,7 +381,7 @@ export default function App() {
       if (!summary) return;
       // The session cookie already scopes this endpoint to the signed-in
       // account. A stale local walletId must never make us discard the server
-      // ledger — that left each device showing its own local arithmetic.
+      // ledger â€” that left each device showing its own local arithmetic.
       if (summary.walletId && user.walletId && summary.walletId !== user.walletId) {
         storage.setCurrentUser({ ...user, walletId: summary.walletId });
       }
@@ -493,7 +493,7 @@ export default function App() {
       setGuestBrowseView('home');
       setBalanceCfa(0);
     } catch {
-      showToast(lang === 'fr' ? 'Impossible de terminer la session. Réessayez.' : 'Could not end the session. Please try again.');
+      showToast(lang === 'fr' ? 'Impossible de terminer la session. RÃ©essayez.' : 'Could not end the session. Please try again.');
     }
   };
 
@@ -613,7 +613,7 @@ export default function App() {
   }, [isLoggedIn, currentUser.id]);
 
   // A push arriving while the app is open: refresh the in-app list/badge
-  // immediately instead of waiting for the 20s polling cycle. No banner —
+  // immediately instead of waiting for the 20s polling cycle. No banner â€”
   // the OS notification is the out-of-app alert.
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
@@ -665,7 +665,7 @@ export default function App() {
   // worker's version on startup and force one update + reload when stale.
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
-    const EXPECTED_SW_VERSION = 'jp-v8';
+    const EXPECTED_SW_VERSION = 'jp-v9';
     const CHECKED_KEY = `jp_sw_version_checked_${EXPECTED_SW_VERSION}`;
     const verifyServiceWorker = async () => {
       const controller = navigator.serviceWorker.controller;
@@ -736,11 +736,11 @@ export default function App() {
       void storage.hydrateJobInquiries();
       void storage.hydrateAdminTools();
       // Keep the wallet anchored to the server ledger on every device, every
-      // 20s and on tab focus — local transaction mirrors alone drift over time
+      // 20s and on tab focus â€” local transaction mirrors alone drift over time
       // and produced different balances on phone vs PC for the same account.
       void syncWalletBalanceFromServer(currentUser);
       // Admins: auto-send queued payouts as soon as the Fapshi payout balance
-      // can cover them — the admin funds Fapshi externally, the app detects it.
+      // can cover them â€” the admin funds Fapshi externally, the app detects it.
       if (storage.canUserApproveWallets(currentUser)) {
         void fetch('/api/admin/payouts', {
           method: 'POST', credentials: 'same-origin',
@@ -837,12 +837,12 @@ export default function App() {
         onlineWatchedPrevRef.current.add(uid);
         const user = storage.getUsers().find((u) => u.id === uid);
         const name = user?.displayName || 'A contact';
-        showToast(lang === 'fr' ? `🔔 ${name} est maintenant en ligne` : `🔔 ${name} is now online`);
+        showToast(lang === 'fr' ? `ðŸ”” ${name} est maintenant en ligne` : `ðŸ”” ${name} is now online`);
         storage.addNotification({
           id: `notif_online_${uid}_${Date.now()}`,
           userId: currentUser.id,
           title: lang === 'fr' ? `${name} est en ligne` : `${name} is online`,
-          message: lang === 'fr' ? `${name} vient d’arriver en ligne.` : `${name} just came online.`,
+          message: lang === 'fr' ? `${name} vient dâ€™arriver en ligne.` : `${name} just came online.`,
           type: 'online_alert',
           relatedId: uid,
           read: false,
@@ -871,15 +871,15 @@ export default function App() {
       if (msLeft > 0 && msLeft <= 6 * 60 * 60 * 1000 && !access.expiryWarnedAt) {
         showToast(
           lang === 'fr'
-            ? '⚠️ Vos alertes en ligne (25 CFA) expirent dans 6 heures.'
-            : '⚠️ Your online alerts (25 CFA) expire in 6 hours.'
+            ? 'âš ï¸ Vos alertes en ligne (25 CFA) expirent dans 6 heures.'
+            : 'âš ï¸ Your online alerts (25 CFA) expire in 6 hours.'
         );
         storage.addNotification({
           id: `notif_online_expiry_${Date.now()}`,
           userId: currentUser.id,
-          title: lang === 'fr' ? 'Alertes en ligne bientôt expirées' : 'Online alerts expiring soon',
+          title: lang === 'fr' ? 'Alertes en ligne bientÃ´t expirÃ©es' : 'Online alerts expiring soon',
           message: lang === 'fr'
-            ? 'Renouvelez pour 25 CFA afin de garder vos alertes en ligne activées.'
+            ? 'Renouvelez pour 25 CFA afin de garder vos alertes en ligne activÃ©es.'
             : 'Renew for 25 CFA to keep your online alerts on.',
           type: 'online_alert_expiry',
           read: false,
@@ -930,14 +930,14 @@ export default function App() {
     }
   };
 
-  // Liking a profile only records the like (and a like-match) — it never
+  // Liking a profile only records the like (and a like-match) â€” it never
   // sends a chat message or opens the chat automatically.
   const handleLikeFromProfile = (target: UserProfile) => {
     if (target.id === currentUser.id) return;
     if (currentUser.registrationTier !== 'full') {
       showToast(
         lang === 'fr'
-          ? 'Terminez l’inscription complète pour aimer des profils'
+          ? 'Terminez lâ€™inscription complÃ¨te pour aimer des profils'
           : 'Complete full registration to like profiles'
       );
       return;
@@ -954,7 +954,7 @@ export default function App() {
         participants: [currentUser.id, target.id] as [string, string],
         matchedAt: new Date().toISOString(),
         lastMessageAt: new Date().toISOString(),
-        lastMessageText: lang === 'fr' ? 'Profil aimé ❤️' : 'Liked profile ❤️',
+        lastMessageText: lang === 'fr' ? 'Profil aimÃ© â¤ï¸' : 'Liked profile â¤ï¸',
         lastMessageSenderId: currentUser.id,
         userMessageCounts: { [currentUser.id]: 0, [target.id]: 0 },
         userHasSentVoiceNote: { [currentUser.id]: false, [target.id]: false },
@@ -977,7 +977,7 @@ export default function App() {
 
     setActiveProfileDetail(null);
     showToast(
-      lang === 'fr' ? `Vous avez aimé le profil de ${target.displayName} ❤️` : `You liked ${target.displayName}'s profile ❤️`
+      lang === 'fr' ? `Vous avez aimÃ© le profil de ${target.displayName} â¤ï¸` : `You liked ${target.displayName}'s profile â¤ï¸`
     );
     refreshData();
   };
@@ -1350,16 +1350,16 @@ export default function App() {
           <h2 className="text-lg font-black text-[#2D151E]">
             {currentUser.status === 'banned'
               ? lang === 'fr'
-                ? 'Compte Suspendu Définitivement'
+                ? 'Compte Suspendu DÃ©finitivement'
                 : 'Account Permanently Suspended'
               : lang === 'fr'
-              ? "Compte Temporairement Suspendu — En attente d'une action Admin"
-              : 'Account Temporarily Suspended — Awaiting Admin Action'}
+              ? "Compte Temporairement Suspendu â€” En attente d'une action Admin"
+              : 'Account Temporarily Suspended â€” Awaiting Admin Action'}
           </h2>
           <p className="text-xs text-[#8A767E] leading-relaxed">
             {currentUser.suspensionReason ||
               (lang === 'fr'
-                ? 'Votre compte a reçu des signalements de la communauté et est temporairement suspendu pendant la vérification par l’Admin.'
+                ? 'Votre compte a reÃ§u des signalements de la communautÃ© et est temporairement suspendu pendant la vÃ©rification par lâ€™Admin.'
                 : 'Your account has received community reports and is temporarily paused while Platform Admin reviews the case.')}
           </p>
           <div className="flex flex-col sm:flex-row gap-2 pt-2">
@@ -1543,7 +1543,7 @@ export default function App() {
               refreshData();
               showToast(
                 lang === 'fr'
-                  ? `${user.displayName} bloqué(e). Son profil n'apparaîtra plus.`
+                  ? `${user.displayName} bloquÃ©(e). Son profil n'apparaÃ®tra plus.`
                   : `Blocked ${user.displayName}. Their profile will no longer appear.`
               );
             }}
@@ -1591,7 +1591,7 @@ export default function App() {
             onReportContent={(_type, _id, name) => {
               showToast(
                 lang === 'fr'
-                  ? `Signalement reçu pour "${name}". L'équipe de modération va l'examiner.`
+                  ? `Signalement reÃ§u pour "${name}". L'Ã©quipe de modÃ©ration va l'examiner.`
                   : `Report received for "${name}". The moderation team will review it.`
               );
             }}
@@ -1695,7 +1695,7 @@ export default function App() {
         )}
       </main>
 
-      {/* FLOATING 5-ITEM PILL DOCK: Discover · Match · Lifestyle · Jobs · Events
+      {/* FLOATING 5-ITEM PILL DOCK: Discover Â· Match Â· Lifestyle Â· Jobs Â· Events
           Anchored to the VISUAL viewport (--app-vh), not the layout viewport:
           on phones with an address bar or keyboard, `fixed bottom-3` alone
           drops the dock below the visible area on non-scrolling pages like
@@ -1779,7 +1779,7 @@ export default function App() {
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-[#FF4A70]/10 text-[#FF4A70] flex items-center gap-1">
                 <Radio size={11} />{' '}
-                {lang === 'fr' ? 'ANNONCE SYSTÈME' : 'SYSTEM ANNOUNCEMENT'} ({activeBroadcast.targetTown})
+                {lang === 'fr' ? 'ANNONCE SYSTÃˆME' : 'SYSTEM ANNOUNCEMENT'} ({activeBroadcast.targetTown})
               </span>
               <button type="button" onClick={handleDismissBroadcast} className="cursor-pointer">
                 <X size={16} />
@@ -1862,10 +1862,10 @@ export default function App() {
           showToast(
             user.registrationTier === 'full'
               ? lang === 'fr'
-                ? 'Inscription complète réussie !'
+                ? 'Inscription complÃ¨te rÃ©ussie !'
                 : 'Full Registration complete!'
               : lang === 'fr'
-              ? 'Profil mis à jour !'
+              ? 'Profil mis Ã  jour !'
               : 'Profile updated!'
           );
         }}
