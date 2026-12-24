@@ -137,6 +137,24 @@ export async function onRequestPost({ request, env }) {
       }
     }
 
+    if (action === 'read') {
+      const now = new Date().toISOString();
+      if (kind === 'trip') {
+        await env.DB.prepare(
+          `UPDATE community_messages SET read_at = ?
+            WHERE kind = ? AND room_id = ? AND sender_app_user_id <> ?
+              AND (channel IS NULL OR channel <> 'private' OR receiver_app_user_id = ?)
+              AND read_at IS NULL`
+        ).bind(now, kind, roomId, session.app_user_id, session.app_user_id).run();
+      } else {
+        await env.DB.prepare(
+          `UPDATE community_messages SET read_at = ?
+            WHERE kind = ? AND room_id = ? AND sender_app_user_id <> ? AND read_at IS NULL`
+        ).bind(now, kind, roomId, session.app_user_id).run();
+      }
+      return json({ ok: true });
+    }
+
     if (action === 'delete') {
       const messageId = typeof body.messageId === 'string' ? body.messageId.slice(0, 160) : '';
       const targetRow = await env.DB.prepare(

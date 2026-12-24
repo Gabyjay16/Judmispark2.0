@@ -23,6 +23,7 @@ import {
   ReplyQuotePreview,
   ReplyComposerBanner
 } from './SwipeToReplyBubble';
+import { MessageTicks, markChatRead } from './MessageTicks';
 import {
   AlertTriangle,
   Heart,
@@ -165,7 +166,10 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
     let cancelled = false;
     const load = () => {
       void storage.hydratePageChat(threadId).then((msgs) => {
-        if (!cancelled) setThreadMessages(msgs);
+        if (!cancelled) {
+          setThreadMessages(msgs);
+          markChatRead('/api/community/messages', { kind: 'page', roomId: threadId });
+        }
       });
     };
     load();
@@ -2630,6 +2634,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                             <ReplyQuotePreview replyTo={msg.replyTo} onDarkBubble={mine} />
                           )}
                           <span>{msg.text}</span>
+                          {mine && <MessageTicks read={msg.read} onDark />}
                         </div>
                       </div>
                     </SwipeToReplyBubble>

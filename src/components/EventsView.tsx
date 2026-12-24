@@ -21,6 +21,7 @@ import {
   ReplyQuotePreview,
   ReplyComposerBanner
 } from './SwipeToReplyBubble';
+import { MessageTicks, markChatRead } from './MessageTicks';
 import {
   Calendar,
   MapPin,
@@ -139,7 +140,10 @@ export const EventsView: React.FC<EventsViewProps> = ({
     let cancelled = false;
     const load = () => {
       void storage.hydrateEventChat(eventId).then((msgs) => {
-        if (!cancelled) setEventMessages(msgs);
+        if (!cancelled) {
+          setEventMessages(msgs);
+          markChatRead('/api/community/messages', { kind: 'event', roomId: eventId });
+        }
       });
     };
     load();
@@ -919,6 +923,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                           ) : (
                             msg.text && <span>{msg.text}</span>
                           )}
+                          {isMe && <MessageTicks read={msg.read} onDark />}
                         </div>
                       </div>
                     </SwipeToReplyBubble>

@@ -33,6 +33,7 @@ import {
   ReplyQuotePreview,
   ReplyComposerBanner
 } from './SwipeToReplyBubble';
+import { MessageTicks, markChatRead } from './MessageTicks';
 import {
   Briefcase,
   Wrench,
@@ -785,7 +786,10 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     let cancelled = false;
     const load = () => {
       void storage.hydrateJobInquiryChat(threadId).then((msgs) => {
-        if (!cancelled) setThreadMessages(msgs);
+        if (!cancelled) {
+          setThreadMessages(msgs);
+          markChatRead('/api/job-inquiry-messages', { threadId });
+        }
       });
     };
     load();
@@ -3199,6 +3203,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                             </div>
                           )}
                           {m.text && <p>{m.text}</p>}
+                          {mine && <MessageTicks read={m.read} onDark />}
                           {m.attachmentUrl && (
                             <div className="space-y-1">
                               {isAttachmentImage ? (

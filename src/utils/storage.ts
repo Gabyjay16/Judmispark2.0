@@ -1371,6 +1371,7 @@ class StorageManager {
         voiceDuration: row.voiceDuration,
         imageUrl: row.imageUrl,
         replyTo: row.replyTo,
+        read: Boolean(row.read),
         createdAt: row.createdAt
       }));
       if (mapped.length) this.mergeIntoKey(STORAGE_KEYS.EVENT_MESSAGES, mapped);
@@ -1390,6 +1391,7 @@ class StorageManager {
         senderName: row.senderName,
         text: row.text || '',
         replyTo: row.replyTo,
+        read: Boolean(row.read),
         createdAt: row.createdAt
       }));
       if (mapped.length) this.mergeIntoKey(STORAGE_KEYS.PAGE_CHAT_MESSAGES, mapped);
@@ -1415,6 +1417,7 @@ class StorageManager {
         voiceDuration: row.voiceDuration,
         isVoiceNote: row.isVoiceNote,
         replyTo: row.replyTo,
+        read: Boolean(row.read),
         createdAt: row.createdAt
       }));
       if (mapped.length) this.mergeIntoKey(STORAGE_KEYS.TRIP_CHAT_MESSAGES, mapped);

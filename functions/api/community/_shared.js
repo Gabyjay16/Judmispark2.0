@@ -51,6 +51,7 @@ export function messageReply(row) {
     voiceDuration: row.voice_duration != null ? Number(row.voice_duration) : undefined,
     isVoiceNote: Boolean(row.voice_url),
     replyTo: replyTo && replyTo.messageId ? replyTo : undefined,
+    read: Boolean(row.read_at),
     createdAt: row.created_at
   };
 }

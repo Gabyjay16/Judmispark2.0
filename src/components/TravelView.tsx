@@ -33,6 +33,7 @@ import {
   ReplyQuotePreview,
   ReplyComposerBanner
 } from './SwipeToReplyBubble';
+import { MessageTicks, markChatRead } from './MessageTicks';
 import {
   Car,
   MapPin,
@@ -349,6 +350,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
       void storage.hydrateTripChat(expandedChatRideId).then((msgs) => {
         if (!cancelled) {
           setTripMsgsByRide((prev) => ({ ...prev, [expandedChatRideId]: msgs }));
+          markChatRead('/api/community/messages', { kind: 'trip', roomId: expandedChatRideId });
         }
       });
     };
@@ -1137,6 +1139,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
                         </div>
                       )}
                       {m.text && <p>{m.text}</p>}
+                      {mine && <MessageTicks read={m.read} onDark />}
                     </div>
                   </div>
                 </SwipeToReplyBubble>

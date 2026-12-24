@@ -18,6 +18,8 @@ import { LinkUpView } from './components/LinkUpView';
 import { TalkView } from './components/TalkView';
 import { EventsView } from './components/EventsView';
 import { LifestylePagesView } from './components/LifestylePagesView';
+import { ProfileCompletionGate } from './components/ProfileCompletionGate';
+import { SharedLinkAuthGate } from './components/SharedLinkAuthGate';
 import { JobsServicesView } from './components/JobsServicesView';
 import { TravelView } from './components/TravelView';
 import { WalletView, WalletTabType } from './components/WalletView';
@@ -137,6 +139,24 @@ const readSavedGuestView = (): 'home' | 'travel' | 'jobs' => {
   return 'home';
 };
 
+// Shared deep links (jobs, services, events, groups, posts, rides, rooms...)
+// require Google sign-up before the linked content is shown to non-members.
+function detectSharedLink(): { label: string; href: string } | null {
+  if (typeof window === 'undefined') return null;
+  const { pathname, search, hash } = window.location;
+  const params = new URLSearchParams(search);
+  const href = `${pathname}${search}${hash}`;
+  if (params.has('job') || params.has('listing')) return { label: 'Shared Job / Service', href };
+  if (params.has('group')) return { label: 'Shared Djangi Group', href };
+  if (/^\/(event|ticket)\/[A-Za-z0-9_-]+/.test(pathname) || params.has('event') || params.has('ticket')) {
+    return { label: 'Shared Event', href };
+  }
+  if (['post', 'ride', 'trip', 'room', 'page', 'invite'].some((k) => params.has(k))) {
+    return { label: 'Shared Content', href };
+  }
+  return null;
+}
+
 export default function App() {
   // Track the visual viewport (keyboard-aware) into --app-vh so pages,
   // chats and form overlays shrink above the on-screen keyboard.
@@ -145,6 +165,9 @@ export default function App() {
 
   const [currentUser, setCurrentUser] = useState<UserProfile>(GUEST_VIEW_USER);
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
+  const [sharedLinkGate, setSharedLinkGate] = useState<{ label: string; href: string } | null>(null);
+  const [sharedAuthError, setSharedAuthError] = useState<string | null>(null);
+  const pendingShareHrefRef = useRef<string | null>(null);
   const [guestBrowseView, setGuestBrowseView] = useState<'home' | 'travel' | 'jobs'>(readSavedGuestView);
   const [activeTab, setActiveTabState] = useState<ActiveTab>(readSavedActiveTab);
   const [walletInitialTab, setWalletInitialTabState] = useState<WalletTabType>(readSavedWalletTab);
@@ -434,6 +457,11 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
+    const shared = detectSharedLink();
+    if (shared) {
+      pendingShareHrefRef.current = shared.href;
+      setSharedLinkGate(shared);
+    }
     void fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' })
       .then(async (response) => {
         const data = await response.json().catch(() => ({}));
@@ -441,6 +469,7 @@ export default function App() {
         const user = data.user as UserProfile;
         setCurrentUser(user);
         setIsLoggedIn(true);
+        setSharedLinkGate(null);
         if (user.preferredLanguage) setLanguage(user.preferredLanguage);
         refreshData(user);
 
@@ -480,6 +509,48 @@ export default function App() {
       cancelled = true;
     };
   }, []);
+
+  const needsProfileCompletion =
+    isLoggedIn && Boolean(currentUser.googleSub) && currentUser.profileCompleted !== true;
+
+  const handleSharedGoogleCredential = async (credential: string) => {
+    setSharedAuthError(null);
+    try {
+      const response = await fetch('/api/auth/google', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential, language: lang })
+      });
+      const data = await response.json().catch(() => ({}));
+      const user = data?.user as UserProfile | undefined;
+      if (!response.ok || !user?.id || !data?.authenticated) {
+        setSharedAuthError(data?.error || (lang === 'fr' ? 'Connexion Google impossible.' : 'Google sign-in failed.'));
+        return;
+      }
+      setCurrentUser(user);
+      setIsLoggedIn(true);
+      setSharedLinkGate(null);
+      if (user.preferredLanguage) setLanguage(user.preferredLanguage);
+      refreshData(user);
+      const incomplete = data?.needsProfileCompletion === true ||
+        (Boolean(user.googleSub) && user.profileCompleted !== true);
+      if (!incomplete && pendingShareHrefRef.current) {
+        window.location.replace(pendingShareHrefRef.current);
+      }
+    } catch {
+      setSharedAuthError(lang === 'fr' ? 'Erreur r?seau lors de la connexion Google.' : 'Network error during Google sign-in.');
+    }
+  };
+
+  const handleProfileCompletion = (user: UserProfile) => {
+    storage.setCurrentUser(user);
+    setCurrentUser(user);
+    refreshData(user);
+    if (pendingShareHrefRef.current) {
+      window.location.replace(pendingShareHrefRef.current);
+    }
+  };
 
   const logoutFromServer = async () => {
     try {
@@ -532,9 +603,11 @@ export default function App() {
         setDjangiInitialGroupCode(groupCode);
         pendingGroupCodeRef.current = groupCode;
         setActiveTabState('djangi');
-        try {
-          window.history.replaceState({ judmiApp: true }, '', window.location.pathname);
-        } catch { /* ignore */ }
+        if (isLoggedInRef.current) {
+          try {
+            window.history.replaceState({ judmiApp: true }, '', window.location.pathname);
+          } catch { /* ignore */ }
+        }
       } else if (jobId) {
         // Shared job link: guests see the card read-only, signed-in users can
         // apply. The job list hydrates from the public D1 endpoint.
@@ -542,9 +615,11 @@ export default function App() {
         pendingSharedJobIdRef.current = jobId;
         setActiveTabState('jobs');
         setGuestBrowseView('jobs');
-        try {
-          window.history.replaceState({ judmiApp: true }, '', window.location.pathname);
-        } catch { /* ignore */ }
+        if (isLoggedInRef.current) {
+          try {
+            window.history.replaceState({ judmiApp: true }, '', window.location.pathname);
+          } catch { /* ignore */ }
+        }
       } else if (evtMatch) {
         setEventsInitialEventCode(evtMatch[1]);
         setActiveTabState('events');
@@ -669,7 +744,7 @@ export default function App() {
   // worker's version on startup and force one update + reload when stale.
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
-    const EXPECTED_SW_VERSION = 'jp-v14';
+    const EXPECTED_SW_VERSION = 'jp-v15';
     const CHECKED_KEY = `jp_sw_version_checked_${EXPECTED_SW_VERSION}`;
     const verifyServiceWorker = async () => {
       const controller = navigator.serviceWorker.controller;
@@ -1191,6 +1266,18 @@ export default function App() {
   };
 
   if (!isLoggedIn) {
+    if (sharedLinkGate) {
+      return (
+        <div className="min-h-[var(--app-vh,100dvh)] bg-[#FAF4F0] text-[#2D151E] flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
+          <SharedLinkAuthGate
+            label={sharedLinkGate.label}
+            onGoogleCredential={handleSharedGoogleCredential}
+            onExistingMemberSignIn={() => { setSharedLinkGate(null); setGuestBrowseView('home'); }}
+            error={sharedAuthError}
+          />
+        </div>
+      );
+    }
     return (
       <div className="min-h-[var(--app-vh,100dvh)] bg-[#FAF4F0] text-[#2D151E] flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
         {guestBrowseView === 'home' ? (
@@ -1960,6 +2047,13 @@ export default function App() {
           setActiveTab('profile');
         }}
       />
+
+      {needsProfileCompletion && (
+        <ProfileCompletionGate
+          currentUser={currentUser}
+          onCompleted={handleProfileCompletion}
+        />
+      )}
     </div>
   );
 }

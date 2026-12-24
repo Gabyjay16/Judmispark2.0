@@ -20,6 +20,7 @@ function messageReply(row) {
     voiceDuration: row.voice_duration != null ? Number(row.voice_duration) : undefined,
     isVoiceNote: Boolean(row.is_voice_note),
     replyTo: replyTo && replyTo.messageId ? replyTo : undefined,
+    read: Boolean(row.read_at),
     createdAt: row.created_at
   };
 }
@@ -106,6 +107,15 @@ export async function onRequestPost({ request, env }) {
     if (!thread) return json({ error: 'Conversation not found.' }, 404);
     if (!isParticipant(thread, session.app_user_id)) {
       return json({ error: 'You are not part of this conversation.' }, 403);
+    }
+
+    if (action === 'read') {
+      const now = new Date().toISOString();
+      await env.DB.prepare(
+        `UPDATE job_inquiry_messages SET read_at = ?
+          WHERE thread_id = ? AND sender_app_user_id <> ? AND read_at IS NULL`
+      ).bind(now, threadId, session.app_user_id).run();
+      return json({ ok: true });
     }
 
     if (action === 'delete') {

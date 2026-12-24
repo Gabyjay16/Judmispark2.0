@@ -89,6 +89,8 @@ export interface UserProfile {
   canSendBroadcasts?: boolean; // Delegated by Admin to send announcements
   canReviewKyc?: boolean; // Assigned by Admin to review KYC identity submissions
   discreteTalkNotifications?: boolean;
+  profileCompleted?: boolean;
+  googleSub?: string;
   registrationTier?: 'simple' | 'full';
   hasSeenDiscoverHints?: boolean;
   lastSeenAt?: string;
@@ -316,6 +318,7 @@ export interface EventChatMessage {
   imageUrl?: string;
   replyTo?: ChatReplyQuote;
   createdAt: string;
+  read?: boolean;
 }
 
 // LIFESTYLE & SOCIAL PAGES
@@ -432,6 +435,7 @@ export interface PageChatMessage {
   text: string;
   replyTo?: ChatReplyQuote;
   createdAt: string;
+  read?: boolean;
 }
 
 // JOBS & WORKER SERVICES
@@ -544,6 +548,7 @@ export interface JobInquiryMessage {
   isVoiceNote?: boolean;
   replyTo?: ChatReplyQuote;
   createdAt: string;
+  read?: boolean;
 }
 
 // TRAVEL RIDE-SHARING
@@ -647,6 +652,7 @@ export interface TripChatMessage {
   isVoiceNote?: boolean;
   replyTo?: ChatReplyQuote;
   createdAt: string;
+  read?: boolean;
 }
 
 // WALLET, ESCROW & SAVINGS
@@ -1025,6 +1031,7 @@ export interface AdminSupportMessage {
   readByAdmin?: boolean;
   readByUser?: boolean;
   createdAt: string;
+  read?: boolean;
 }
 
 // ADMIN BROADCASTS & LIVE ANALYTICS

@@ -9,6 +9,7 @@ import {
   readJson
 } from '../wallet/auth/_shared.js';
 import { profileForStorage } from '../wallet/auth/register.js';
+import { isAcceptedProfilePicture } from '../wallet/auth/_shared.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ISSUERS = new Set(['accounts.google.com', 'https://accounts.google.com']);
@@ -110,21 +111,26 @@ export async function onRequestPost({ request, env }) {
       profile.email = existing.email;
       profile.registrationTier = profile.registrationTier === 'full' ? 'full' : 'simple';
       if (!profile.googleSub) profile.googleSub = identity.sub;
+      // Google accounts must finish onboarding with an uploaded photo + town.
+      // Accounts that already satisfy this never see the gate again.
+      if (profile.profileCompleted !== true) {
+        const ready = isAcceptedProfilePicture(profile.profilePicture) &&
+          typeof profile.town === 'string' && profile.town.trim().length > 0;
+        profile.profileCompleted = ready;
+      }
 
       await env.DB.prepare(
         'UPDATE wallet_auth_users SET profile_json = ?, updated_at = ? WHERE account_id = ?'
       ).bind(JSON.stringify(profile), new Date().toISOString(), existing.account_id).run();
 
       const cookie = await createWalletSession(request, env, existing.account_id);
-      return json(
-        sessionReply(
-          { appUserId: existing.app_user_id, walletId: existing.wallet_id, publicEmail: existing.email },
-          profile,
-          false
-        ),
-        200,
-        { 'Set-Cookie': cookie }
+      const reply = sessionReply(
+        { appUserId: existing.app_user_id, walletId: existing.wallet_id, publicEmail: existing.email },
+        profile,
+        false
       );
+      reply.needsProfileCompletion = profile.profileCompleted !== true;
+      return json(reply, 200, { 'Set-Cookie': cookie });
     }
 
     const accountId = crypto.randomUUID();
@@ -145,12 +151,12 @@ export async function onRequestPost({ request, env }) {
         fullName: identity.fullName,
         email: identity.email,
         preferredLanguage: body.language === 'fr' ? 'fr' : 'en',
-        profilePicture: identity.picture,
-        photos: identity.picture ? [identity.picture] : [],
+        profilePicture: '',
+        photos: [],
         nationality: 'Cameroon',
         countryCode: 'CM',
         currency: 'XAF',
-        town: 'Bamenda',
+        town: '',
         bio: body.language === 'fr' ? 'Nouveau membre sur la plateforme.' : 'New community member.',
         interests: ['Networking', 'Travel'],
         relationshipIntention: 'Networking',
@@ -160,6 +166,7 @@ export async function onRequestPost({ request, env }) {
       { appUserId, walletId, publicEmail: identity.email, phoneDisplay: '' }
     );
     profile.googleSub = identity.sub;
+    profile.profileCompleted = false;
 
     const inserted = await env.DB.prepare(
       `INSERT INTO wallet_auth_users
@@ -184,7 +191,10 @@ export async function onRequestPost({ request, env }) {
 
     const cookie = await createWalletSession(request, env, accountId);
     return json(
-      sessionReply({ appUserId, walletId, publicEmail: identity.email }, profile, true),
+      {
+        ...sessionReply({ appUserId, walletId, publicEmail: identity.email }, profile, true),
+        needsProfileCompletion: true
+      },
       201,
       { 'Set-Cookie': cookie }
     );

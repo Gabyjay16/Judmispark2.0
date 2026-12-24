@@ -17,6 +17,7 @@ import {
   ReplyQuotePreview,
   SwipeToReplyBubble
 } from './SwipeToReplyBubble';
+import { MessageTicks } from './MessageTicks';
 import {
   Image as ImageIcon,
   Maximize2,
@@ -281,6 +282,9 @@ export const PlatformSupportChatModal: React.FC<PlatformSupportChatModalProps> =
                     )}
 
                     {msg.text && <p className="px-1 whitespace-pre-wrap">{msg.text}</p>}
+                    {msg.senderId === currentUser.id && (
+                      <MessageTicks read={Boolean(msg.readByAdmin || msg.readByUser)} />
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2 text-[10px] text-[#8A767E] mt-1 px-1">
