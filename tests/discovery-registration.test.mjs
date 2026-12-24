@@ -72,8 +72,8 @@ test('voice note is centered on profile views and discovery card', () => {
   assert.ok(pv.includes('flex flex-col items-center text-center'), 'own profile centers voice');
   assert.ok(pd.includes('justify-center flex-wrap'), 'profile detail centers voice header');
   assert.ok(
-    d.includes('<div className="flex-1 min-w-0 flex justify-center">'),
-    'discovery centers compact voice player'
+    d.includes('embedded={true}'),
+    'discovery uses the integrated voice intro player'
   );
   assert.ok(
     d.includes('{renderFollowPill(currentProfile)}'),
@@ -95,4 +95,16 @@ test('simple and Google users must upload a profile photo to complete full regis
   assert.ok(r.includes('setProfilePhotoUploaded(true)'), 'flag set only after successful upload');
   assert.ok(r.includes("profilePhotoUrl: existingUser.registrationTier === 'full'"),
     'no default/Google avatar prefill for simple/Google users');
+});
+
+test('voice introduction and Follow share one polished bar', () => {
+  const d = read('src/components/DiscoverView.tsx');
+  const a = read('src/components/AudioPlayer.tsx');
+  assert.ok(d.includes('Unified classy Voice Intro + Follow bar'), 'integrated voice bar');
+  assert.ok(a.includes('embedded?: boolean') && a.includes('audio-player-embedded'),
+    'embedded voice player variant');
+  assert.ok(d.includes('discover-follow-btn') && d.includes('h-6 w-px bg-[#E5D9D1]'),
+    'Follow pill sits on the right with a hairline divider');
+  assert.ok(d.includes('Not fully registered yet'),
+    'simple members carry a clear not-fully-registered hint');
 });

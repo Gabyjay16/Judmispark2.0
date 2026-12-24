@@ -665,7 +665,7 @@ export default function App() {
   // worker's version on startup and force one update + reload when stale.
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
-    const EXPECTED_SW_VERSION = 'jp-v9';
+    const EXPECTED_SW_VERSION = 'jp-v10';
     const CHECKED_KEY = `jp_sw_version_checked_${EXPECTED_SW_VERSION}`;
     const verifyServiceWorker = async () => {
       const controller = navigator.serviceWorker.controller;

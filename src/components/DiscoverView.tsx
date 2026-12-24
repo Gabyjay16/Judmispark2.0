@@ -846,7 +846,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 <div className="flex items-center gap-2.5 w-full rounded-2xl bg-[#FAF6F3] border border-[#ECE1D9] px-3 py-2 shadow-[0_1px_3px_rgba(45,21,30,0.04)]">
                   <div className="min-w-0 flex-1">
                     <p className="text-[11px] font-bold text-[#2D151E] truncate leading-tight">
-                      {txText('Simple profile', 'Profil simple')} · {currentProfile.town}
+                      {txText('Not fully registered yet', 'Pas encore inscrit complètement')} · {currentProfile.town}
                     </p>
                     <p className="text-[10px] text-[#8A767E] truncate leading-tight mt-0.5">
                       {txText('Voice intro not added yet', 'Intro vocale non ajoutée')}
