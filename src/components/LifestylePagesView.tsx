@@ -1421,14 +1421,14 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
   return (
     <div className="max-w-md md:max-w-2xl mx-auto w-full px-4 py-3 space-y-4 pb-24">
       {/* Top row: quick section pills; no heading so all four fit on one line */}
-      <div className="flex items-center gap-1.5 flex-wrap">
+      <div className="flex items-center gap-1 flex-nowrap overflow-x-auto">
           {onNavigate && (
               <button
                 type="button"
                 onClick={() => onNavigate('linkup')}
-                className="px-3 py-2 rounded-full bg-white hover:bg-[#F8EFEA] border border-[#E5D7CE] text-[#2D151E] text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer whitespace-nowrap shrink-0"
+                className="px-2.5 py-2 rounded-full bg-white hover:bg-[#F8EFEA] border border-[#E5D7CE] text-[#2D151E] text-[11px] font-bold flex items-center gap-1 shadow-2xs transition cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Zap size={13} className="text-[#F39C24]" />
+                <Zap size={12} className="text-[#F39C24]" />
                 <span>Link Up</span>
               </button>
           )}
@@ -1436,13 +1436,13 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSubTab('roommate')}
-                className={`px-3 py-2 rounded-full border text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`px-2.5 py-2 rounded-full border text-[11px] font-bold flex items-center gap-1 shadow-2xs transition cursor-pointer whitespace-nowrap shrink-0 ${
                   subTab === 'roommate'
                     ? 'bg-[#FF4A70] text-white border-[#FF4A70]'
                     : 'bg-white hover:bg-[#F8EFEA] border-[#E5D7CE] text-[#2D151E]'
                 }`}
               >
-                <Home size={13} className={subTab === 'roommate' ? 'text-white' : 'text-[#FF4A70]'} />
+                <Home size={12} className={subTab === 'roommate' ? 'text-white' : 'text-[#FF4A70]'} />
                 <span>{txText('Roommate', 'Colocataire')}</span>
               </button>
 
@@ -1451,18 +1451,18 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('travel')}
-                className="px-3 py-2 rounded-full bg-white hover:bg-[#F8EFEA] border border-[#E5D7CE] text-[#2D151E] text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer whitespace-nowrap shrink-0"
+                className="px-2.5 py-2 rounded-full bg-white hover:bg-[#F8EFEA] border border-[#E5D7CE] text-[#2D151E] text-[11px] font-bold flex items-center gap-1 shadow-2xs transition cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Car size={13} className="text-[#FF4A70]" />
+                <Car size={12} className="text-[#FF4A70]" />
                 <span>{txText('Travel', 'Trajets')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => onNavigate('talk')}
-                className="px-3 py-2 rounded-full bg-white hover:bg-[#F8EFEA] border border-[#E5D7CE] text-[#2D151E] text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer whitespace-nowrap shrink-0"
+                className="px-2.5 py-2 rounded-full bg-white hover:bg-[#F8EFEA] border border-[#E5D7CE] text-[#2D151E] text-[11px] font-bold flex items-center gap-1 shadow-2xs transition cursor-pointer whitespace-nowrap shrink-0"
               >
-                <MessageCircle size={13} className="text-[#FF4A70]" />
+                <MessageCircle size={12} className="text-[#FF4A70]" />
                 <span>Talk</span>
               </button>
             </>
