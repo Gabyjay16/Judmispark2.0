@@ -135,8 +135,13 @@ test('Roommate UI includes photo upload, amenity controls, prices, filters, chat
   const view = readFileSync(new URL('../src/components/RoommateView.tsx', import.meta.url), 'utf8');
   const lifestyle = readFileSync(new URL('../src/components/LifestylePagesView.tsx', import.meta.url), 'utf8');
   const types = readFileSync(new URL('../src/types.ts', import.meta.url), 'utf8');
-  assert.ok(lifestyle.includes("'roommate'") && lifestyle.includes('grid-cols-4'),
-    'Roommate is the 4th Lifestyle sub-tab');
+  assert.ok(lifestyle.includes("'roommate'") && !lifestyle.includes('Your circle'),
+    'Your circle heading is removed so top pills fit');
+  const linkUpAt = lifestyle.indexOf("onNavigate('linkup')");
+  const roommateAt = lifestyle.indexOf("setSubTab('roommate')");
+  const travelAt = lifestyle.indexOf("onNavigate('travel')");
+  assert.ok(linkUpAt > 0 && roommateAt > linkUpAt && travelAt > roommateAt,
+    'Roommate pill sits between Link Up and Travel');
   assert.ok(view.includes('Unlock for 500 CFA / 30 days') && view.includes('Renew 500'),
     '500 CFA manual 30-day paywall and renewal');
   assert.ok(view.includes('waterSupply') && view.includes('Constant water') && view.includes('Inconsistent water'),

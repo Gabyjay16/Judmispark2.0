@@ -1420,15 +1420,9 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
 
   return (
     <div className="max-w-md md:max-w-2xl mx-auto w-full px-4 py-3 space-y-4 pb-24">
-      {/* Top Row */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <h2 className="text-xl sm:text-2xl font-black tracking-tight text-[#2D151E] whitespace-nowrap">
-          {txText('Your circle', 'Votre cercle')}
-        </h2>
-
-        <div className="flex items-center gap-1.5 flex-wrap">
+      {/* Top row: quick section pills; no heading so all four fit on one line */}
+      <div className="flex items-center gap-1.5 flex-wrap">
           {onNavigate && (
-            <>
               <button
                 type="button"
                 onClick={() => onNavigate('linkup')}
@@ -1437,7 +1431,23 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
                 <Zap size={13} className="text-[#F39C24]" />
                 <span>Link Up</span>
               </button>
+          )}
 
+              <button
+                type="button"
+                onClick={() => setSubTab('roommate')}
+                className={`px-3 py-2 rounded-full border text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  subTab === 'roommate'
+                    ? 'bg-[#FF4A70] text-white border-[#FF4A70]'
+                    : 'bg-white hover:bg-[#F8EFEA] border-[#E5D7CE] text-[#2D151E]'
+                }`}
+              >
+                <Home size={13} className={subTab === 'roommate' ? 'text-white' : 'text-[#FF4A70]'} />
+                <span>{txText('Roommate', 'Colocataire')}</span>
+              </button>
+
+          {onNavigate && (
+            <>
               <button
                 type="button"
                 onClick={() => onNavigate('travel')}
@@ -1457,7 +1467,6 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
               </button>
             </>
           )}
-        </div>
       </div>
 
       {/* Search people & pages */}
@@ -1573,7 +1582,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
       </div>
 
       {/* Sub-tabs */}
-      <div className="grid grid-cols-4 gap-1 p-1 bg-[#F2E7DF] border border-[#E5D7CE] rounded-2xl text-xs font-bold">
+      <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#F2E7DF] border border-[#E5D7CE] rounded-2xl text-xs font-bold">
         <button
           type="button"
           onClick={() => setSubTab('feed')}
@@ -1603,16 +1612,6 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
         >
           <MessageCircle size={13} />
           <span>{txText('Page Chats', 'Chats Pages')} ({myThreads.length})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab('roommate')}
-          className={`py-2 rounded-xl transition cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
-            subTab === 'roommate' ? 'bg-white text-[#FF4A70] shadow-xs' : 'text-[#8A767E]'
-          }`}
-        >
-          <Home size={13} />
-          <span>{txText('Roommate', 'Colocataire')}</span>
         </button>
       </div>
 

@@ -1,6 +1,6 @@
 ﻿// Service Worker for JudmiSpark PWA & background notifications
 
-const CACHE_VERSION = 'jp-v12'; // bump on every fetch-strategy change or release
+const CACHE_VERSION = 'jp-v13'; // bump on every fetch-strategy change or release
 const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/sw.js',
   '/pwa-192x192.png', '/pwa-512x512.png', '/favicon.ico'];
 
