@@ -148,9 +148,19 @@ export async function onRequestGet({ request, env }) {
       // Keep the summary available when escrow tables have not been migrated yet.
     }
 
+    let chargesCfa = 0;
+    try {
+      const chargeTotals = await env.DB.prepare(
+        'SELECT COALESCE(SUM(amount_cfa), 0) AS charges_cfa FROM wallet_charges WHERE account_id = ?'
+      ).bind(session.account_id).first();
+      chargesCfa = Number(chargeTotals?.charges_cfa || 0);
+    } catch {
+      // Keep summary available when wallet_charges has not been migrated yet.
+    }
+
     const balanceCfa = Math.max(
       0,
-      confirmedTopupsCfa + escrowCreditsCfa + receivedTransfersCfa - sentTransfersCfa - withdrawnCfa - escrowHeldCfa
+      confirmedTopupsCfa + escrowCreditsCfa + receivedTransfersCfa - sentTransfersCfa - withdrawnCfa - escrowHeldCfa - chargesCfa
     );
 
     return json({
@@ -160,6 +170,7 @@ export async function onRequestGet({ request, env }) {
       receivedTransfersCfa,
       sentTransfersCfa,
       withdrawnCfa,
+      chargesCfa,
       withdrawnTodayCfa,
       escrowCreditsCfa,
       escrowLockedCfa,

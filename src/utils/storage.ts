@@ -262,6 +262,7 @@ class StorageManager {
   private adminMigrationDone = false;
   private supportMigrationDone = false;
   private syncingMessageIds: Set<string> = new Set();
+  private syncedChargeRefs: Set<string> = new Set();
   private serverWalletByUserId: Map<string, {
     walletId: string;
     confirmedTopupsCfa: number;
@@ -727,6 +728,7 @@ class StorageManager {
     this.memoryStore.delete(STORAGE_KEYS.CURRENT_USER);
     this.memoryStore.delete(STORAGE_KEYS.USERS);
     this.serverWalletByUserId.clear();
+    this.syncedChargeRefs.clear();
   }
 
   loginUserWithId(_userId: string): UserProfile | null {
@@ -2330,29 +2332,66 @@ class StorageManager {
     });
   }
 
+  // Persist a local in-app charge to the server ledger so phone and PC agree.
+  // Idempotent by reference; failures are swallowed so offline use still works
+  // and syncLocalWalletCharges() retries on the next refresh.
+  async postWalletCharge(kind: string, amountCfa: number, reference: string): Promise<boolean> {
+    try {
+      const response = await fetch('/api/wallet/charges', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind, amountCfa, reference })
+      });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  // Uploads legacy device-only purchases made before server charge recording
+  // existed (e.g. 500 CFA travel access + 25 CFA online-alert bell), then the
+  // caller re-fetches /api/wallet/summary to converge both devices.
+  async syncLocalWalletCharges(): Promise<boolean> {
+    const charges = this.getTransactions().filter(
+      (tx) => tx.status === 'COMPLETED' &&
+        tx.transactionType === 'PAYMENT' &&
+        typeof tx.reference === 'string' &&
+        (tx.reference.startsWith('TRAVACCESS-') ||
+         tx.reference.startsWith('ONLINEALERT-') ||
+         tx.reference.startsWith('JALERT-'))
+    );
+    let synced = false;
+    for (const tx of charges) {
+      const kind = tx.reference.startsWith('TRAVACCESS-')
+        ? 'travel_request_access'
+        : tx.reference.startsWith('ONLINEALERT-')
+        ? 'online_alert'
+        : 'job_alert';
+      if (this.syncedChargeRefs.has(tx.reference)) continue;
+      const amountCfa = Math.max(1, Math.round(this.resolveTxCfa(tx)));
+      if (await this.postWalletCharge(kind, amountCfa, tx.reference)) {
+        this.syncedChargeRefs.add(tx.reference);
+        synced = true;
+      }
+    }
+    return synced;
+  }
+
   // Calculate current wallet balance in canonical CFA from server ledger + local wallet activity
   calculateCfaBalance(userId: string): number {
     const serverSnapshot = this.serverWalletByUserId.get(userId);
+    // Once the server ledger is loaded it is the single source of truth.
+    // Device-local transaction mirrors (including PAYMENT charges, escrows,
+    // withdrawals and transfers) must never be applied on top of it ? that
+    // made the phone subtract purchases the PC never knew about (600 vs 75).
+    if (serverSnapshot) return Math.max(0, serverSnapshot.balanceCfa);
     const txs = this.getTransactions();
-    let cfa = serverSnapshot ? serverSnapshot.balanceCfa : 0;
+    let cfa = 0;
     for (const tx of txs) {
       if (tx.status !== 'COMPLETED') continue;
       if (tx.transactionType === 'DEPOSIT' && tx.provider === 'FAPSHI') continue;
-      // The server snapshot is authoritative for all server-settled wallet
-      // activity (top-ups, transfers, gifts, Fapshi payouts, escrows, refunds,
-      // and admin adjustments). Skipping all local mirrors of those prevents
-      // stale device-only entries from trapping a phone or PC on an old balance.
-      if (serverSnapshot && (
-        tx.transactionType === 'DEPOSIT' ||
-        tx.transactionType === 'WITHDRAWAL' ||
-        tx.transactionType === 'TRANSFER' ||
-        tx.transactionType === 'GIFT' ||
-        tx.transactionType === 'ESCROW_HOLD' ||
-        tx.transactionType === 'ESCROW_RELEASE' ||
-        tx.transactionType === 'REFUND' ||
-        tx.transactionType === 'ADMIN_ADJUSTMENT'
-      )) continue;
-      if (serverSnapshot?.transferIds.has(tx.id)) continue;
       const amt = this.resolveTxCfa(tx);
       if ((tx.transactionType === 'DEPOSIT' || tx.transactionType === 'REFUND' || tx.transactionType === 'ESCROW_RELEASE' || tx.transactionType === 'SAVINGS_WITHDRAWAL') && tx.userId === userId) {
         cfa += amt;
@@ -2766,7 +2805,9 @@ class StorageManager {
         }
       }
     }
-    const lockedEscrowCfa = this.calculateLockedEscrowCfa(userId);
+    // Local escrow mirrors are also included in the server ledger; only apply
+    // them in offline/local-only mode to avoid double deductions.
+    const lockedEscrowCfa = serverSnapshot ? 0 : this.calculateLockedEscrowCfa(userId);
     return Math.max(0, totalCfa - pendingWithdrawalCfa - lockedEscrowCfa);
   }
 
@@ -5498,7 +5539,7 @@ class StorageManager {
     );
   }
 
-  purchaseTravelRequestAccess(userId: string, walletId: string): { ok: boolean; message: string } {
+  async purchaseTravelRequestAccess(userId: string, walletId: string): Promise<{ ok: boolean; message: string }> {
     if (this.hasTravelRequestAccess(userId)) return { ok: true, message: 'Access already active.' };
     if (this.calculateAvailableBalanceCfa(userId) < 500) {
       return { ok: false, message: 'You need at least 500 CFA in your wallet.' };
@@ -5513,6 +5554,8 @@ class StorageManager {
       expiresAt,
       createdAt: now.toISOString()
     };
+    const reference = `TRAVACCESS-${weekStart}`;
+    await this.postWalletCharge('travel_request_access', 500, reference);
     this.addTransaction({
       id: `tx_trav_access_${Date.now()}`,
       walletId,
@@ -5521,7 +5564,7 @@ class StorageManager {
       sparks: 1,
       cfaAmount: 500,
       provider: 'INTERNAL',
-      reference: `TRAVACCESS-${weekStart}`,
+      reference,
       status: 'COMPLETED',
       createdAt: now.toISOString()
     });
@@ -5555,7 +5598,7 @@ class StorageManager {
   }
 
   // Pay 25 CFA for a 7-day pass enabling online-alert bells on all chats.
-  purchaseOnlineAlertAccess(userId: string, walletId: string): { ok: boolean; message: string } {
+  async purchaseOnlineAlertAccess(userId: string, walletId: string): Promise<{ ok: boolean; message: string }> {
     if (this.hasOnlineAlertAccess(userId)) return { ok: true, message: 'Online alerts already active.' };
     if (this.calculateAvailableBalanceCfa(userId) < 25) {
       return { ok: false, message: 'You need at least 25 CFA in your wallet.' };
@@ -5571,6 +5614,8 @@ class StorageManager {
       feePaidCfa: 25,
       watchedUserIds: []
     };
+    const reference = `ONLINEALERT-${weekStart}`;
+    await this.postWalletCharge('online_alert', 25, reference);
     this.addTransaction({
       id: `tx_online_alert_${Date.now()}`,
       walletId,
@@ -5579,7 +5624,7 @@ class StorageManager {
       sparks: 0,
       cfaAmount: 25,
       provider: 'INTERNAL',
-      reference: `ONLINEALERT-${weekStart}`,
+      reference,
       status: 'COMPLETED',
       note: 'Online alerts: 25 CFA / 7 days',
       createdAt: now.toISOString()

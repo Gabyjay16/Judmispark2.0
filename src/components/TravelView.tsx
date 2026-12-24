@@ -319,9 +319,9 @@ export const TravelView: React.FC<TravelViewProps> = ({
     });
   };
 
-  const handleUnlockRequestAccess = () => {
+  const handleUnlockRequestAccess = async () => {
     if (!requireSimpleAccess()) return;
-    const result = storage.purchaseTravelRequestAccess(currentUser.id, currentUser.walletId);
+    const result = await storage.purchaseTravelRequestAccess(currentUser.id, currentUser.walletId);
     setHasRequestAccess(storage.hasTravelRequestAccess(currentUser.id));
     onRefreshUser?.();
     setFeedback({ type: result.ok ? 'success' : 'error', message: result.message });

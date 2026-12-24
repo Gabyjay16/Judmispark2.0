@@ -77,9 +77,9 @@ export const MatchView: React.FC<MatchViewProps> = ({
     setWatchedBells(new Set(storage.getOnlineAlertAccessForUser(currentUser.id)?.watchedUserIds || []));
   };
 
-  const handlePayOnlineBellIntro = () => {
+  const handlePayOnlineBellIntro = async () => {
     const target = onlineBellIntroUser;
-    const result = storage.purchaseOnlineAlertAccess(currentUser.id, currentUser.walletId);
+    const result = await storage.purchaseOnlineAlertAccess(currentUser.id, currentUser.walletId);
     if (!result.ok) {
       setToastMessage(result.message);
       return;
@@ -101,7 +101,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
     );
   };
 
-  const handleToggleOnlineBell = (user: UserProfile) => {
+  const handleToggleOnlineBell = async (user: UserProfile) => {
     if (!storage.hasOnlineAlertAccess(currentUser.id)) {
       let seenIntro = false;
       try { seenIntro = localStorage.getItem(bellIntroKey) === '1'; } catch { /* ignore */ }
@@ -111,7 +111,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
         return;
       }
       // Pass expired but they already know how it works: renew, then watch them.
-      const renewed = storage.purchaseOnlineAlertAccess(currentUser.id, currentUser.walletId);
+      const renewed = await storage.purchaseOnlineAlertAccess(currentUser.id, currentUser.walletId);
       if (!renewed.ok) {
         setToastMessage(renewed.message);
         return;
