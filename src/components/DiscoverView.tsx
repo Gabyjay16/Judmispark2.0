@@ -224,10 +224,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           dismissOnboardingHints();
           void handleToggleFollow(profile);
         }}
-        className={`px-2.5 py-1.5 rounded-full text-[11px] font-extrabold flex items-center gap-1 shrink-0 transition active:scale-95 cursor-pointer disabled:opacity-60 ${
+        className={`px-3.5 py-1.5 rounded-full text-[11px] font-semibold tracking-wide flex items-center gap-1.5 shrink-0 transition-all active:scale-95 cursor-pointer disabled:opacity-60 ${
           isFollowing
-            ? 'bg-[#FAF4F0] border border-[#E5D7CE] text-[#2D151E] hover:bg-[#F2E7DF]'
-            : 'bg-[#2D151E] text-white hover:bg-black shadow-sm'
+            ? 'bg-[#FF4A70]/10 border border-[#FF4A70]/25 text-[#C93355] hover:bg-[#FF4A70]/15'
+            : 'bg-[#2D151E] text-white border border-[#2D151E] hover:bg-[#3F202C] shadow-[0_2px_6px_rgba(45,21,30,0.18)]'
         }`}
         title={isFollowing ? txText('Unfollow', 'Ne plus suivre') : txText('Follow', 'Suivre')}
       >
@@ -639,7 +639,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   }, [filters, lang]);
 
   return (
-    <div id="discover-container" className="max-w-md mx-auto w-full px-3 pt-1 pb-2 h-[calc(var(--app-vh,100dvh)-14rem)] sm:h-[calc(var(--app-vh,100dvh)-8.5rem)] overflow-hidden flex flex-col justify-start">
+    <div id="discover-container" className="max-w-md mx-auto w-full px-3 pt-1 pb-2 h-[calc(var(--app-vh,100dvh)-12.5rem)] sm:h-[calc(var(--app-vh,100dvh)-7.5rem)] overflow-hidden flex flex-col justify-start">
       {/* FILTER & ALGORITHM MODAL */}
       <DiscoverFilterModal
         isOpen={isFilterModalOpen}
@@ -796,8 +796,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               <>
             {/* Voice Introduction + Follow share one line: the player stays
                 centred and the Follow pill is pinned to the right edge. */}
-            <div className="flex items-center gap-2 w-full flex-nowrap">
-              <div className="flex-1 min-w-0 flex justify-center">
+            <div className="flex items-center justify-between gap-2 w-full rounded-full bg-[#FAF4F0] border border-[#EAE0D8] p-1 pl-1.5 shadow-[0_1px_2px_rgba(45,21,30,0.04)]">
+              <div className="flex-1 min-w-0 flex items-center justify-start">
                 <AudioPlayer
                   audioUrl={currentProfile.registrationVoiceUrl}
                   duration={currentProfile.registrationVoiceDuration || 4}
@@ -845,21 +845,21 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               </>
             ) : (
               <>
-                <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 space-y-1">
-                  <p className="text-[11px] font-bold text-amber-900">
+                <div className="flex items-center justify-between gap-2 w-full rounded-full bg-amber-50 border border-amber-200 p-1 pl-3 shadow-[0_1px_2px_rgba(45,21,30,0.04)]">
+                  <div className="min-w-0 flex-1 truncate text-[10px] text-amber-900"><span className="font-bold">
                     {txText('Not fully registered yet', 'Pas encore inscrit complètement')}
-                  </p>
-                  <p className="text-[10px] text-amber-800 leading-relaxed">
+                  </span>
+                  <span className="text-amber-800"> · 
                     {txText(
                       'This person has not completed full registration yet, so their voice introduction and other details are not available. You can still like their profile.',
                       'Cette personne n’a pas encore terminé son inscription complète, donc sa présentation vocale et les autres détails ne sont pas disponibles. Vous pouvez toujours aimer son profil.'
                     )}
-                  </p>
-                  <p className="text-[10px] font-semibold text-[#8A767E]">
+                  </span>
+                  <span className="font-semibold text-[#8A767E]"> · 
                     📍 {currentProfile.town}
-                  </p>
+                  </span>
                 </div>
-                <div className="flex items-center justify-end w-full">
+                
                   {renderFollowPill(currentProfile)}
                 </div>
               </>
