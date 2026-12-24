@@ -1,6 +1,7 @@
 import { getWalletSession, json, readJson } from './auth/_shared.js';
+import { ROOMMATE_PASS_CFA } from './_roommate_access.js';
 
-const KNOWN_KINDS = new Set(['travel_request_access', 'online_alert', 'job_alert']);
+const KNOWN_KINDS = new Set(['travel_request_access', 'online_alert', 'job_alert', 'roommate_access']);
 
 // Records a device-initiated in-app purchase in D1 so every device sees the
 // same wallet balance. Idempotent by (account_id, reference) — a retry or a
@@ -27,6 +28,9 @@ export async function onRequestPost({ request, env }) {
   }
   if (kind === 'online_alert' && amountCfa !== 25) {
     return json({ error: 'Online alerts cost 25 CFA.' }, 400);
+  }
+  if (kind === 'roommate_access' && amountCfa !== ROOMMATE_PASS_CFA) {
+    return json({ error: 'Roommate access costs 500 CFA per month.' }, 400);
   }
 
   try {

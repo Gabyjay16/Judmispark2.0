@@ -1,6 +1,7 @@
 import { getWalletSession, isSameOrigin, json, readJson } from '../wallet/auth/_shared.js';
 import { parseJsonObject, validatePayloadObject } from '../community/_shared.js';
 import { COLLECTIONS, ITEM_ID_PATTERN } from './_shared.js';
+import { getRoommateAccessExpiry } from '../wallet/_roommate_access.js';
 
 function collectionConfig(name) {
   return COLLECTIONS[name] || null;
@@ -37,6 +38,9 @@ export async function onRequestGet({ request, env, params }) {
   const name = params?.name || '';
   const config = collectionConfig(name);
   if (!config) return json({ error: 'Unknown collection.' }, 404);
+  if (name === 'roommate_listings' && !(await getRoommateAccessExpiry(env, session.account_id))) {
+    return json({ error: 'Roommate access requires a 500 CFA monthly pass.', code: 'ROOMMATE_PASS_REQUIRED' }, 402);
+  }
 
   try {
     const url = new URL(request.url);
@@ -191,6 +195,9 @@ export async function onRequestPost({ request, env, params }) {
   const name = params?.name || '';
   const config = collectionConfig(name);
   if (!config) return json({ error: 'Unknown collection.' }, 404);
+  if (name === 'roommate_listings' && !(await getRoommateAccessExpiry(env, session.account_id))) {
+    return json({ error: 'Roommate access requires a 500 CFA monthly pass.', code: 'ROOMMATE_PASS_REQUIRED' }, 402);
+  }
 
   const parsed = await readJson(request, 65_536);
   if (parsed.error) return json({ error: parsed.error }, 400);
@@ -289,6 +296,9 @@ export async function onRequestDelete({ request, env, params }) {
   const name = params?.name || '';
   const config = collectionConfig(name);
   if (!config) return json({ error: 'Unknown collection.' }, 404);
+  if (name === 'roommate_listings' && !(await getRoommateAccessExpiry(env, session.account_id))) {
+    return json({ error: 'Roommate access requires a 500 CFA monthly pass.', code: 'ROOMMATE_PASS_REQUIRED' }, 402);
+  }
 
   const parsed = await readJson(request, 8_192);
   if (parsed.error) return json({ error: parsed.error }, 400);

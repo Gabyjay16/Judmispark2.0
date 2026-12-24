@@ -1,4 +1,5 @@
 import { getWalletSession, json } from './auth/_shared.js';
+import { getRoommateAccessExpiry } from './_roommate_access.js';
 
 function parseDisplayName(profileJson, fallback) {
   try {
@@ -163,8 +164,11 @@ export async function onRequestGet({ request, env }) {
       confirmedTopupsCfa + escrowCreditsCfa + receivedTransfersCfa - sentTransfersCfa - withdrawnCfa - escrowHeldCfa - chargesCfa
     );
 
+    const roommateAccessExpiresAt = await getRoommateAccessExpiry(env, session.account_id);
+
     return json({
       walletId: session.wallet_id,
+      roommateAccessExpiresAt,
       confirmedTopupsCfa,
       confirmedTopupCount: Number(totals?.confirmed_topup_count || 0),
       receivedTransfersCfa,

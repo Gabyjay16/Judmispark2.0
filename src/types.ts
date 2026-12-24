@@ -736,6 +736,28 @@ export interface OnlineAlertAccess {
   expiryWarnedAt?: string;
 }
 
+// A room owner posting for a roommate in the Lifestyle > Roommate section.
+export interface RoommateListing {
+  id: string;
+  ownerId: string;
+  ownerName: string;
+  ownerPhoto: string;
+  seekingGender: 'male' | 'female' | 'any';
+  photos: string[];
+  waterSupply: 'constant' | 'inconsistent';
+  motorable: boolean;
+  fenced: boolean;
+  hasLight: boolean;
+  yearlyRentCfa: number;
+  roommateYearlyCfa: number;
+  town: string;
+  quarter: string;
+  description?: string;
+  roomsAvailable?: number;
+  status: 'open' | 'filled';
+  createdAt: string;
+}
+
 export interface EscrowContract {
   id: string;
   clientId: string;
@@ -1115,6 +1137,7 @@ export interface InAppNotification {
     | 'travel_route_alert'
     | 'online_alert'
     | 'online_alert_expiry'
+    | 'roommate_access'
     | 'job_inquiry'
     | 'job_alert'
     | 'saved_listing_alert'

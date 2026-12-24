@@ -16,6 +16,7 @@ import { useTranslation } from '../utils/i18n';
 import { realtime } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
 import { PresenceBadge } from './PresenceBadge';
+import { RoommateView } from './RoommateView';
 import { CAMEROON_TOWN_NAMES } from '../utils/cameroonTowns';
 import {
   SwipeToReplyBubble,
@@ -50,7 +51,8 @@ import {
   Globe,
   Flag,
   ShieldCheck,
-  Building2
+  Building2,
+  Home
 } from 'lucide-react';
 
 interface LifestylePagesViewProps {
@@ -59,6 +61,10 @@ interface LifestylePagesViewProps {
   onNavigate?: (tab: 'linkup' | 'travel' | 'talk' | 'jobs' | 'events') => void;
   onOpenKYC?: () => void;
   onDiscover?: () => void;
+  balanceCfa?: number;
+  onPurchaseRoommateAccess?: () => Promise<{ ok: boolean; message: string }>;
+  onOpenChatWithUser?: (ownerId: string, initialMessage?: string) => void;
+  onRefreshBalance?: () => void;
 }
 
 export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
@@ -66,11 +72,15 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
   onOpenProfile,
   onNavigate,
   onOpenKYC,
-  onDiscover
+  onDiscover,
+  balanceCfa = 0,
+  onPurchaseRoommateAccess,
+  onOpenChatWithUser,
+  onRefreshBalance
 }) => {
   const { lang } = useTranslation();
   const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
-  const [subTab, setSubTab] = useState<'feed' | 'pages' | 'page_chats'>('feed');
+  const [subTab, setSubTab] = useState<'feed' | 'pages' | 'page_chats' | 'roommate'>('feed');
   const [searchPeopleQuery, setSearchPeopleQuery] = useState('');
 
   const [followedIds, setFollowedIds] = useState<string[]>(storage.getFollowedUserIds(currentUser.id));
@@ -1563,7 +1573,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
       </div>
 
       {/* Sub-tabs */}
-      <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#F2E7DF] border border-[#E5D7CE] rounded-2xl text-xs font-bold">
+      <div className="grid grid-cols-4 gap-1 p-1 bg-[#F2E7DF] border border-[#E5D7CE] rounded-2xl text-xs font-bold">
         <button
           type="button"
           onClick={() => setSubTab('feed')}
@@ -1594,7 +1604,28 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
           <MessageCircle size={13} />
           <span>{txText('Page Chats', 'Chats Pages')} ({myThreads.length})</span>
         </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('roommate')}
+          className={`py-2 rounded-xl transition cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+            subTab === 'roommate' ? 'bg-white text-[#FF4A70] shadow-xs' : 'text-[#8A767E]'
+          }`}
+        >
+          <Home size={13} />
+          <span>{txText('Roommate', 'Colocataire')}</span>
+        </button>
       </div>
+
+      {subTab === 'roommate' && onPurchaseRoommateAccess && onOpenChatWithUser && (
+        <RoommateView
+          currentUser={currentUser}
+          balanceCfa={balanceCfa}
+          onPurchaseAccess={onPurchaseRoommateAccess}
+          onOpenChatWithUser={onOpenChatWithUser}
+          onOpenProfile={onOpenProfile}
+          onRefreshBalance={onRefreshBalance}
+        />
+      )}
 
       {/* Following · 24h feed: only people the viewer follows, with their
           active 24h moments. */}

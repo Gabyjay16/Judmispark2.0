@@ -17,7 +17,8 @@ export const COLLECTIONS = {
   ads: { ownerField: 'createdBy' },
   savings_vaults: { ownerField: 'userId', mineOnly: true },
   joint_savings_vaults: { ownerField: 'creatorId' },
-  scheduled_allowances: { ownerField: 'gifterId' }
+  scheduled_allowances: { ownerField: 'gifterId' },
+  roommate_listings: { ownerField: 'ownerId' }
 };
 
 export const ITEM_ID_PATTERN = /^[A-Za-z0-9_-]{1,160}$/;

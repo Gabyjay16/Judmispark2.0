@@ -35,6 +35,7 @@ import {
   TravelRide,
   TravelRequest,
   TravelRequestAccess,
+  RoommateListing,
   OnlineAlertAccess,
   RideBooking,
   TripChatMessage,
@@ -109,6 +110,7 @@ const STORAGE_KEYS = {
   TRAVEL_RIDES: 'judmispark_travel_rides',
   TRAVEL_REQUESTS: 'judmispark_travel_requests',
   TRAVEL_REQUEST_ACCESS: 'judmispark_travel_request_access',
+  ROOMMATE_LISTINGS: 'judmispark_roommate_listings',
   ONLINE_ALERT_ACCESS: 'judmispark_online_alert_access',
   TRAVEL_REVIEWS: 'judmispark_travel_reviews',
   PASSENGER_RATINGS: 'judmispark_passenger_ratings',
@@ -270,6 +272,7 @@ class StorageManager {
     sentTransfersCfa: number;
     balanceCfa: number;
     transferIds: Set<string>;
+    roommateAccessExpiresAt?: string | null;
   }> = new Map();
 
   constructor() {
@@ -1659,7 +1662,8 @@ class StorageManager {
       { name: 'ads', key: STORAGE_KEYS.ADS, ownerField: 'createdBy', involvesMe: () => this.getCurrentUser()?.role === 'admin' || this.getCurrentUser()?.canSendBroadcasts === true },
       { name: 'savings_vaults', key: STORAGE_KEYS.SAVINGS, ownerField: 'userId' },
       { name: 'joint_savings_vaults', key: STORAGE_KEYS.JOINT_SAVINGS, ownerField: 'creatorId', involvesMe: (item, me) => item.creatorId === me || item.partnerId === me || (Array.isArray(item.memberIds) && item.memberIds.includes(me)) },
-      { name: 'scheduled_allowances', key: STORAGE_KEYS.SCHEDULED_ALLOWANCES, ownerField: 'gifterId', involvesMe: (item, me) => item.gifterId === me || item.recipientId === me }
+      { name: 'scheduled_allowances', key: STORAGE_KEYS.SCHEDULED_ALLOWANCES, ownerField: 'gifterId', involvesMe: (item, me) => item.gifterId === me || item.recipientId === me },
+      { name: 'roommate_listings', key: STORAGE_KEYS.ROOMMATE_LISTINGS, ownerField: 'ownerId' }
     ];
   }
 
@@ -2328,8 +2332,26 @@ class StorageManager {
       receivedTransfersCfa,
       sentTransfersCfa,
       balanceCfa,
-      transferIds
+      transferIds,
+      roommateAccessExpiresAt: (summary as any).roommateAccessExpiresAt || null
     });
+  }
+
+  getRoommateAccessExpiresAt(): string | null {
+    const me = this.getCurrentUser()?.id;
+    const expiry = me ? this.serverWalletByUserId.get(me)?.roommateAccessExpiresAt : null;
+    if (!expiry) return null;
+    return new Date(expiry).getTime() > Date.now() ? expiry : null;
+  }
+
+  getRoommateListings(): RoommateListing[] {
+    return this.getItem<RoommateListing[]>(STORAGE_KEYS.ROOMMATE_LISTINGS, []);
+  }
+
+  setRoommateListings(listings: RoommateListing[]): void {
+    const before = this.getRoommateListings();
+    this.setItem(STORAGE_KEYS.ROOMMATE_LISTINGS, listings);
+    this.syncCollectionDiff('roommate_listings', before, listings, 'ownerId');
   }
 
   // Persist a local in-app charge to the server ledger so phone and PC agree.
@@ -2360,7 +2382,8 @@ class StorageManager {
         typeof tx.reference === 'string' &&
         (tx.reference.startsWith('TRAVACCESS-') ||
          tx.reference.startsWith('ONLINEALERT-') ||
-         tx.reference.startsWith('JALERT-'))
+         tx.reference.startsWith('JALERT-') ||
+         tx.reference.startsWith('ROOMACCESS-'))
     );
     let synced = false;
     for (const tx of charges) {
@@ -2368,6 +2391,8 @@ class StorageManager {
         ? 'travel_request_access'
         : tx.reference.startsWith('ONLINEALERT-')
         ? 'online_alert'
+        : tx.reference.startsWith('ROOMACCESS-')
+        ? 'roommate_access'
         : 'job_alert';
       if (this.syncedChargeRefs.has(tx.reference)) continue;
       const amountCfa = Math.max(1, Math.round(this.resolveTxCfa(tx)));
@@ -5633,6 +5658,38 @@ class StorageManager {
     this.setItem(STORAGE_KEYS.ONLINE_ALERT_ACCESS, [access, ...before]);
     this.syncCollectionDiff('online_alert_access', before, [access, ...before], 'userId');
     return { ok: true, message: 'Online alerts enabled for 7 days.' };
+  }
+
+  // Manual 30-day Roommate access pass (500 CFA / month), recorded in the
+  // server wallet ledger so phone and PC always show the same access state.
+  async purchaseRoommateAccess(user: UserProfile): Promise<{ ok: boolean; message: string }> {
+    if (this.getRoommateAccessExpiresAt()) {
+      return { ok: true, message: 'Roommate access is already active.' };
+    }
+    if (this.calculateAvailableBalanceCfa(user.id) < 500) {
+      return { ok: false, message: 'You need at least 500 CFA in your wallet.' };
+    }
+    const reference = `ROOMACCESS-${Date.now()}`;
+    const saved = await this.postWalletCharge('roommate_access', 500, reference);
+    this.addTransaction({
+      id: `tx_roommate_access_${Date.now()}`,
+      walletId: user.walletId,
+      userId: user.id,
+      transactionType: 'PAYMENT',
+      sparks: 1,
+      cfaAmount: 500,
+      provider: 'INTERNAL',
+      reference,
+      status: 'COMPLETED',
+      note: 'Roommate access: 500 CFA / 30 days',
+      createdAt: new Date().toISOString()
+    });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('judmispark_storage_hydrated'));
+    }
+    return saved
+      ? { ok: true, message: 'Roommate access unlocked for 30 days.' }
+      : { ok: true, message: 'Roommate access unlocked (will sync when back online).' };
   }
 
   // Toggle a bell for one contact. Requires an active (paid, unexpired) pass.
