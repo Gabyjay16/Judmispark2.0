@@ -10,6 +10,7 @@ import {
   readJson,
   sha256Hex
 } from './_shared.js';
+import { creditReferralForNewMember } from '../../referrals/_shared.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PASSWORD_ITERATIONS = MAX_PASSWORD_ITERATIONS;
@@ -205,6 +206,11 @@ export async function onRequestPost({ request, env }) {
       profile.username
     ).run();
     if (!inserted.success) return json({ error: 'Unable to create your account.' }, 503);
+
+    // Credit the referrer 150 CFA in their separate referral balance.
+    await creditReferralForNewMember(
+      env, source.referralCode ?? body.referralCode, appUserId, submittedName
+    ).catch(() => undefined);
 
     stage = 'session_insert';
     const cookie = await createWalletSession(request, env, accountId);

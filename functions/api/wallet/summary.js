@@ -92,13 +92,14 @@ export async function onRequestGet({ request, env }) {
           `SELECT COALESCE(SUM(amount_cfa), 0) AS withdrawn_cfa,
                   COALESCE(SUM(CASE WHEN created_at >= ? THEN amount_cfa ELSE 0 END), 0) AS withdrawn_today_cfa
              FROM fapshi_payouts
-            WHERE account_id = ? AND status NOT IN ('FAILED', 'CREATE_FAILED')`
+            WHERE account_id = ? AND status NOT IN ('FAILED', 'CREATE_FAILED')
+              AND (source IS NULL OR source = 'wallet')`
         ).bind(dayStart.toISOString(), session.account_id).first(),
         env.DB.prepare(
           `SELECT id, trans_id, amount_cfa, fee_cfa, net_cfa, phone, medium,
                   recipient_name, status, created_at, confirmed_at, failed_at
              FROM fapshi_payouts
-            WHERE account_id = ?
+            WHERE account_id = ? AND (source IS NULL OR source = 'wallet')
             ORDER BY created_at DESC
             LIMIT 25`
         ).bind(session.account_id).all()

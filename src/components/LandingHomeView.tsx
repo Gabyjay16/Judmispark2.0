@@ -66,7 +66,7 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential, language: lang })
+        body: JSON.stringify({ credential, language: lang, referralCode: new URLSearchParams(window.location.search).get('ref') || '' })
       });
       const data = await response.json().catch(() => ({}));
       const user = data?.user as UserProfile | undefined;

@@ -520,7 +520,7 @@ export default function App() {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential, language: lang })
+        body: JSON.stringify({ credential, language: lang, referralCode: new URLSearchParams(window.location.search).get('ref') || '' })
       });
       const data = await response.json().catch(() => ({}));
       const user = data?.user as UserProfile | undefined;
@@ -551,6 +551,20 @@ export default function App() {
       window.location.replace(pendingShareHrefRef.current);
     }
   };
+
+  // Show the 150 CFA referral popup once right after a new member registers,
+  // only while the admin has the referral payment program switched on.
+  useEffect(() => {
+    if (!isLoggedIn || currentUser.id === GUEST_VIEW_USER.id) return;
+    if (storage.hasUserSeenReferralPromo(currentUser.id)) return;
+    const created = new Date(currentUser.createdAt || 0).getTime();
+    if (!created || Date.now() - created > 15 * 60 * 1000) return;
+    storage.markUserSeenReferralPromo(currentUser.id);
+    void fetch('/api/referrals', { credentials: 'same-origin', cache: 'no-store' })
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => { if (data?.enabled === true) setIsReferralPromoOpen(true); })
+      .catch(() => undefined);
+  }, [isLoggedIn, currentUser.id]);
 
   const logoutFromServer = async () => {
     try {
@@ -744,7 +758,7 @@ export default function App() {
   // worker's version on startup and force one update + reload when stale.
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
-    const EXPECTED_SW_VERSION = 'jp-v15';
+    const EXPECTED_SW_VERSION = 'jp-v16';
     const CHECKED_KEY = `jp_sw_version_checked_${EXPECTED_SW_VERSION}`;
     const verifyServiceWorker = async () => {
       const controller = navigator.serviceWorker.controller;

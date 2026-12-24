@@ -5,15 +5,13 @@ import {
   MIN_WITHDRAWAL_CFA,
   checkPayoutInitiationLimit,
   fapshiJson,
-  fapshiPayoutBaseUrl,
   fapshiPayoutEnabled,
   normalizePayoutMedium,
   normalizePayoutPhone,
   payoutFeeCfa,
-  payoutProviderHeaders,
   payoutReply
 } from '../_shared.js';
-import { getFloat, notifyAdminsFloatLow, queueMessage } from '../_payout_queue.js';
+import { dispatchFapshiPayout } from '../_dispatch_payout.js';
 
 const REQUEST_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -94,7 +92,7 @@ export async function onRequestPost({ request, env }) {
          COALESCE((SELECT SUM(amount_cfa) FROM wallet_ledger WHERE account_id = ? AND entry_type = 'TOPUP'), 0)
          + COALESCE((SELECT SUM(amount_cfa) FROM wallet_transfers WHERE recipient_account_id = ?), 0)
          - COALESCE((SELECT SUM(amount_cfa) FROM wallet_transfers WHERE sender_account_id = ?), 0)
-         - COALESCE((SELECT SUM(amount_cfa) FROM fapshi_payouts WHERE account_id = ? AND status NOT IN ('FAILED', 'CREATE_FAILED')), 0)
+         - COALESCE((SELECT SUM(amount_cfa) FROM fapshi_payouts WHERE account_id = ? AND status NOT IN ('FAILED', 'CREATE_FAILED') AND (source IS NULL OR source = 'wallet')), 0)
        ) >= ?`
     ).bind(
       payoutId,
@@ -122,115 +120,10 @@ export async function onRequestPost({ request, env }) {
       return fapshiJson({ error: 'Insufficient confirmed wallet balance for this withdrawal.' }, 400);
     }
 
-    // If the admin-managed payout float cannot cover this withdrawal, keep the
-    // request as PROCESSING (funds already held by the insert above), tell the
-    // user it may take up to an hour, and alert admins to top up the payout
-    // account. It will be sent automatically once float is restored.
-    const float = await getFloat(env);
-    if (float < netCfa) {
-      await env.DB.prepare(
-        `UPDATE fapshi_payouts SET status = 'PROCESSING', provider_message = ?, updated_at = ?
-          WHERE id = ? AND account_id = ?`
-      ).bind('Queued: awaiting payout account float', new Date().toISOString(), payoutId, session.account_id).run();
-      void notifyAdminsFloatLow(env, { id: payoutId, netCfa });
-      return fapshiJson({
-        payoutId,
-        status: 'PROCESSING',
-        processing: true,
-        message: queueMessage(netCfa, lang),
-        grossCfa,
-        feeCfa,
-        netCfa,
-        phone,
-        medium: medium || undefined
-      }, 202);
-    }
-
-    const baseUrl = fapshiPayoutBaseUrl(env);
-    let response;
-    try {
-      response = await fetch(`${baseUrl}/payout`, {
-        method: 'POST',
-        headers: payoutProviderHeaders(env),
-        body: JSON.stringify({
-          amount: netCfa,
-          phone,
-          medium: medium || undefined,
-          name: recipientName || undefined,
-          userId: payoutId,
-          externalId,
-          message: 'JudmiSpark wallet withdrawal'
-        })
-      });
-    } catch {
-      await env.DB.prepare(
-        `UPDATE fapshi_payouts SET status = 'UNKNOWN', updated_at = ? WHERE id = ? AND account_id = ?`
-      ).bind(new Date().toISOString(), payoutId, session.account_id).run();
-      return fapshiJson({
-        error: 'The payout gateway did not return a response. This withdrawal is saved and will be reconciled; do not submit it again.',
-        outcomeUnknown: true,
-        payoutId
-      }, 502);
-    }
-
-    const responseBody = await response.json().catch(() => null);
-    if (!response.ok) {
-      await env.DB.prepare(
-        `UPDATE fapshi_payouts SET status = 'CREATE_FAILED', provider_message = ?, updated_at = ?
-          WHERE id = ? AND account_id = ?`
-      ).bind(
-        typeof responseBody?.message === 'string' ? responseBody.message.slice(0, 500) : null,
-        new Date().toISOString(),
-        payoutId,
-        session.account_id
-      ).run();
-      return fapshiJson({
-        error: typeof responseBody?.message === 'string' ? responseBody.message : 'The payout gateway could not create this withdrawal.',
-        safeToRetry: true
-      }, response.status >= 400 && response.status < 500 ? 400 : 502);
-    }
-
-    const transId = typeof responseBody?.transId === 'string' ? responseBody.transId : '';
-    if (!transId) {
-      await env.DB.prepare(
-        `UPDATE fapshi_payouts SET status = 'UNKNOWN', updated_at = ? WHERE id = ? AND account_id = ?`
-      ).bind(new Date().toISOString(), payoutId, session.account_id).run();
-      return fapshiJson({
-        error: 'The payout gateway returned an incomplete response. This withdrawal is saved for reconciliation; do not submit it again.',
-        outcomeUnknown: true,
-        payoutId
-      }, 502);
-    }
-
-    await env.DB.prepare(
-      `UPDATE fapshi_payouts
-          SET trans_id = ?, status = 'PENDING', provider_message = ?, updated_at = ?
-        WHERE id = ? AND account_id = ?`
-    ).bind(
-      transId,
-      typeof responseBody?.message === 'string' ? responseBody.message.slice(0, 500) : null,
-      new Date().toISOString(),
-      payoutId,
-      session.account_id
-    ).run();
-    // Consume the float that actually funded this payout.
-    await env.DB.prepare(
-      `UPDATE payout_float SET balance_cfa = MAX(0, balance_cfa - ?), updated_at = ?
-        WHERE id = 'primary'`
-    ).bind(netCfa, new Date().toISOString()).run().catch(() => undefined);
-
-    return fapshiJson({
-      payoutId,
-      transId,
-      status: 'PENDING',
-      grossCfa,
-      feeCfa,
-      netCfa,
-      phone,
-      medium: medium || undefined,
-      recipientName: recipientName || undefined,
-      alreadyCompleted: false
-    }, 201);
+    return await dispatchFapshiPayout(env, {
+      payoutId, externalId, accountId: session.account_id,
+      grossCfa, feeCfa, netCfa, phone, medium, recipientName, lang
+    });
   } catch {
     return fapshiJson({ error: 'Unable to save or create the withdrawal request.' }, 503);
   }

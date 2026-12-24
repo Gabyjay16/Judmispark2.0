@@ -10,6 +10,7 @@ import {
 } from '../wallet/auth/_shared.js';
 import { profileForStorage } from '../wallet/auth/register.js';
 import { isAcceptedProfilePicture } from '../wallet/auth/_shared.js';
+import { creditReferralForNewMember } from '../referrals/_shared.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ISSUERS = new Set(['accounts.google.com', 'https://accounts.google.com']);
@@ -165,6 +166,8 @@ export async function onRequestPost({ request, env }) {
       },
       { appUserId, walletId, publicEmail: identity.email, phoneDisplay: '' }
     );
+    const referralCode = String(body.referralCode || '').trim().toUpperCase();
+    if (/^[A-Z0-9_-]{3,24}$/.test(referralCode)) profile.referralCode = referralCode;
     profile.googleSub = identity.sub;
     profile.profileCompleted = false;
 
@@ -188,6 +191,10 @@ export async function onRequestPost({ request, env }) {
       profile.username
     ).run();
     if (!inserted.success) return json({ error: 'Unable to create your account.' }, 503);
+
+    await creditReferralForNewMember(
+      env, body.referralCode, appUserId, profile.displayName
+    ).catch(() => undefined);
 
     const cookie = await createWalletSession(request, env, accountId);
     return json(

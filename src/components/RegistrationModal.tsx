@@ -393,7 +393,8 @@ profilePicture: simplePhotoUrl,
             interests: ['Networking', 'Travel'],
             relationshipIntention: 'Networking',
             relationshipIntentions: ['Networking'],
-            registrationTier: 'simple'
+            registrationTier: 'simple',
+            referralCode: new URLSearchParams(window.location.search).get('ref') || ''
           }
         })
       });
@@ -420,7 +421,7 @@ profilePicture: simplePhotoUrl,
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential, language: simpleForm.language })
+        body: JSON.stringify({ credential, language: simpleForm.language, referralCode: new URLSearchParams(window.location.search).get('ref') || '' })
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data?.authenticated || !data?.user?.id) {

@@ -46,7 +46,7 @@ test('user-to-admin support notification clearly identifies a user messaging adm
 });
 
 test('withdrawal queues as PROCESSING with a 1-hour notice and auto-sends after float top-up', () => {
-  const f = read('functions/api/fapshi/payout/index.js');
+  const f = read('functions/api/fapshi/_dispatch_payout.js');
   assert.ok(f.includes("status = 'PROCESSING'"));
   assert.ok(f.includes('notifyAdminsFloatLow'));
   assert.ok(f.includes('queueMessage(netCfa, lang)'));

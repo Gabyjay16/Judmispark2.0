@@ -27,6 +27,7 @@ import {
   Users,
   Megaphone,
   CreditCard,
+  Gift,
   TrendingUp,
   PiggyBank,
   FileText,
@@ -117,6 +118,33 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin, 
   const [financeFrom, setFinanceFrom] = useState('');
   const [financeTo, setFinanceTo] = useState('');
   const [financeLoading, setFinanceLoading] = useState(false);
+  const [referralStats, setReferralStats] = useState<{
+    enabled: boolean; rewardCfa: number; minWithdrawCfa: number;
+    totalEarningsCfa: number; totalPaidCfa: number; totalPendingCfa: number;
+    qualifiedUsers: number; qualifiedTotalCfa: number;
+    users: Array<{ appUserId: string; name: string; referralCount: number; earnedCfa: number; paidCfa: number; availableCfa: number; qualified: boolean; fullRegistration: boolean; kycApproved: boolean }>;
+  } | null>(null);
+  const [referralSaving, setReferralSaving] = useState(false);
+
+  const refreshReferralStats = async () => {
+    try {
+      const res = await fetch('/api/admin/referrals', { credentials: 'same-origin', cache: 'no-store' });
+      if (res.ok) setReferralStats(await res.json());
+    } catch { /* best effort */ }
+  };
+
+  const toggleReferralProgram = async () => {
+    if (!referralStats || referralSaving) return;
+    setReferralSaving(true);
+    try {
+      const res = await fetch('/api/admin/referrals', {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: !referralStats.enabled })
+      });
+      if (res.ok) await refreshReferralStats();
+    } catch { /* best effort */ } finally { setReferralSaving(false); }
+  };
   const [payoutQueue, setPayoutQueue] = useState<{
     floatCfa: number; updatedAt: string | null;
     queued: { id: string; userId: string; netCfa: number; phone: string; medium: string; recipientName: string; status: string; createdAt: string }[];
@@ -305,6 +333,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin, 
       });
       const data = await response.json().catch(() => ({}));
       if (response.ok && data) setFinanceData(data);
+      void refreshReferralStats();
     } catch {
       // Finance desk data is best-effort.
     } finally {
@@ -1533,6 +1562,64 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin, 
                   <p className="text-[10px] text-[#8A767E] mt-1">{txText('Confirmed ledger balance', 'Solde confirmé du registre')}</p>
                 </div>
               </div>
+
+              {/* Referral payment program stats + admin on/off switch */}
+              {referralStats && (
+                <div className="bg-white border border-[#EFE3DB] rounded-2xl p-3.5 space-y-3 shadow-xs">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div>
+                      <p className="text-xs font-black text-[#2D151E] flex items-center gap-1.5">
+                        <Gift size={14} className="text-[#FF4A70]" />
+                        {txText('Referral Payouts (150 CFA / referral)', 'Paiements Parrainages (150 CFA / parrainage)')}
+                      </p>
+                      <p className="text-[10px] text-[#8A767E] mt-0.5">
+                        {txText('Separate from main wallet balances ? withdrawable at 5,000 CFA', 'S?par? du portefeuille principal ? retirable d?s 5 000 CFA')}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={referralSaving}
+                      onClick={() => void toggleReferralProgram()}
+                      className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold cursor-pointer border transition disabled:opacity-60 ${
+                        referralStats.enabled
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                          : 'bg-rose-50 border-rose-200 text-rose-700'
+                      }`}
+                    >
+                      {referralStats.enabled ? txText('Program ON', 'Programme ACTIF') : txText('Program OFF', 'Programme ARR?T?')}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="rounded-xl bg-[#FFF8F5] border border-[#EFE3DB] p-2.5 text-center">
+                      <p className="text-[10px] font-bold text-[#8A767E]">{txText('Total to pay out', 'Total ? payer')}</p>
+                      <p className="text-sm font-black text-[#FF4A70] mt-0.5">{referralStats.totalPendingCfa.toLocaleString()}</p>
+                    </div>
+                    <div className="rounded-xl bg-[#FAF4F0] border border-[#E5D7CE] p-2.5 text-center">
+                      <p className="text-[10px] font-bold text-[#8A767E]">{txText('Users at 5,000+', 'Membres ? 5 000+')}</p>
+                      <p className="text-sm font-black text-[#2D151E] mt-0.5">{referralStats.qualifiedUsers}</p>
+                    </div>
+                    <div className="rounded-xl bg-[#FAF4F0] border border-[#E5D7CE] p-2.5 text-center">
+                      <p className="text-[10px] font-bold text-[#8A767E]">{txText('Qualified total', 'Total qualifi?')}</p>
+                      <p className="text-sm font-black text-[#2D151E] mt-0.5">{referralStats.qualifiedTotalCfa.toLocaleString()}</p>
+                    </div>
+                  </div>
+                  <p className="text-[10px] font-semibold text-[#8A767E]">
+                    {txText('All-time earned', 'Total gagn?')}: {referralStats.totalEarningsCfa.toLocaleString()} CFA ?{' '}
+                    {txText('Already paid', 'D?j? pay?')}: {referralStats.totalPaidCfa.toLocaleString()} CFA
+                  </p>
+                  {referralStats.qualifiedUsers > 0 && (
+                    <div className="space-y-1.5 pt-1 border-t border-[#F2E7DF]">
+                      <p className="text-[10px] font-extrabold text-[#2D151E]">{txText('Members ready to withdraw', 'Membres pr?ts ? retirer')}</p>
+                      {referralStats.users.filter((u) => u.qualified).map((u) => (
+                        <div key={u.appUserId} className="flex items-center justify-between gap-2 text-[10px] bg-[#FAF4F0] rounded-xl px-2.5 py-1.5">
+                          <span className="font-bold text-[#2D151E] truncate">{u.name || u.appUserId}</span>
+                          <span className="font-extrabold text-[#FF4A70] shrink-0">{u.availableCfa.toLocaleString()} CFA</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Top-ups by period */}
               <div className="grid grid-cols-3 gap-2">
