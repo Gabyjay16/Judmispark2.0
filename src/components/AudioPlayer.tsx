@@ -11,6 +11,7 @@ interface AudioPlayerProps {
   label?: string;
   seed?: string | number;
   compact?: boolean;
+  embedded?: boolean;
 }
 
 export const AudioPlayer: React.FC<AudioPlayerProps> = ({
@@ -20,7 +21,8 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   isRegistrationVoice = false,
   label,
   seed = 42,
-  compact = false
+  compact = false,
+  embedded = false
 }) => {
   const { lang } = useTranslation();
   const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
@@ -175,6 +177,54 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
 
   const effectiveDuration = realDuration && realDuration > 0 ? realDuration : Math.max(duration, 3);
   const progressPercent = Math.min(100, (currentTime / effectiveDuration) * 100);
+
+  if (embedded) {
+    return (
+      <div
+        id="audio-player-embedded"
+        onClick={handlePlayPause}
+        className="flex items-center gap-2.5 cursor-pointer select-none min-w-0 flex-1 group"
+        title={isPlaying ? txText('Pause voice intro', 'Mettre en pause') : txText('Play voice intro', 'Écouter la présentation vocale')}
+      >
+        <button
+          type="button"
+          className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#F73B66] to-[#FF874F] text-white flex items-center justify-center shrink-0 shadow-[0_3px_10px_rgba(247,59,102,0.28)] group-hover:scale-105 group-active:scale-95 transition-transform cursor-pointer"
+        >
+          {isPlaying ? <Pause size={12} className="fill-current" /> : <Play size={12} className="fill-current ml-0.5" />}
+        </button>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-[2px] h-4 flex-1 min-w-0 overflow-hidden">
+              {bars.slice(0, 14).map((bar, idx) => {
+                const played = (idx / 14) * 100 <= progressPercent && isPlaying;
+                return (
+                  <span
+                    key={idx}
+                    className={`w-[2px] rounded-full transition-all duration-150 shrink-0 ${
+                      played || isPlaying ? 'bg-[#FF4A70]' : 'bg-[#D6C5CC] group-hover:bg-[#E5A3B2]'
+                    }`}
+                    style={{ height: `${Math.max(4, bar * 15)}px` }}
+                  />
+                );
+              })}
+            </div>
+            <span className="text-[11px] font-bold tabular-nums text-[#7A666F] shrink-0">
+              {isPlaying ? formatAudioDuration(currentTime) : formatAudioDuration(effectiveDuration)}
+            </span>
+          </div>
+          {playError ? (
+            <span className="text-[10px] font-semibold text-rose-600 block truncate leading-tight">
+              {playError}
+            </span>
+          ) : (
+            <span className="text-[10px] font-medium text-[#9A848E] block truncate leading-tight tracking-wide">
+              {txText('Voice intro', 'Intro vocale')}
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   if (compact) {
     return (

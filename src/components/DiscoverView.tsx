@@ -639,7 +639,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   }, [filters, lang]);
 
   return (
-    <div id="discover-container" className="max-w-md mx-auto w-full px-3 pt-1 pb-2 h-[calc(var(--app-vh,100dvh)-12.5rem)] sm:h-[calc(var(--app-vh,100dvh)-7.5rem)] overflow-hidden flex flex-col justify-start">
+    <div id="discover-container" className="max-w-md mx-auto w-full px-3 pt-1.5 pb-1.5 h-[calc(var(--app-vh,100dvh)-8rem)] sm:h-[calc(var(--app-vh,100dvh)-8.25rem)] overflow-hidden flex flex-col justify-start">
       {/* FILTER & ALGORITHM MODAL */}
       <DiscoverFilterModal
         isOpen={isFilterModalOpen}
@@ -791,22 +791,20 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           />
 
           {/* Compact Card Body with Voice Note & Interests so full card fits on screen */}
-          <div className="p-2.5 space-y-1.5 bg-white shrink-0 flex flex-col justify-between">
+          <div className="px-3 pt-2.5 pb-3 space-y-2 bg-white shrink-0 flex flex-col justify-between">
             {currentProfile.registrationTier === 'full' ? (
               <>
-            {/* Voice Introduction + Follow share one line: the player stays
-                centred and the Follow pill is pinned to the right edge. */}
-            <div className="flex items-center justify-between gap-2 w-full rounded-full bg-[#FAF4F0] border border-[#EAE0D8] p-1 pl-1.5 shadow-[0_1px_2px_rgba(45,21,30,0.04)]">
-              <div className="flex-1 min-w-0 flex items-center justify-start">
-                <AudioPlayer
-                  audioUrl={currentProfile.registrationVoiceUrl}
-                  duration={currentProfile.registrationVoiceDuration || 4}
-                  userName={currentProfile.displayName}
-                  isRegistrationVoice={true}
-                  seed={currentProfile.id}
-                  compact={true}
-                />
-              </div>
+            {/* Unified classy Voice Intro + Follow bar */}
+            <div className="flex items-center gap-2.5 w-full rounded-2xl bg-[#FAF6F3] border border-[#ECE1D9] px-2.5 py-2 shadow-[0_1px_3px_rgba(45,21,30,0.04)]">
+              <AudioPlayer
+                audioUrl={currentProfile.registrationVoiceUrl}
+                duration={currentProfile.registrationVoiceDuration || 4}
+                userName={currentProfile.displayName}
+                isRegistrationVoice={true}
+                seed={currentProfile.id}
+                embedded={true}
+              />
+              <span className="h-6 w-px bg-[#E5D9D1] shrink-0" aria-hidden="true" />
               {renderFollowPill(currentProfile)}
             </div>
 
@@ -845,21 +843,16 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               </>
             ) : (
               <>
-                <div className="flex items-center justify-between gap-2 w-full rounded-full bg-amber-50 border border-amber-200 p-1 pl-3 shadow-[0_1px_2px_rgba(45,21,30,0.04)]">
-                  <div className="min-w-0 flex-1 truncate text-[10px] text-amber-900"><span className="font-bold">
-                    {txText('Not fully registered yet', 'Pas encore inscrit complètement')}
-                  </span>
-                  <span className="text-amber-800"> · 
-                    {txText(
-                      'This person has not completed full registration yet, so their voice introduction and other details are not available. You can still like their profile.',
-                      'Cette personne n’a pas encore terminé son inscription complète, donc sa présentation vocale et les autres détails ne sont pas disponibles. Vous pouvez toujours aimer son profil.'
-                    )}
-                  </span>
-                  <span className="font-semibold text-[#8A767E]"> · 
-                    📍 {currentProfile.town}
-                  </span>
-                </div>
-                
+                <div className="flex items-center gap-2.5 w-full rounded-2xl bg-[#FAF6F3] border border-[#ECE1D9] px-3 py-2 shadow-[0_1px_3px_rgba(45,21,30,0.04)]">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] font-bold text-[#2D151E] truncate leading-tight">
+                      {txText('Simple profile', 'Profil simple')} · {currentProfile.town}
+                    </p>
+                    <p className="text-[10px] text-[#8A767E] truncate leading-tight mt-0.5">
+                      {txText('Voice intro not added yet', 'Intro vocale non ajoutée')}
+                    </p>
+                  </div>
+                  <span className="h-6 w-px bg-[#E5D9D1] shrink-0" aria-hidden="true" />
                   {renderFollowPill(currentProfile)}
                 </div>
               </>
