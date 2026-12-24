@@ -61,12 +61,37 @@ export const RoommateView: React.FC<RoommateViewProps> = ({
   const refreshListings = () => setListings(storage.getRoommateListings());
 
   useEffect(() => {
+    let active = true;
+    const loadRoommateListings = async () => {
+      try {
+        const res = await fetch('/api/collections/roommate_listings', {
+          credentials: 'same-origin', cache: 'no-store'
+        });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => ({}));
+        if (!active || !Array.isArray(data.items)) return;
+        const local = storage.getRoommateListings();
+        const serverIds = new Set(data.items.map((item: RoommateListing) => item.id));
+        const merged: RoommateListing[] = [
+          ...data.items,
+          ...local.filter((item) => !serverIds.has(item.id))
+        ];
+        storage.setRoommateListings(merged);
+        setListings(merged);
+      } catch {
+        // Keep cached listings when offline.
+      }
+    };
+    void loadRoommateListings();
     const onHydrated = () => {
       setListings(storage.getRoommateListings());
       setExpiry(storage.getRoommateAccessExpiresAt());
     };
     window.addEventListener('judmispark_storage_hydrated', onHydrated);
-    return () => window.removeEventListener('judmispark_storage_hydrated', onHydrated);
+    return () => {
+      active = false;
+      window.removeEventListener('judmispark_storage_hydrated', onHydrated);
+    };
   }, []);
 
   const handleBuyAccess = async () => {
