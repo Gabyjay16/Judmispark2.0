@@ -172,6 +172,13 @@ export default function App() {
   const [sharedAuthError, setSharedAuthError] = useState<string | null>(null);
   const [accountStateHydrated, setAccountStateHydrated] = useState(false);
   const pendingShareHrefRef = useRef<string | null>(null);
+  // Captured on first render before the tab-routing effect strips query params.
+  const initialNotificationUrlRef = useRef<string | null>(
+    typeof window !== 'undefined' &&
+      /[?&](?:threadId|conversation|eventChat|job|listing|group|post|ride)=/.test(window.location.search)
+      ? window.location.href
+      : null
+  );
   const [guestBrowseView, setGuestBrowseView] = useState<'home' | 'travel' | 'jobs'>(readSavedGuestView);
   const [activeTab, setActiveTabState] = useState<ActiveTab>(readSavedActiveTab);
   const [walletInitialTab, setWalletInitialTabState] = useState<WalletTabType>(readSavedWalletTab);
@@ -1193,13 +1200,7 @@ export default function App() {
   // Out-of-app push click: the service worker opens/navigates to data.url.
   useEffect(() => {
     if (!isLoggedIn) return;
-    const rawUrl = window.location.search.includes('conversation=') ||
-      window.location.search.includes('threadId=') ||
-      window.location.search.includes('eventChat=') ||
-      window.location.search.includes('job=') ||
-      window.location.search.includes('group=')
-      ? window.location.href
-      : null;
+    const rawUrl = initialNotificationUrlRef.current;
     if (rawUrl) applyNotificationTarget(rawUrl);
     // Only on login / fresh navigation, not on every tab change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
