@@ -170,6 +170,7 @@ export default function App() {
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
   const [sharedLinkGate, setSharedLinkGate] = useState<{ label: string; href: string } | null>(null);
   const [sharedAuthError, setSharedAuthError] = useState<string | null>(null);
+  const [accountStateHydrated, setAccountStateHydrated] = useState(false);
   const pendingShareHrefRef = useRef<string | null>(null);
   const [guestBrowseView, setGuestBrowseView] = useState<'home' | 'travel' | 'jobs'>(readSavedGuestView);
   const [activeTab, setActiveTabState] = useState<ActiveTab>(readSavedActiveTab);
@@ -561,7 +562,7 @@ export default function App() {
   // Show the 150 CFA referral popup once right after a new member registers,
   // only while the admin has the referral payment program switched on.
   useEffect(() => {
-    if (!isLoggedIn || currentUser.id === GUEST_VIEW_USER.id) return;
+    if (!isLoggedIn || !accountStateHydrated || currentUser.id === GUEST_VIEW_USER.id) return;
     if (storage.hasUserSeenReferralPromo(currentUser.id)) return;
     const created = new Date(currentUser.createdAt || 0).getTime();
     if (!created || Date.now() - created > 15 * 60 * 1000) return;
@@ -570,7 +571,7 @@ export default function App() {
       .then((r) => r.ok ? r.json() : null)
       .then((data) => { if (data?.enabled === true) setIsReferralPromoOpen(true); })
       .catch(() => undefined);
-  }, [isLoggedIn, currentUser.id]);
+  }, [isLoggedIn, accountStateHydrated, currentUser.id]);
 
   const logoutFromServer = async () => {
     try {
@@ -659,7 +660,7 @@ export default function App() {
 
     refreshData();
     const unsubscribe = storage.onNotificationAdded(() => refreshData());
-    const handleHydrated = () => refreshData();
+    const handleHydrated = () => { setAccountStateHydrated(true); refreshData(); };
     window.addEventListener('judmispark_storage_hydrated', handleHydrated);
     window.addEventListener('judmispark_wallet_updated', handleHydrated);
 
