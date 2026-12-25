@@ -7,12 +7,10 @@ import {
 } from '../types';
 import { storage } from '../utils/storage';
 import { COUNTRIES, getCountryByName } from '../utils/countries';
-import { formatMoney } from '../utils/currency';
 import { useTranslation, SupportedLanguage } from '../utils/i18n';
 import { AudioPlayer } from './AudioPlayer';
 import { MediaGallery } from './MediaGallery';
 import { PWAInstallButton } from './PWAInstallButton';
-import { StarRatingDisplay } from './StarRatingDisplay';
 import { 
   User, 
   MapPin, 
@@ -45,7 +43,6 @@ import {
   X,
   Gift,
   MessageSquare,
-  Wrench
 } from 'lucide-react';
 import { notificationService, NotificationSettings } from '../utils/notificationService';
 
@@ -151,12 +148,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const canApprove = storage.canUserApproveWallets(currentUser);
   const weeklyViews = storage.getWeeklyProfileViews(currentUser.id);
   const allUsers = storage.getUsers();
-  const myServices = storage
-    .getWorkerServices()
-    .filter((s) => s.workerId === currentUser.id && s.status !== 'inactive');
 
   const handleCopyReferral = () => {
-    navigator.clipboard.writeText(`https://judmi.app/join?ref=${currentUser.referralCode}`);
+    navigator.clipboard.writeText(`https://judmispark.com/?ref=${currentUser.referralCode}`);
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 2000);
   };
@@ -458,54 +452,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       </div>
 
-      {/* MY SERVICES (if user added any service) */}
-      {myServices.length > 0 && (
-        <div className="bg-white border border-[#EFE3DB] rounded-[24px] p-4 shadow-sm space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold tracking-wider uppercase text-[#8A767E] flex items-center gap-1.5">
-              <Wrench size={13} className="text-[#FF4A70]" />
-              <span>{txText('My Services', 'Mes Services')} ({myServices.length})</span>
-            </span>
-          </div>
-          <div className="space-y-2">
-            {myServices.map((svc) => {
-              const svcCfa = svc.priceCfa ?? (svc.priceSparks ? svc.priceSparks * 500 : undefined);
-              const rating = storage.getServiceRatingSummary(svc.id);
-              return (
-                <div key={svc.id} className="flex gap-3 p-3 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE]">
-                  {svc.portfolioPhotos?.[0] && (
-                    <img
-                      src={svc.portfolioPhotos[0]}
-                      alt={svc.jobTitle}
-                      className="w-12 h-12 rounded-xl object-cover border border-[#E5D7CE] shrink-0"
-                    />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-xs font-extrabold text-[#2D151E] truncate">{svc.jobTitle}</span>
-                      <span className="text-xs font-black text-[#FF4A70] shrink-0">
-                        {svc.pricingMode === 'fixed' && svcCfa
-                          ? formatMoney(svcCfa, currentUser)
-                          : txText('Per-request quote', 'Sur devis')}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#8A767E] truncate mt-0.5">
-                      {svc.town}{svc.quarter ? ` • ${svc.quarter}` : ''}
-                    </p>
-                    <div className="mt-1">
-                      <StarRatingDisplay rating={rating.average} count={rating.count} size={10} />
-                    </div>
-                    {svc.description?.trim() ? (
-                      <p className="text-[11px] text-[#5C454F] leading-snug line-clamp-2 mt-1">{svc.description}</p>
-                    ) : null}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       {/* 3. ACTION BUTTONS */}
       <div className="space-y-2.5 pt-1">
         {currentUser.registrationTier === 'simple' && onUpgradeFullRegistration && (
@@ -545,6 +491,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </span>
           </button>
         )}
+
+        {/* Referrals Button ? 150 CFA per referral, separate referral balance */}
+        <button
+          type="button"
+          onClick={onOpenReferralPromo}
+          className="w-full bg-gradient-to-r from-[#FF4A70] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white rounded-[24px] px-5 py-4 font-bold flex items-center justify-between shadow-md shadow-rose-500/20 transition cursor-pointer"
+        >
+          <div className="flex items-center gap-2 text-sm sm:text-base font-extrabold text-left">
+            <Gift size={18} />
+            <div>
+              <span className="block">{txText('Referrals', 'Parrainages')}</span>
+              <span className="block text-[10px] font-medium text-white/90">
+                {txText('Earn 150 CFA for each friend who joins', 'Gagnez 150 CFA par ami inscrit')}
+              </span>
+            </div>
+          </div>
+          <span className="text-sm font-extrabold">
+            {txText('Open', 'Ouvrir')}
+          </span>
+        </button>
 
         {/* Premium & invites Button */}
         <button

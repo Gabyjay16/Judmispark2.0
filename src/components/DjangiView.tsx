@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useDeepLinkGlow } from '../utils/deepLinkGlow';
 import {
   PiggyBank, Users, ArrowLeft, Plus, Bell, Wallet, Calendar, Clock,
   Check, X, TrendingUp, ShieldCheck, MessageCircle, Share2, Copy,
@@ -28,6 +29,7 @@ export const DjangiView: React.FC<DjangiViewProps> = ({
   onRequireRegistration, onRefreshUser
 }) => {
   const { lang } = useTranslation();
+  const { glowProps } = useDeepLinkGlow();
   const tx = (en: string, fr: string) => (lang === 'fr' ? fr : en);
   const currency = getCurrencyMeta(currentUser);
 
@@ -278,6 +280,7 @@ export const DjangiView: React.FC<DjangiViewProps> = ({
   const totalCollected = groups.reduce((s, g) => s + (g.totalCollectedCfa || 0), 0);
   const totalSaved = contracts.reduce((s, c) => s + (c.savedCfa || 0), 0);
 
+
   return (
     <div id="djangi-view" className="max-w-md mx-auto w-full px-3 pt-2 pb-6 space-y-4">
       {notice && (
@@ -442,7 +445,7 @@ export const DjangiView: React.FC<DjangiViewProps> = ({
           {loading && <p className="text-center text-xs text-[#8A767E]">{tx('Loading…', 'Chargement…')}</p>}
           {!loading && groups.length === 0 && <div className="bg-white border border-[#EFE3DB] rounded-3xl p-6 text-center text-xs text-[#8A767E]">{tx('No groups yet. Create one or join with an invite link.', 'Aucun groupe. Créez-en un ou rejoignez via un lien.')}</div>}
           {groups.map((g) => (
-            <button key={g.id} onClick={() => { loadGroupDetail(g.id); setView('group-detail'); }} className="w-full text-left bg-white border border-[#EFE3DB] rounded-3xl p-4 cursor-pointer">
+            <button key={g.id} onClick={() => { loadGroupDetail(g.id); setView('group-detail'); }} className={`w-full text-left bg-white border border-[#EFE3DB] rounded-3xl p-4 cursor-pointer ${glowProps([g.id, (g as any).shareCode]).className}`} onClickCapture={glowProps([g.id, (g as any).shareCode]).onClickCapture}>
               <div className="flex items-start justify-between gap-2">
                 <div><p className="text-sm font-black text-[#2D151E]">{g.name}</p><p className="text-[10px] text-[#8A767E]">{g.type === 'rotational' ? tx('Rotational', 'Tournant') : tx('Target', 'Objectif')} · {FREQ_LABEL[g.frequency]} · {formatMoney(g.contributionCfa, currentUser)}</p></div>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FAF4F0] text-[#2D151E]">{g.status.replace('_', ' ')}</span>

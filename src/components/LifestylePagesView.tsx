@@ -12,6 +12,7 @@ import {
   ModerationReport
 } from '../types';
 import { storage } from '../utils/storage';
+import { useDeepLinkGlow } from '../utils/deepLinkGlow';
 import { useTranslation } from '../utils/i18n';
 import { realtime } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
@@ -80,6 +81,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
   onRefreshBalance
 }) => {
   const { lang } = useTranslation();
+  const { glowProps } = useDeepLinkGlow();
   const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
   const [subTab, setSubTab] = useState<'feed' | 'pages' | 'page_chats' | 'roommate'>('feed');
   const [searchPeopleQuery, setSearchPeopleQuery] = useState('');
@@ -151,7 +153,8 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
 
   React.useEffect(() => {
     const tId = activeThread?.id;
-    return () => {
+  
+  return () => {
       if (pageTypingTimerRef.current) window.clearTimeout(pageTypingTimerRef.current);
       if (tId) {
         realtime.sendTyping(`page_${tId}`, currentUser.id, currentUser.displayName, false);
@@ -916,7 +919,8 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
     return (
       <div
         key={post.id}
-        className="bg-white border border-[#EFE3DB] rounded-3xl overflow-hidden shadow-sm"
+        className={`bg-white border border-[#EFE3DB] rounded-3xl overflow-hidden shadow-sm ${glowProps([post.id, post.pageId]).className}`}
+        onClickCapture={glowProps([post.id, post.pageId]).onClickCapture}
       >
         {/* Top Row with Follow Button at TOP RIGHT */}
         <div className="p-3.5 flex items-center justify-between gap-2">
@@ -1425,7 +1429,7 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
   return (
     <div className="max-w-md md:max-w-2xl mx-auto w-full px-4 py-3 space-y-4 pb-24">
       {/* Top row: quick section pills; no heading so all four fit on one line */}
-      <div className="flex items-center gap-1 flex-nowrap overflow-x-auto">
+      <div className="flex items-center justify-center gap-1 flex-wrap">
           {onNavigate && (
               <button
                 type="button"

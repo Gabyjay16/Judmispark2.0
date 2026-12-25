@@ -8,6 +8,7 @@ import {
   ChatReplyQuote
 } from '../types';
 import { storage } from '../utils/storage';
+import { useDeepLinkGlow } from '../utils/deepLinkGlow';
 import { realtime } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
 import { PresenceBadge } from './PresenceBadge';
@@ -82,6 +83,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
   onRefreshUser
 }) => {
   const { lang } = useTranslation();
+  const { glowProps } = useDeepLinkGlow();
   const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
 
   const [events, setEvents] = useState<EventItem[]>(storage.getEvents());
@@ -125,7 +127,8 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
   useEffect(() => {
     const activeId = activeChatEvent?.id;
-    return () => {
+  
+  return () => {
       if (eventTypingTimerRef.current) window.clearTimeout(eventTypingTimerRef.current);
       if (activeId) {
         realtime.sendTyping(`event_${activeId}`, currentUser.id, currentUser.displayName, false);
@@ -590,7 +593,8 @@ export const EventsView: React.FC<EventsViewProps> = ({
           return (
             <div
               key={event.id}
-              className="bg-white border border-[#EFE3DB] hover:border-[#E5D7CE] rounded-3xl overflow-hidden shadow-sm transition group"
+              className={`bg-white border border-[#EFE3DB] hover:border-[#E5D7CE] rounded-3xl overflow-hidden shadow-sm transition group ${glowProps([event.id, (event as any).shareCode, event.id.slice(-6)]).className}`}
+              onClickCapture={glowProps([event.id, (event as any).shareCode, event.id.slice(-6)]).onClickCapture}
             >
               {/* Photo Gallery */}
               <div className="grid grid-cols-3 gap-1 h-44 bg-[#FAF4F0] p-1">

@@ -6,6 +6,7 @@ import {
   TalkCategory 
 } from '../types';
 import { storage } from '../utils/storage';
+import { useDeepLinkGlow } from '../utils/deepLinkGlow';
 import { useTranslation } from '../utils/i18n';
 import { AudioPlayer } from './AudioPlayer';
 import { AudioRecorder } from './AudioRecorder';
@@ -52,6 +53,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
   onRefreshUser
 }) => {
   const { lang } = useTranslation();
+  const { glowProps } = useDeepLinkGlow();
   const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
   const [activeCategory, setActiveCategory] = useState<ActiveTalkTab>('Depressed');
   const [selectedPost, setSelectedPost] = useState<TalkPost | null>(null);
@@ -235,6 +237,7 @@ export const TalkView: React.FC<TalkViewProps> = ({
     }
   };
 
+
   return (
     <div id="talk-page-view" className="max-w-md mx-auto w-full px-4 py-3 space-y-4 pb-24">
       {/* Header */}
@@ -406,7 +409,8 @@ export const TalkView: React.FC<TalkViewProps> = ({
               <div
                 key={post.id}
                 onClick={() => setSelectedPost(post)}
-                className="bg-white border border-[#EFE3DB] hover:border-[#E5D7CE] rounded-3xl p-4 space-y-3 shadow-2xs transition cursor-pointer group"
+                className={`bg-white border border-[#EFE3DB] hover:border-[#E5D7CE] rounded-3xl p-4 space-y-3 shadow-2xs transition cursor-pointer group ${glowProps(post.id).className}`}
+                onClickCapture={glowProps(post.id).onClickCapture}
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">

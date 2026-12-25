@@ -11,6 +11,7 @@ import {
   SocialPage
 } from '../types';
 import { storage } from '../utils/storage';
+import { useDeepLinkGlow } from '../utils/deepLinkGlow';
 import { realtime } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
 import { PresenceBadge } from './PresenceBadge';
@@ -200,6 +201,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   const jobTypingTimerRef = React.useRef<number | null>(null);
 
   const { lang } = useTranslation();
+  const { glowProps } = useDeepLinkGlow();
   const isFr = lang === 'fr';
   const txText = (en: string, fr: string) => (isFr ? fr : en);
 
@@ -1240,7 +1242,8 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
               <div
                 key={job.id}
                 onClick={() => setExpandedJobId((prev) => (prev === job.id ? null : job.id))}
-                className="bg-white border border-[#EFE3DB] hover:border-[#FF4A70]/45 rounded-3xl p-4 shadow-sm transition cursor-pointer"
+                {...glowProps([job.id, (job as any).shareCode])}
+                className={`bg-white border border-[#EFE3DB] hover:border-[#FF4A70]/45 rounded-3xl p-4 shadow-sm transition cursor-pointer ${glowProps([job.id, (job as any).shareCode]).className}`}
               >
                 <div className="flex items-start justify-between gap-2.5">
                   <div className="flex items-center gap-3 min-w-0">
@@ -1561,7 +1564,8 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
               <div
                 key={svc.id}
                 onClick={() => setExpandedServiceId((prev) => (prev === svc.id ? null : svc.id))}
-                className="bg-white border border-[#EFE3DB] hover:border-[#FF4A70]/45 rounded-3xl p-4 shadow-sm transition cursor-pointer"
+                className={`bg-white border border-[#EFE3DB] hover:border-[#FF4A70]/45 rounded-3xl p-4 shadow-sm transition cursor-pointer ${glowProps([svc.id, (svc as any).shareCode]).className}`}
+                onClickCapture={glowProps([svc.id, (svc as any).shareCode]).onClickCapture}
               >
                 <div className="flex items-start justify-between gap-2.5">
                   <div className="flex items-center gap-3 min-w-0">

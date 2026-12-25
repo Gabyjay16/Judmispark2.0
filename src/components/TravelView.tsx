@@ -11,6 +11,7 @@ import {
   PassengerRating
 } from '../types';
 import { storage } from '../utils/storage';
+import { useDeepLinkGlow } from '../utils/deepLinkGlow';
 import { realtime } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
 import { useTranslation } from '../utils/i18n';
@@ -88,6 +89,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
   onOpenKYC
 }) => {
   const { lang } = useTranslation();
+  const { glowProps } = useDeepLinkGlow();
   const [subTab, setSubTab] = useState<'find' | 'requests' | 'offer' | 'trips'>('find');
   const [rides, setRides] = useState<TravelRide[]>(storage.getTravelRides());
   const [bookings, setBookings] = useState<RideBooking[]>(storage.getRideBookings());
@@ -256,7 +258,8 @@ export const TravelView: React.FC<TravelViewProps> = ({
   }, [initialRideId, rides, bookings, currentUser.id, onClearInitialRide]);
 
   useEffect(() => {
-    return () => {
+  
+  return () => {
       if (rideTypingTimerRef.current) window.clearTimeout(rideTypingTimerRef.current);
       if (expandedChatRideId) {
         realtime.sendTyping(
@@ -1620,7 +1623,8 @@ export const TravelView: React.FC<TravelViewProps> = ({
               return (
                 <div
                   key={ride.id}
-                  className="bg-white border border-[#EFE3DB] rounded-3xl p-4 space-y-3 shadow-sm"
+                  className={`bg-white border border-[#EFE3DB] rounded-3xl p-4 space-y-3 shadow-sm ${glowProps(ride.id).className}`}
+                  onClickCapture={glowProps(ride.id).onClickCapture}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -2561,7 +2565,8 @@ export const TravelView: React.FC<TravelViewProps> = ({
                 return (
                   <div
                     key={ride.id}
-                    className="bg-white border border-[#EFE3DB] rounded-3xl p-4 space-y-3 shadow-sm"
+                    className={`bg-white border border-[#EFE3DB] rounded-3xl p-4 space-y-3 shadow-sm ${glowProps(ride.id).className}`}
+                    onClickCapture={glowProps(ride.id).onClickCapture}
                   >
                     <div className="flex items-center justify-between">
                       <div>

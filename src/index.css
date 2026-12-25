@@ -25,3 +25,20 @@ body {
     bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)) !important;
   }
 }
+
+/* A card opened from a shared link breathes with a soft rose glow until the
+   user taps the card, making it obvious which item the link pointed to. */
+@keyframes jp-breathe-glow {
+  0%, 100% {
+    border-color: #FF7B93;
+    box-shadow: 0 0 0 2px rgba(255, 74, 112, 0.28), 0 0 14px 2px rgba(255, 74, 112, 0.16);
+  }
+  50% {
+    border-color: #FF4A70;
+    box-shadow: 0 0 0 3px rgba(255, 74, 112, 0.8), 0 0 30px 8px rgba(255, 74, 112, 0.42);
+  }
+}
+.jp-link-highlight {
+  animation: jp-breathe-glow 1.8s ease-in-out infinite;
+  will-change: box-shadow, border-color;
+}
