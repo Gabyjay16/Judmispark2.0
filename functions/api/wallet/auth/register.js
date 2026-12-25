@@ -11,6 +11,7 @@ import {
   sha256Hex
 } from './_shared.js';
 import { creditReferralForNewMember } from '../../referrals/_shared.js';
+import { sendWelcomeMessageToNewUser } from '../../auth/_welcome.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PASSWORD_ITERATIONS = MAX_PASSWORD_ITERATIONS;
@@ -211,6 +212,7 @@ export async function onRequestPost({ request, env }) {
     await creditReferralForNewMember(
       env, source.referralCode ?? body.referralCode, appUserId, submittedName
     ).catch(() => undefined);
+    await sendWelcomeMessageToNewUser(env, appUserId, profile.preferredLanguage).catch(() => undefined);
 
     stage = 'session_insert';
     const cookie = await createWalletSession(request, env, accountId);

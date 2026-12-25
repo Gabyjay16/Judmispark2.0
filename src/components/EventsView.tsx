@@ -53,6 +53,8 @@ interface EventsViewProps {
   initialEventId?: string | null;
   initialEventCode?: string | null;
   initialTicketCode?: string | null;
+  initialEventChatRoomId?: string | null;
+  onInitialEventChatHandled?: () => void;
   onClearInitialEvent?: () => void;
   onRefreshUser?: () => void;
 }
@@ -79,6 +81,8 @@ export const EventsView: React.FC<EventsViewProps> = ({
   initialEventId,
   initialEventCode,
   initialTicketCode,
+  initialEventChatRoomId,
+  onInitialEventChatHandled,
   onClearInitialEvent,
   onRefreshUser
 }) => {
@@ -137,6 +141,13 @@ export const EventsView: React.FC<EventsViewProps> = ({
   }, [activeChatEvent?.id, currentUser.id, currentUser.displayName]);
 
   // Server-sync the open event chat (initial load + live polling).
+  useEffect(() => {
+    if (!initialEventChatRoomId) return;
+    const target = events.find((e) => e.id === initialEventChatRoomId);
+    if (target) setActiveChatEvent(target);
+    onInitialEventChatHandled?.();
+  }, [initialEventChatRoomId, events.length]);
+
   useEffect(() => {
     const eventId = activeChatEvent?.id;
     if (!eventId) return;

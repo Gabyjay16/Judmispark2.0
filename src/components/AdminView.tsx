@@ -303,6 +303,15 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin, 
     setAnalytics(storage.getLiveAnalytics());
     setIntlConfigState(storage.getIntlPaymentConfig());
     setWelcomeConfigState(storage.getWelcomeMessageConfig());
+    void fetch('/api/admin/welcome-message', { credentials: 'same-origin', cache: 'no-store' })
+      .then((r) => r.ok ? r.json() : null)
+      .then((cfg) => {
+        if (cfg && typeof cfg.enabled === 'boolean') {
+          storage.setWelcomeMessageConfig(cfg);
+          setWelcomeConfigState(cfg);
+        }
+      })
+      .catch(() => undefined);
     setSupportThreads(storage.getAdminSupportThreads());
     setSocialPages(storage.getSocialPages());
   };
@@ -640,13 +649,22 @@ export const AdminView: React.FC<AdminViewProps> = ({ currentUser, onExitAdmin, 
     }
   };
 
-  const handleSaveWelcomeConfig = (e: React.FormEvent) => {
+  const handleSaveWelcomeConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    storage.setWelcomeMessageConfig({
+    const cfg = {
       ...welcomeConfig,
       updatedAt: new Date().toISOString(),
       updatedBy: currentUser.displayName
-    });
+    };
+    storage.setWelcomeMessageConfig(cfg);
+    try {
+      const res = await fetch('/api/admin/welcome-message', {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cfg)
+      });
+      if (res.ok) setWelcomeConfigState(await res.json());
+    } catch { /* keep local copy */ }
     setBanner({
       type: 'success',
       message: txText('First-time customer welcome message updated.', 'Message de bienvenue mis à jour.')

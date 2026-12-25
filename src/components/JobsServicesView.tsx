@@ -73,6 +73,8 @@ interface JobsServicesViewProps {
   currentUser: UserProfile;
   isGuest?: boolean;
   initialJobId?: string | null;
+  initialThreadId?: string | null;
+  onInitialThreadHandled?: () => void;
   onInitialJobHandled?: () => void;
   onRequireRegistration?: (tier: 'simple' | 'full') => void;
   onViewProfile?: (user: UserProfile) => void;
@@ -101,6 +103,8 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
   currentUser,
   isGuest = false,
   initialJobId,
+  initialThreadId,
+  onInitialThreadHandled,
   onInitialJobHandled,
   onRequireRegistration,
   onViewProfile,
@@ -172,6 +176,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
   // Public Escrow Start Modal
   const [escrowService, setEscrowService] = useState<WorkerServiceProfile | null>(null);
+  const [openEscrowChoiceJobId, setOpenEscrowChoiceJobId] = useState<string | null>(null);
   const escrowRequestIdRef = React.useRef('');
   const [escrowTitle, setEscrowTitle] = useState('');
   const [escrowAmountLocal, setEscrowAmountLocal] = useState('');
@@ -770,6 +775,16 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
     setThreadMessages(storage.getJobInquiryMessages(thread.id));
     setReplyingTo(null);
   };
+
+  React.useEffect(() => {
+    if (!initialThreadId) return;
+    const thread = storage.getJobInquiryThreads().find((t) => t.id === initialThreadId);
+    if (!thread) return;
+    setActiveThread(thread);
+    setThreadMessages(storage.getJobInquiryMessages(thread.id));
+    setActiveTab('inquiries');
+    onInitialThreadHandled?.();
+  }, [initialThreadId]);
 
   React.useEffect(() => {
     if (!activeThread) return;
@@ -1434,37 +1449,53 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
                   </>
                 )}
 
-                {/* Applicant chooses escrow when it's a one-time gig and the
-                    creator left escrow open. Saved on the job and carried into
-                    the inquiry, so the owner can start escrow with this plan. */}
-                {!isOwner && job.employmentType === 'One-time gig' && !job.escrowPlan && !isLockedByPage && (
-                  <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">
-                    <p className="text-[11px] font-extrabold text-emerald-900 flex items-center gap-1">
-                      <ShieldCheck size={13} className="text-emerald-600" />
-                      {txText('Choose your escrow protection', 'Choisissez votre séquestre')}
-                    </p>
-                    <p className="text-[10px] text-emerald-800">
-                      {txText('The job creator did not set one. Pick how your payment will be protected.', 'Le créateur n’en a pas choisi un. Choisissez comment votre paiement sera protégé.')}
-                    </p>
-                    {(['full_hold', 'split_30_70', 'upfront_locked'] as EscrowPlan[]).map((plan) => (
+                {/* Compact collapsible escrow selector (keeps the card short) */}
+                {!isOwner && job.employmentType === 'One-time gig' && !job.escrowPlan && !isLockedByPage && (() => {
+                  const chosen = job.applicantEscrowPlans?.[currentUser.id] as EscrowPlan | undefined;
+                  const expanded = openEscrowChoiceJobId === job.id;
+                  return (
+                    <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 overflow-hidden">
                       <button
-                        key={plan}
                         type="button"
-                        onClick={(e) => { e.stopPropagation(); handleSetApplicantEscrow(job, plan); }}
-                        className={`w-full text-left p-2 rounded-xl border cursor-pointer ${
-                          job.applicantEscrowPlans?.[currentUser.id] === plan
-                            ? 'bg-white border-[#FF4A70]' : 'bg-white/70 border-emerald-200'
-                        }`}
+                        onClick={(e) => { e.stopPropagation(); setOpenEscrowChoiceJobId(expanded ? null : job.id); }}
+                        className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
                       >
-                        <span className="block text-[11px] font-bold text-[#2D151E]">{ESCROW_LABELS_LOC[plan].label}</span>
-                        <span className="block text-[10px] text-[#8A767E]">{ESCROW_LABELS_LOC[plan].desc}</span>
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <ShieldCheck size={13} className="text-emerald-600 shrink-0" />
+                          <span className="text-[11px] font-extrabold text-emerald-900 truncate">
+                            {chosen
+                              ? `${txText('Escrow', 'S?questre')}: ${ESCROW_LABELS_LOC[chosen].short}`
+                              : txText('Escrow protection (optional)', 'Protection s?questre (optionnel)')}
+                          </span>
+                        </span>
+                        <span className="text-[10px] font-extrabold text-emerald-700 shrink-0">
+                          {expanded ? txText('Hide', 'Masquer') : chosen ? txText('Change', 'Changer') : txText('Choose', 'Choisir')}
+                        </span>
                       </button>
-                    ))}
-                    {job.applicantEscrowPlans?.[currentUser.id] && (
-                      <span className="text-[10px] font-bold text-emerald-700 flex items-center gap-1"><Check size={12} /> {txText('Saved', 'Enregistré')}</span>
-                    )}
-                  </div>
-                )}
+                      {expanded && (
+                        <div className="px-3 pb-2.5 space-y-1.5 border-t border-emerald-200/70 pt-2">
+                          {(['full_hold', 'split_30_70', 'upfront_locked'] as EscrowPlan[]).map((plan) => (
+                            <button
+                              key={plan}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleSetApplicantEscrow(job, plan);
+                                setOpenEscrowChoiceJobId(null);
+                              }}
+                              className={`w-full text-left px-2.5 py-1.5 rounded-xl border cursor-pointer ${
+                                chosen === plan ? 'bg-white border-[#FF4A70]' : 'bg-white/70 border-emerald-200'
+                              }`}
+                            >
+                              <span className="block text-[11px] font-bold text-[#2D151E]">{ESCROW_LABELS_LOC[plan].label}</span>
+                              <span className="block text-[10px] text-[#8A767E]">{ESCROW_LABELS_LOC[plan].desc}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="flex items-center justify-between gap-2 text-[11px] text-[#8A767E] pt-1.5 border-t border-[#F2E7DF] flex-wrap">
                   <span className="flex items-center gap-1">

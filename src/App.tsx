@@ -19,6 +19,7 @@ import { TalkView } from './components/TalkView';
 import { EventsView } from './components/EventsView';
 import { LifestylePagesView } from './components/LifestylePagesView';
 import { ProfileCompletionGate } from './components/ProfileCompletionGate';
+import { RoommateView } from './components/RoommateView';
 import { SharedLinkAuthGate } from './components/SharedLinkAuthGate';
 import { JobsServicesView } from './components/JobsServicesView';
 import { TravelView } from './components/TravelView';
@@ -63,6 +64,7 @@ type ActiveTab =
   | 'talk'
   | 'events'
   | 'lifestyle'
+  | 'roommate'
   | 'jobs'
   | 'travel'
   | 'wallet'
@@ -70,7 +72,7 @@ type ActiveTab =
   | 'profile'
   | 'admin';
 
-const LIFESTYLE_SUB_TABS: ActiveTab[] = ['linkup', 'travel', 'talk'];
+const LIFESTYLE_SUB_TABS: ActiveTab[] = ['linkup', 'travel', 'talk', 'roommate'];
 
 const GUEST_VIEW_USER: UserProfile = {
   id: 'guest_visitor',
@@ -113,6 +115,7 @@ const VALID_ACTIVE_TABS: ActiveTab[] = [
   'talk',
   'events',
   'lifestyle',
+  'roommate',
   'jobs',
   'travel',
   'wallet',
@@ -215,6 +218,9 @@ export default function App() {
   const [eventsInitialTicketCode, setEventsInitialTicketCode] = useState<string | null>(null);
   const [travelInitialRideId, setTravelInitialRideId] = useState<string | null>(null);
   const [jobsInitialJobId, setJobsInitialJobId] = useState<string | null>(null);
+  const [jobsInitialThreadId, setJobsInitialThreadId] = useState<string | null>(null);
+  const [lifestyleInitialThreadId, setLifestyleInitialThreadId] = useState<string | null>(null);
+  const [eventsChatRoomId, setEventsChatRoomId] = useState<string | null>(null);
   const pendingSharedJobIdRef = useRef<string | null>(null);
   const [djangiInitialGroupCode, setDjangiInitialGroupCode] = useState<string | null>(null);
   const pendingGroupCodeRef = useRef<string | null>(null);
@@ -758,7 +764,7 @@ export default function App() {
   // worker's version on startup and force one update + reload when stale.
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
-    const EXPECTED_SW_VERSION = 'jp-v17';
+    const EXPECTED_SW_VERSION = 'jp-v18';
     const CHECKED_KEY = `jp_sw_version_checked_${EXPECTED_SW_VERSION}`;
     const verifyServiceWorker = async () => {
       const controller = navigator.serviceWorker.controller;
@@ -1105,6 +1111,95 @@ export default function App() {
     setActiveChat({ conversation, otherUser });
   };
 
+  // Shared target resolver for in-app notification taps and out-of-app Web
+  // Push clicks: both land on the exact chat/job/event the notification came
+  // from instead of a generic tab.
+  const applyNotificationTarget = (rawUrl?: string | null) => {
+    if (!rawUrl) return false;
+    try {
+      const url = new URL(rawUrl, window.location.origin);
+      const params = url.searchParams;
+      const tab = params.get('tab') as ActiveTab | null;
+      const threadId = params.get('threadId');
+      const conversationId = params.get('conversation');
+      const eventChat = params.get('eventChat');
+      const jobId = params.get('job') || params.get('listing');
+      const groupCode = params.get('group');
+      const postId = params.get('post');
+      const rideId = params.get('ride');
+      if (threadId) {
+        if (storage.getJobInquiryThreads().some((t) => t.id === threadId)) {
+          setJobsInitialThreadId(threadId);
+          setActiveTab('jobs');
+          return true;
+        }
+        if (storage.getPageChatThreads().some((t) => t.id === threadId)) {
+          setLifestyleInitialThreadId(threadId);
+          setActiveTab('lifestyle');
+          return true;
+        }
+      }
+      if (conversationId) {
+        const conv = storage.getMatches().find((m) => m.id === conversationId);
+        if (conv) {
+          const otherId = conv.participants.find((p) => p !== currentUser.id);
+          const other = otherId ? storage.getUsers().find((u) => u.id === otherId) : undefined;
+          if (other) {
+            setActiveChat({ conversation: conv, otherUser: other });
+            return true;
+          }
+        }
+      }
+      if (eventChat) {
+        setEventsChatRoomId(eventChat);
+        setActiveTab('events');
+        return true;
+      }
+      if (jobId) {
+        setJobsInitialJobId(jobId);
+        setActiveTab('jobs');
+        return true;
+      }
+      if (groupCode) {
+        setDjangiInitialGroupCode(groupCode);
+        setActiveTab('djangi');
+        return true;
+      }
+      if (postId) {
+        setTalkInitialPostId(postId);
+        setActiveTab('talk');
+        return true;
+      }
+      if (rideId) {
+        setTravelInitialRideId(rideId);
+        setActiveTab('travel');
+        return true;
+      }
+      if (tab && VALID_ACTIVE_TABS.includes(tab)) {
+        setActiveTab(tab);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  };
+
+  // Out-of-app push click: the service worker opens/navigates to data.url.
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    const rawUrl = window.location.search.includes('conversation=') ||
+      window.location.search.includes('threadId=') ||
+      window.location.search.includes('eventChat=') ||
+      window.location.search.includes('job=') ||
+      window.location.search.includes('group=')
+      ? window.location.href
+      : null;
+    if (rawUrl) applyNotificationTarget(rawUrl);
+    // Only on login / fresh navigation, not on every tab change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoggedIn, currentUser.id]);
+
   const handleNotificationClick = (notif: InAppNotification) => {
     // Opening one notification from a WhatsApp-style group marks the WHOLE
     // group read and deletes only that group's rows server-side (never the
@@ -1158,6 +1253,8 @@ export default function App() {
       return true;
     };
 
+    if (notif.url && applyNotificationTarget(notif.url)) return;
+
     switch (notif.type) {
       case 'match':
       case 'message':
@@ -1201,6 +1298,13 @@ export default function App() {
         break;
 
       case 'job_inquiry':
+        if (notif.relatedId) {
+          setJobsInitialThreadId(notif.relatedId);
+        } else {
+          setActiveTab('jobs');
+        }
+        break;
+
       case 'saved_listing_alert':
       case 'job_alert':
         setActiveTab('jobs');
@@ -1219,7 +1323,11 @@ export default function App() {
       }
 
       case 'page_message':
-        setActiveTab('lifestyle');
+        if (notif.relatedId) {
+          setLifestyleInitialThreadId(notif.relatedId);
+        } else {
+          setActiveTab('lifestyle');
+        }
         break;
 
       case 'talk_reply':
@@ -1433,6 +1541,7 @@ export default function App() {
     talk: t.navTalk,
     events: t.navEvents,
     lifestyle: t.navLifestyle,
+    roommate: lang === 'fr' ? 'Colocataire' : 'Roommate',
     jobs: t.navJobs,
     travel: t.navTravel,
     wallet: t.navWallet,
@@ -1679,6 +1788,22 @@ export default function App() {
               handleStartChatWithUser(targetUserId, initialMsg)
             }
             onRefreshBalance={() => refreshData()}
+            onOpenRoommate={() => setActiveTab('roommate')}
+            initialThreadId={lifestyleInitialThreadId}
+            onInitialThreadHandled={() => setLifestyleInitialThreadId(null)}
+          />
+        )}
+
+        {activeTab === 'roommate' && (
+          <RoommateView
+            currentUser={currentUser}
+            balanceCfa={balanceCfa}
+            onPurchaseAccess={() => storage.purchaseRoommateAccess(currentUser)}
+            onOpenChatWithUser={(targetUserId, initialMsg) =>
+              handleStartChatWithUser(targetUserId, initialMsg)
+            }
+            onOpenProfile={(user) => setActiveProfileDetail(user)}
+            onRefreshBalance={() => refreshData()}
           />
         )}
 
@@ -1716,6 +1841,8 @@ export default function App() {
             initialEventId={eventsInitialEventId}
             initialEventCode={eventsInitialEventCode}
             initialTicketCode={eventsInitialTicketCode}
+            initialEventChatRoomId={eventsChatRoomId}
+            onInitialEventChatHandled={() => setEventsChatRoomId(null)}
             onClearInitialEvent={() => {
               setEventsInitialEventId(null);
               setEventsInitialEventCode(null);
@@ -1729,6 +1856,8 @@ export default function App() {
           <JobsServicesView
             currentUser={currentUser}
             initialJobId={jobsInitialJobId}
+            initialThreadId={jobsInitialThreadId}
+            onInitialThreadHandled={() => setJobsInitialThreadId(null)}
             onInitialJobHandled={() => setJobsInitialJobId(null)}
             onRequireRegistration={(tier) =>
               setRegistrationModal({ open: true, mode: tier === 'full' ? 'upgrade' : 'simple' })

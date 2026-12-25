@@ -433,8 +433,10 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
             <span className="font-semibold text-[#FF4A70]">{7 - photos.length} {txText('slots free', 'places libres')}</span>
           </div>
 
-          {/* Empty state when 0 photos */}
-          {photos.length === 0 ? (
+          {/* Empty state when 0 photos (owner only) */}
+          {!isEditable && photos.length === 0 ? (
+            <p className="py-6 text-center text-xs text-[#8A767E]">{txText('No photos yet.', 'Aucune photo pour le moment.')}</p>
+          ) : photos.length === 0 ? (
             <div className="py-8 px-4 text-center bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl space-y-3">
               <div className="w-12 h-12 rounded-2xl bg-white text-[#FF4A70] flex items-center justify-center mx-auto border border-[#E5D7CE] shadow-2xs">
                 <Camera size={24} />
@@ -582,7 +584,9 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
             <span className="font-semibold text-[#FF4A70]">{2 - videos.length} {txText('slots free', 'places libres')}</span>
           </div>
 
-          {videos.length === 0 ? (
+          {!isEditable && videos.length === 0 ? (
+            <p className="py-6 text-center text-xs text-[#8A767E]">{txText('No videos yet.', 'Aucune vid?o pour le moment.')}</p>
+          ) : videos.length === 0 ? (
             <div className="py-8 px-4 text-center bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl space-y-3">
               <div className="w-12 h-12 rounded-2xl bg-white text-[#FF4A70] flex items-center justify-center mx-auto border border-[#E5D7CE] shadow-2xs">
                 <VideoIcon size={24} />

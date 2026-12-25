@@ -209,14 +209,25 @@ export const ReferralPromoModal: React.FC<ReferralPromoModalProps> = ({
                 <p className="text-sm font-extrabold text-[#FF4A70]">{status?.referralCount || 0}</p>
               </div>
             </div>
+            <p className="text-[10px] font-semibold text-[#8A767E] text-center">
+              {txText('Withdrawals start from 5,000 CFA via Fapshi.', 'Les retraits commencent ? 5 000 CFA via Fapshi.')}
+            </p>
 
-            {status?.qualified && !showWithdraw && (
+            {!showWithdraw && (
               <button
                 type="button"
+                disabled={!status?.qualified}
                 onClick={() => setShowWithdraw(true)}
-                className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-extrabold text-xs shadow-md flex items-center justify-center gap-1.5 cursor-pointer"
+                className={`w-full py-3 rounded-full font-extrabold text-xs flex items-center justify-center gap-1.5 transition ${
+                  status?.qualified
+                    ? 'bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white shadow-md cursor-pointer'
+                    : 'bg-[#F2E7DF] text-[#9A848E] cursor-not-allowed'
+                }`}
               >
-                <Wallet size={14} /> {txText('Withdraw referral balance via Fapshi', 'Retirer le solde parrainage via Fapshi')}
+                <Wallet size={14} />
+                {status?.qualified
+                  ? txText('Withdraw referral balance via Fapshi', 'Retirer le solde parrainage via Fapshi')
+                  : txText('Withdraw (available at 5,000 CFA)', 'Retirer (disponible d?s 5 000 CFA)')}
               </button>
             )}
 

@@ -212,7 +212,7 @@ export async function onRequestPost({ request, env }) {
       tag: `job-${threadId}`,
       type: 'job_inquiry',
       dedupeKey: `job-${message.id}`,
-      url: '/?tab=jobs'
+      url: `/?tab=jobs&threadId=${encodeURIComponent(threadId)}`
     }).catch(() => undefined);
 
     return json({ ok: true, message }, 201);

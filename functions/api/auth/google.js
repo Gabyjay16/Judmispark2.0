@@ -11,6 +11,7 @@ import {
 import { profileForStorage } from '../wallet/auth/register.js';
 import { isAcceptedProfilePicture } from '../wallet/auth/_shared.js';
 import { creditReferralForNewMember } from '../referrals/_shared.js';
+import { sendWelcomeMessageToNewUser } from './_welcome.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ISSUERS = new Set(['accounts.google.com', 'https://accounts.google.com']);
@@ -195,6 +196,7 @@ export async function onRequestPost({ request, env }) {
     await creditReferralForNewMember(
       env, body.referralCode, appUserId, profile.displayName
     ).catch(() => undefined);
+    await sendWelcomeMessageToNewUser(env, appUserId, profile.preferredLanguage).catch(() => undefined);
 
     const cookie = await createWalletSession(request, env, accountId);
     return json(

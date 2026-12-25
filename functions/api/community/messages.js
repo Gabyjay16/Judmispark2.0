@@ -251,7 +251,7 @@ export async function onRequestPost({ request, env }) {
         tag: `page-${roomId}`,
         type: 'page_message',
         dedupeKey: `page-${message.id}`,
-        url: '/?tab=match'
+        url: `/?tab=lifestyle&threadId=${encodeURIComponent(roomId)}`
       }).catch(() => undefined);
     } else if (kind === 'event') {
       const eventRow = await env.DB.prepare(
@@ -273,7 +273,7 @@ export async function onRequestPost({ request, env }) {
           tag: `event-${roomId}`,
           type: 'message',
           dedupeKey: `event-${message.id}`,
-          url: '/?tab=events'
+          url: `/?tab=events&eventChat=${encodeURIComponent(roomId)}`
         }).catch(() => undefined);
       }
     }

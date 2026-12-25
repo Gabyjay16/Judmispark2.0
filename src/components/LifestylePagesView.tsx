@@ -17,7 +17,6 @@ import { useTranslation } from '../utils/i18n';
 import { realtime } from '../utils/realtime';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
 import { PresenceBadge } from './PresenceBadge';
-import { RoommateView } from './RoommateView';
 import { CAMEROON_TOWN_NAMES } from '../utils/cameroonTowns';
 import {
   SwipeToReplyBubble,
@@ -67,6 +66,9 @@ interface LifestylePagesViewProps {
   onPurchaseRoommateAccess?: () => Promise<{ ok: boolean; message: string }>;
   onOpenChatWithUser?: (ownerId: string, initialMessage?: string) => void;
   onRefreshBalance?: () => void;
+  onOpenRoommate?: () => void;
+  initialThreadId?: string | null;
+  onInitialThreadHandled?: () => void;
 }
 
 export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
@@ -76,14 +78,15 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
   onOpenKYC,
   onDiscover,
   balanceCfa = 0,
-  onPurchaseRoommateAccess,
-  onOpenChatWithUser,
-  onRefreshBalance
+  onRefreshBalance,
+  onOpenRoommate,
+  initialThreadId,
+  onInitialThreadHandled
 }) => {
   const { lang } = useTranslation();
   const { glowProps } = useDeepLinkGlow();
   const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
-  const [subTab, setSubTab] = useState<'feed' | 'pages' | 'page_chats' | 'roommate'>('feed');
+  const [subTab, setSubTab] = useState<'feed' | 'pages' | 'page_chats'>('feed');
   const [searchPeopleQuery, setSearchPeopleQuery] = useState('');
 
   const [followedIds, setFollowedIds] = useState<string[]>(storage.getFollowedUserIds(currentUser.id));
@@ -161,6 +164,16 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
       }
     };
   }, [activeThread?.id, currentUser.id, currentUser.displayName]);
+
+  React.useEffect(() => {
+    if (!initialThreadId) return;
+    const thread = storage.getPageChatThreads().find((t) => t.id === initialThreadId);
+    if (!thread) return;
+    setActiveThread(thread);
+    setThreadMessages(storage.getPageChatMessages(thread.id));
+    setSubTab('page_chats');
+    onInitialThreadHandled?.();
+  }, [initialThreadId]);
 
   // Server-sync the open page chat (initial load + live polling).
   React.useEffect(() => {
@@ -1443,14 +1456,12 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => setSubTab('roommate')}
+                onClick={() => onOpenRoommate?.()}
                 className={`px-2.5 py-2 rounded-full border text-[11px] font-bold flex items-center gap-1 shadow-2xs transition cursor-pointer whitespace-nowrap shrink-0 ${
-                  subTab === 'roommate'
-                    ? 'bg-[#FF4A70] text-white border-[#FF4A70]'
-                    : 'bg-white hover:bg-[#F8EFEA] border-[#E5D7CE] text-[#2D151E]'
+                  'bg-white hover:bg-[#F8EFEA] border-[#E5D7CE] text-[#2D151E]'
                 }`}
               >
-                <Home size={12} className={subTab === 'roommate' ? 'text-white' : 'text-[#FF4A70]'} />
+                <Home size={12} className="text-[#FF4A70]" />
                 <span>{txText('Roommate', 'Colocataire')}</span>
               </button>
 
@@ -1622,17 +1633,6 @@ export const LifestylePagesView: React.FC<LifestylePagesViewProps> = ({
           <span>{txText('Page Chats', 'Chats Pages')} ({myThreads.length})</span>
         </button>
       </div>
-
-      {subTab === 'roommate' && onPurchaseRoommateAccess && onOpenChatWithUser && (
-        <RoommateView
-          currentUser={currentUser}
-          balanceCfa={balanceCfa}
-          onPurchaseAccess={onPurchaseRoommateAccess}
-          onOpenChatWithUser={onOpenChatWithUser}
-          onOpenProfile={onOpenProfile}
-          onRefreshBalance={onRefreshBalance}
-        />
-      )}
 
       {/* Following · 24h feed: only people the viewer follows, with their
           active 24h moments. */}
