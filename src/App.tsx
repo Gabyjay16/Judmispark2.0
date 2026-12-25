@@ -563,9 +563,13 @@ export default function App() {
   // only while the admin has the referral payment program switched on.
   useEffect(() => {
     if (!isLoggedIn || !accountStateHydrated || currentUser.id === GUEST_VIEW_USER.id) return;
-    if (storage.hasUserSeenReferralPromo(currentUser.id)) return;
+    const localSeenKey = `judmispark_referral_popup_seen_${currentUser.id}`;
+    let locallySeen = false;
+    try { locallySeen = localStorage.getItem(localSeenKey) === '1'; } catch { /* ignore */ }
+    if (locallySeen || storage.hasUserSeenReferralPromo(currentUser.id)) return;
     const created = new Date(currentUser.createdAt || 0).getTime();
     if (!created || Date.now() - created > 15 * 60 * 1000) return;
+    try { localStorage.setItem(localSeenKey, '1'); } catch { /* ignore */ }
     storage.markUserSeenReferralPromo(currentUser.id);
     void fetch('/api/referrals', { credentials: 'same-origin', cache: 'no-store' })
       .then((r) => r.ok ? r.json() : null)
