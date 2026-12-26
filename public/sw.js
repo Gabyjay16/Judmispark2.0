@@ -1,6 +1,6 @@
 ﻿// Service Worker for JudmiSpark PWA & background notifications
 
-const CACHE_VERSION = 'jp-v18'; // bump on every fetch-strategy change or release
+const CACHE_VERSION = 'jp-v19'; // bump on every fetch-strategy change or release
 const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/sw.js',
   '/pwa-192x192.png', '/pwa-512x512.png', '/favicon.ico'];
 
@@ -130,7 +130,8 @@ self.addEventListener('push', (event) => {
     callId: data.callId || '',
     callType: data.callType || '',
     fromUserId: data.fromUserId || '',
-    fromUserPhoto: data.fromUserPhoto || ''
+    fromUserPhoto: data.fromUserPhoto || '',
+    timestamp: data.timestamp || new Date().toISOString()
   };
 
   const options = {
@@ -141,7 +142,6 @@ self.addEventListener('push', (event) => {
     // Grouped chat updates reuse the same tag; renotify would re-alert loudly on
     // every grouped update, so keep the OS notification calm.
     renotify: false,
-    vibrate: data.type === 'message' ? [120, 80, 120] : [200, 100, 200],
     actions: data.type === 'call'
       ? [
           { action: 'answer', title: 'Answer' },
@@ -360,7 +360,6 @@ self.addEventListener('message', (event) => {
       self.registration.showNotification(title, {
         icon: '/pwa-192x192.png',
         badge: '/pwa-192x192.png',
-        vibrate: [200, 100, 200],
         ...options
       }).catch(() =>
         self.registration.showNotification(title, {

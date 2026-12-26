@@ -94,6 +94,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
       setBackgroundEnabled(await pushNotifications.isEnabled());
     };
     void syncPushState();
+    void notificationService.loadSettings().then(setSettings);
     const onPushChanged = () => {
       void pushNotifications.isEnabled().then(setBackgroundEnabled);
       setPermission(notificationService.getPermission());
@@ -447,6 +448,13 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
               </label>
             )}
             {pushMessage && <p className="text-[10px] text-[#FF4A70] px-1">{pushMessage}</p>}
+            <button
+              type="button"
+              onClick={() => void notificationService.clearDeviceNotifications()}
+              className="w-full py-2.5 rounded-full bg-[#FAF4F0] border border-[#E5D7CE] text-[#5C454F] text-[11px] font-bold cursor-pointer"
+            >
+              {txText('Clear old notifications on this device', 'Effacer les anciennes notifications sur cet appareil')}
+            </button>
           </div>
         ) : (
           /* GROUPED NOTIFICATIONS LIST */

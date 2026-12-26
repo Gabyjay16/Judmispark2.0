@@ -2225,7 +2225,8 @@ class StorageManager {
             conversationId: notif.relatedId || '',
             tag: `judmi-${notif.type}-${notif.relatedId || ''}`,
             type: notif.type,
-            url: '/'
+            url: '/',
+            dedupeKey: notif.id
           })
         }).catch(() => undefined);
       }

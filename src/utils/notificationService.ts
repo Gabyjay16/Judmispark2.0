@@ -119,10 +119,34 @@ class NotificationService {
     return { ...this.settings };
   }
 
+  public async loadSettings(): Promise<NotificationSettings> {
+    try {
+      const res = await fetch('/api/push/preferences', { credentials: 'same-origin', cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        this.settings = {
+          enabled: data?.enabled !== false,
+          notifyOnMatches: data?.notifyOnMatches !== false,
+          notifyOnMessages: data?.notifyOnMessages !== false,
+          notifyOnGifts: data?.notifyOnGifts !== false,
+          notifyOnReferrals: data?.notifyOnReferrals !== false
+        };
+      }
+    } catch { /* keep current settings */ }
+    return this.getSettings();
+  }
+
   public saveSettings(settings: Partial<NotificationSettings>): NotificationSettings {
     const current = this.getSettings();
     const updated = { ...current, ...settings };
     this.settings = updated;
+    void fetch('/api/push/preferences', {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updated)
+    }).catch(() => undefined);
     return updated;
   }
 
@@ -169,14 +193,28 @@ class NotificationService {
       return false;
     }
 
-    const notifOptions: NotificationOptions = {
+    const tag = options.tag || `judmispark-${Date.now()}`;
+    const data = { timestamp: new Date().toISOString(), ...(options.data || { url: '/' }) };
+    // Never re-alert an event we already showed on this device (hydration,
+    // refresh, or a mirrored row replaying). Key by the stable tag + body.
+    const alertKey = `${tag}|${body}`.slice(0, 400);
+    try {
+      const seen = JSON.parse(localStorage.getItem('judmispark_alerted_os') || '{}') as Record<string, number>;
+      if (seen[alertKey] && Date.now() - seen[alertKey] < 7 * 24 * 60 * 60 * 1000) return false;
+      seen[alertKey] = Date.now();
+      const keys = Object.keys(seen);
+      if (keys.length > 250) keys.slice(0, keys.length - 250).forEach((k) => delete seen[k]);
+      localStorage.setItem('judmispark_alerted_os', JSON.stringify(seen));
+    } catch { /* if storage unavailable, still avoid renotify below */ }
+
+    const notifOptions = {
       body,
       icon: options.icon || '/pwa-192x192.png',
       badge: '/pwa-192x192.png',
-      tag: options.tag || `judmispark-${Date.now()}`,
-      data: options.data || { url: '/' },
-      ...((('vibrate' in Notification.prototype) ? { vibrate: [200, 100, 200] } : {}) as Record<string, unknown>)
-    };
+      tag,
+      renotify: false,
+      data
+    } as NotificationOptions & { renotify?: boolean };
 
     // 1. Try Service Worker registration first (standard for PWA & background tabs)
     try {
@@ -207,6 +245,53 @@ class NotificationService {
       console.warn('Notification constructor failed (e.g. mobile Safari requires ServiceWorker):', err);
       return false;
     }
+  }
+
+  // Close persistent OS notifications from this origin. Used on app open,
+  // notification tap, and when a conversation is opened so old messages never
+  // linger in the shade or get replaced/re-alerted on refresh.
+  public async clearDeviceNotifications(filter?: (n: Notification) => boolean): Promise<number> {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return 0;
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      if (!reg || typeof reg.getNotifications !== 'function') return 0;
+      const list = await reg.getNotifications();
+      let closed = 0;
+      for (const n of list) {
+        if (filter && !filter(n)) continue;
+        n.close();
+        closed += 1;
+      }
+      return closed;
+    } catch {
+      return 0;
+    }
+  }
+
+  public clearStaleDeviceNotifications(maxAgeMs = 60_000): Promise<number> {
+    const cutoff = Date.now() - maxAgeMs;
+    return this.clearDeviceNotifications((n) => {
+      const stamp = Date.parse(String((n.data as any)?.timestamp || '')) || Number((n as any).timestamp || 0);
+      return !stamp || stamp < cutoff;
+    });
+  }
+
+  public clearConversationNotifications(conversationId: string): Promise<number> {
+    if (!conversationId) return Promise.resolve(0);
+    return this.clearDeviceNotifications((n) => {
+      const d = n.data as any;
+      return d?.conversationId === conversationId || String(n.tag || '').includes(conversationId);
+    });
+  }
+
+  public hasConsent(): boolean {
+    try { return document.cookie.includes('judmispark_consent=accepted'); } catch { return false; }
+  }
+
+  public saveConsent(accepted: boolean): void {
+    try {
+      document.cookie = `judmispark_consent=${accepted ? 'accepted' : 'declined'}; Max-Age=31536000; Path=/; SameSite=Lax`;
+    } catch { /* ignore */ }
   }
 
   // Schedules a test notification after a delay so the user can minimize / switch tabs

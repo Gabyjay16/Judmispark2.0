@@ -1,6 +1,8 @@
 // Minimal RFC 8291 (aes128gcm) Web Push implementation using Web Crypto only,
 // so it runs inside Cloudflare Pages Functions without Node dependencies.
 
+import { isPushAllowedByPreferences } from './preferences.js';
+
 const encoder = new TextEncoder();
 
 function base64UrlToBytes(value) {
@@ -323,6 +325,7 @@ export async function notifyUser(env, appUserId, payload) {
     conversationId,
     tag: String(payload.tag || `judmi-${type}`).slice(0, 200),
     url: String(payload.url || '/').slice(0, 500),
+    timestamp: new Date().toISOString(),
     type,
     // Call notifications need these to offer Answer/Reject actions and to
     // route the answer back into the right conversation on the phone.
@@ -336,24 +339,26 @@ export async function notifyUser(env, appUserId, payload) {
   // full text for in-app display.
   const wirePayload = capPushPayload(pushPayload);
 
-  // Prevent a second out-of-app alert for the SAME event (e.g. hydration
-  // re-syncing an already-delivered message on refresh). When the caller supplies
-  // a dedupeKey, skip the Web Push if a row with that key was created recently.
+  // Permanent dedupe: a given event must NEVER re-alert out of app, even days
+  // later on refresh/reconnect. The dedupe row is keyed by event and kept in
+  // push_notifications (indexed by app_user_id, tag).
   const dedupeKey = String(payload.dedupeKey || '').slice(0, 240);
   let suppressed = false;
   if (dedupeKey) {
     try {
-      const recent = await env.DB.prepare(
-        `SELECT created_at FROM push_notifications
-          WHERE app_user_id = ? AND tag = ? AND created_at >= ?
-          ORDER BY created_at DESC LIMIT 1`
-      ).bind(appUserId, `sent:${dedupeKey}`, new Date(Date.now() - 2 * 60 * 1000).toISOString()).first().catch(() => null);
-      if (recent) suppressed = true;
+      const deliveredBefore = await env.DB.prepare(
+        `SELECT id FROM push_notifications
+          WHERE app_user_id = ? AND tag = ? LIMIT 1`
+      ).bind(appUserId, `sent:${dedupeKey}`).first().catch(() => null);
+      if (deliveredBefore) suppressed = true;
     } catch { /* not suppressed if we cannot check */ }
   }
+  // Respect the recipient's saved per-category preferences across browsers
+  // (including Firefox). In-app rows still display; only Web Push is muted.
+  const allowedByPrefs = await isPushAllowedByPreferences(env, appUserId, type);
 
   let delivered = 0;
-  if (!suppressed) {
+  if (!suppressed && allowedByPrefs) {
     for (const sub of subs.results || []) {
       const result = await sendWebPush(
         { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },

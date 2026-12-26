@@ -21,6 +21,7 @@ import { LifestylePagesView } from './components/LifestylePagesView';
 import { ProfileCompletionGate } from './components/ProfileCompletionGate';
 import { RoommateView } from './components/RoommateView';
 import { SharedLinkAuthGate } from './components/SharedLinkAuthGate';
+import { NotificationConsentBanner } from './components/NotificationConsentBanner';
 import { JobsServicesView } from './components/JobsServicesView';
 import { TravelView } from './components/TravelView';
 import { WalletView, WalletTabType } from './components/WalletView';
@@ -684,6 +685,8 @@ export default function App() {
 
   useEffect(() => {
     if (isLoggedIn) {
+      void notificationService.loadSettings();
+      void notificationService.clearStaleDeviceNotifications();
       void storage.hydrateAccountState();
       void storage.hydrateProfiles();
       void storage.hydrateMatchChat();
@@ -713,6 +716,7 @@ export default function App() {
       if (document.visibilityState === 'visible') {
         sync();
         flushReadMarks();
+        void notificationService.clearStaleDeviceNotifications();
       }
     };
     document.addEventListener('visibilitychange', onVisible);
@@ -776,7 +780,7 @@ export default function App() {
   // worker's version on startup and force one update + reload when stale.
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
-    const EXPECTED_SW_VERSION = 'jp-v18';
+    const EXPECTED_SW_VERSION = 'jp-v19';
     const CHECKED_KEY = `jp_sw_version_checked_${EXPECTED_SW_VERSION}`;
     const verifyServiceWorker = async () => {
       const controller = navigator.serviceWorker.controller;
@@ -2196,6 +2200,8 @@ export default function App() {
           setActiveTab('profile');
         }}
       />
+
+      {isLoggedIn && !needsProfileCompletion && <NotificationConsentBanner />}
 
       {needsProfileCompletion && (
         <ProfileCompletionGate
