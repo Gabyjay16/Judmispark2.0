@@ -1,6 +1,6 @@
 ﻿// Service Worker for JudmiSpark PWA & background notifications
 
-const CACHE_VERSION = 'jp-v19'; // bump on every fetch-strategy change or release
+const CACHE_VERSION = 'jp-v20'; // bump on every fetch-strategy change or release
 const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/sw.js',
   '/pwa-192x192.png', '/pwa-512x512.png', '/favicon.ico'];
 
@@ -191,18 +191,21 @@ self.addEventListener('push', (event) => {
 
 // Bring the user back into the app at the right conversation.
 async function focusApp(finalUrl) {
+  const absoluteUrl = new URL(finalUrl, self.location.origin).toString();
   const clientList = await clients.matchAll({ type: 'window', includeUncontrolled: true });
   for (const client of clientList) {
-    if ('focus' in client) {
+    if (new URL(client.url).origin === self.location.origin) {
       try {
-        if ('navigate' in client) await client.navigate(finalUrl);
+        if ('navigate' in client) await client.navigate(absoluteUrl);
       } catch (e) {
-        // Cross-origin or already closed: focus/openWindow below covers it.
+        // Fall back to postMessage when navigation is unavailable.
       }
-      return client.focus();
+      try { client.postMessage({ type: 'JP_NOTIFICATION_CLICK', url: absoluteUrl }); } catch (e) {}
+      if ('focus' in client) await client.focus();
+      return client;
     }
   }
-  if (clients.openWindow) return clients.openWindow(finalUrl);
+  if (clients.openWindow) return clients.openWindow(absoluteUrl);
 }
 
 // Post a reply straight to the Match messages API using the signed-in
@@ -238,9 +241,22 @@ self.addEventListener('notificationclick', (event) => {
   const data = event.notification.data || {};
   const targetUrl = data.url || '/';
   const conversationId = data.conversationId || '';
-  const finalUrl = conversationId
-    ? `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}conversation=${encodeURIComponent(conversationId)}`
-    : targetUrl;
+  const finalUrl = (() => {
+    try {
+      const url = new URL(targetUrl || '/', self.location.origin);
+      if (url.origin !== self.location.origin) {
+        url.pathname = '/';
+        url.search = '';
+        url.hash = '';
+      }
+      if (conversationId && !url.searchParams.has('conversation')) {
+        url.searchParams.set('conversation', conversationId);
+      }
+      return url.toString();
+    } catch {
+      return new URL('/', self.location.origin).toString();
+    }
+  })();
   const action = event.action || '';
 
   event.waitUntil((async () => {

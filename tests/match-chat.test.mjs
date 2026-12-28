@@ -55,9 +55,10 @@ function makeDb({ conv = convRow, countsRows = [], messageRows = [], existingMes
               app_user_id: 'usr_1',
               wallet_id: 'WLT-1',
               email: 'a@example.test',
-              profile_json: JSON.stringify({ id: 'usr_1', displayName: 'Sender' })
+              profile_json: JSON.stringify({ id: 'usr_1', displayName: 'Sender', registrationTier: 'full', profileCompleted: true })
             };
           }
+          if (sql.includes('SELECT profile_json FROM wallet_auth_users')) return { profile_json: JSON.stringify({ id: 'usr_1', displayName: 'Sender', registrationTier: 'full', profileCompleted: true }) };
           if (sql.includes('INSERT INTO match_messages')) return insertedRow;
           if (sql.includes('INSERT INTO match_conversations')) return conv;
           if (sql.includes('INSERT INTO match_likes')) {
@@ -66,7 +67,7 @@ function makeDb({ conv = convRow, countsRows = [], messageRows = [], existingMes
           if (sql.includes('SELECT * FROM match_messages WHERE id')) return existingMessage;
           if (sql.includes('FROM match_conversations WHERE id')) return conv;
           if (sql.includes('user_a_app_user_id = ? AND user_b_app_user_id')) return null;
-          if (sql.includes('FROM wallet_auth_users')) return { app_user_id: 'usr_2' };
+          if (sql.includes('FROM wallet_auth_users')) return { app_user_id: 'usr_2', profile_json: JSON.stringify({ id: 'usr_1', displayName: 'Sender', registrationTier: 'full', profileCompleted: true }) };
           return null;
         },
         async all() {
@@ -220,7 +221,7 @@ test('re-posting an existing like does not notify again', async () => {
           if (sql.includes('FROM wallet_sessions')) {
             return {
               account_id: 'account-1', app_user_id: 'usr_1', wallet_id: 'WLT-1',
-              email: 'a@example.test', profile_json: JSON.stringify({ id: 'usr_1', displayName: 'Sender' })
+              email: 'a@example.test', profile_json: JSON.stringify({ id: 'usr_1', displayName: 'Sender', registrationTier: 'full', profileCompleted: true })
             };
           }
           if (sql.includes('SELECT type FROM match_likes')) {
@@ -229,7 +230,7 @@ test('re-posting an existing like does not notify again', async () => {
           if (sql.includes('INSERT INTO match_likes')) {
             return { id: 'like_1', from_app_user_id: 'usr_1', to_app_user_id: 'usr_2', type: 'single_tap_like', created_at: '2026-12-15T10:00:00.000Z' };
           }
-          if (sql.includes('FROM wallet_auth_users')) return { app_user_id: 'usr_2' };
+          if (sql.includes('FROM wallet_auth_users')) return { app_user_id: 'usr_2', profile_json: JSON.stringify({ id: 'usr_1', displayName: 'Sender', registrationTier: 'full', profileCompleted: true }) };
           return null;
         },
         async all() { return { results: [] }; },
@@ -268,11 +269,12 @@ test('sending a message resolves an existing canonical pair conversation even wh
               app_user_id: 'usr_1',
               wallet_id: 'WLT-1',
               email: 'a@example.test',
-              profile_json: JSON.stringify({ id: 'usr_1', displayName: 'Sender' })
+              profile_json: JSON.stringify({ id: 'usr_1', displayName: 'Sender', registrationTier: 'full', profileCompleted: true })
             };
           }
           if (sql.includes('FROM match_conversations WHERE id')) return null;
           if (sql.includes('user_a_app_user_id = ? AND user_b_app_user_id')) return convRow;
+          if (sql.includes('SELECT profile_json FROM wallet_auth_users')) return { profile_json: JSON.stringify({ id: 'usr_1', displayName: 'Sender', registrationTier: 'full', profileCompleted: true }) };
           if (sql.includes('INSERT INTO match_messages')) return insertedRow;
           return null;
         },

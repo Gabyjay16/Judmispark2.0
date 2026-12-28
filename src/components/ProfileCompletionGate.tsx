@@ -19,7 +19,9 @@ export const ProfileCompletionGate: React.FC<ProfileCompletionGateProps> = ({
 }) => {
   const { lang } = useTranslation();
   const txText = (en: string, fr: string) => (lang === 'fr' ? fr : en);
-  const [photoUrl, setPhotoUrl] = useState('');
+  const existingPhoto = String(currentUser.profilePicture || '').trim();
+  const hasExistingPhoto = Boolean(existingPhoto) && existingPhoto !== '/default-avatar.png' && existingPhoto !== '/default-avatar';
+  const [photoUrl, setPhotoUrl] = useState(hasExistingPhoto ? existingPhoto : '');
   const [town, setTown] = useState('');
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -39,7 +41,7 @@ export const ProfileCompletionGate: React.FC<ProfileCompletionGateProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!photoUrl) {
+    if (!hasExistingPhoto && !photoUrl) {
       setError(txText('Upload a profile photo to continue.', 'Téléversez une photo de profil pour continuer.'));
       return;
     }
@@ -84,7 +86,7 @@ export const ProfileCompletionGate: React.FC<ProfileCompletionGateProps> = ({
           </h1>
           <p className="text-xs text-[#7A666F] leading-relaxed">
             {txText(
-              'Your Google photo cannot be used. Upload a real profile photo and choose your town so members can find you on Discover.',
+              'Complete the missing details so members can find you on Discover. If you already uploaded a photo, keep it?there is no need to upload it again.',
               'Votre photo Google ne peut pas être utilisée. Téléversez une vraie photo de profil et choisissez votre ville pour apparaître sur Discover.'
             )}
           </p>
@@ -92,42 +94,36 @@ export const ProfileCompletionGate: React.FC<ProfileCompletionGateProps> = ({
 
         <form onSubmit={(e) => void handleSubmit(e)} className="rounded-3xl bg-white border border-[#EFE3DB] p-4 space-y-4 shadow-[0_6px_24px_rgba(45,21,30,0.06)]">
           <div>
-            <label className="block text-xs font-extrabold text-[#2D151E] mb-2">
-              {txText('Upload a profile photo (required)', 'Téléverser une photo de profil (obligatoire)')}
-            </label>
-            <div className="flex items-center gap-3">
-              <label className="relative w-20 h-20 rounded-2xl border border-dashed border-[#FF4A70]/60 bg-[#FFF8F5] flex items-center justify-center cursor-pointer overflow-hidden shrink-0">
-                {photoUrl ? (
-                  <>
-                    <img src={photoUrl} alt="Profile" className="w-full h-full object-cover" />
-                    <span className="absolute bottom-0 right-0 w-5 h-5 rounded-tl-lg bg-[#FF4A70] text-white flex items-center justify-center">
-                      <Check size={11} />
-                    </span>
-                  </>
-                ) : (
-                  <Camera size={22} className="text-[#FF4A70]" />
-                )}
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => void handlePhoto(e.target.files?.[0])}
-                />
-              </label>
-              <div className="min-w-0">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="px-3.5 py-2 rounded-full bg-[#2D151E] text-white text-[11px] font-extrabold cursor-pointer"
-                >
-                  {uploading ? txText('Uploading…', 'Téléversement…') : photoUrl ? txText('Change photo', 'Changer la photo') : txText('Choose a photo', 'Choisir une photo')}
-                </button>
-                <p className="text-[10px] text-[#8A767E] mt-1.5 leading-relaxed">
-                  {txText('A real photo keeps the community safe and puts you on Discover.', 'Une vraie photo protège la communauté et vous rend visible sur Discover.')}
-                </p>
+            {hasExistingPhoto ? (
+              <div className="flex items-center gap-3 rounded-2xl border border-[#E7E8D8] bg-[#F8FAF2] p-3">
+                <img src={existingPhoto} alt="Your profile" className="w-14 h-14 rounded-xl object-cover shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-extrabold text-[#2D151E]">{txText('Profile photo saved', 'Photo de profil enregistr?e')}</p>
+                  <p className="text-[10px] text-[#7A666F] mt-0.5">{txText('You already uploaded this during simple registration. No need to upload it again.', 'Vous l?avez d?j? t?l?vers?e lors de l?inscription simple. Aucun nouveau t?l?versement n?cessaire.')}</p>
+                </div>
+                <Check size={17} className="text-emerald-600 shrink-0" />
               </div>
-            </div>
+            ) : (
+              <>
+                <label className="block text-xs font-extrabold text-[#2D151E] mb-2">
+                  {txText('Upload a profile photo (required)', 'T?l?verser une photo de profil (obligatoire)')}
+                </label>
+                <div className="flex items-center gap-3">
+                  <label className="relative w-20 h-20 rounded-2xl border border-dashed border-[#FF4A70]/60 bg-[#FFF8F5] flex items-center justify-center cursor-pointer overflow-hidden shrink-0">
+                    {photoUrl ? (
+                      <><img src={photoUrl} alt="Profile" className="w-full h-full object-cover" /><span className="absolute bottom-0 right-0 w-5 h-5 rounded-tl-lg bg-[#FF4A70] text-white flex items-center justify-center"><Check size={11} /></span></>
+                    ) : <Camera size={22} className="text-[#FF4A70]" />}
+                    <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => void handlePhoto(e.target.files?.[0])} />
+                  </label>
+                  <div className="min-w-0">
+                    <button type="button" onClick={() => fileInputRef.current?.click()} className="px-3.5 py-2 rounded-full bg-[#2D151E] text-white text-[11px] font-extrabold cursor-pointer">
+                      {uploading ? txText('Uploading?', 'T?l?versement?') : photoUrl ? txText('Change photo', 'Changer la photo') : txText('Choose a photo', 'Choisir une photo')}
+                    </button>
+                    <p className="text-[10px] text-[#8A767E] mt-1.5 leading-relaxed">{txText('A real photo keeps the community safe and puts you on Discover.', 'Une vraie photo prot?ge la communaut? et vous rend visible sur Discover.')}</p>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           <div>
@@ -156,7 +152,7 @@ export const ProfileCompletionGate: React.FC<ProfileCompletionGateProps> = ({
 
           <button
             type="submit"
-            disabled={saving || uploading || !photoUrl || !town}
+            disabled={saving || uploading || (!hasExistingPhoto && !photoUrl) || !town}
             className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] text-white font-extrabold text-xs shadow-lg shadow-rose-500/20 hover:opacity-95 transition cursor-pointer disabled:opacity-50"
           >
             {saving ? txText('Saving…', 'Enregistrement…') : txText('Upload & continue', 'Téléverser et continuer')}

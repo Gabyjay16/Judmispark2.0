@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+
+test("incomplete users cannot send Match replies at UI and API", () => {
+  const chat = read("../src/components/ChatModal.tsx");
+  const api = read("../functions/api/match/messages.js");
+  assert.ok(chat.includes("isIncompleteRegistration"), "chat derives incomplete registration state");
+  assert.ok(chat.includes("Complete registration to reply") && chat.includes("Terminez votre inscription pour r?pondre"), "chat shows a clear reply lock");
+  assert.ok(api.includes("Complete full registration before replying in Match."), "server rejects incomplete sender replies");
+  assert.ok(api.includes("senderProfile.registrationTier === 'full'"), "server verifies full registration tier");
+});
+
+test("full registration reuses existing profile photo", () => {
+  const gate = read("../src/components/ProfileCompletionGate.tsx");
+  const api = read("../functions/api/auth/complete-google-profile.js");
+  assert.ok(gate.includes("hasExistingPhoto"), "gate detects existing photo");
+  assert.ok(gate.includes("No need to upload it again"), "gate explains photo reuse");
+  assert.ok(gate.includes("(!hasExistingPhoto && !photoUrl) || !town"), "town is still required");
+  assert.ok(api.includes("profile.profilePicture = profilePicture"), "server completes the profile with the saved photo");
+});
+
+test("out-of-app notification tap builds and opens exact chat deep-link", () => {
+  const sw = read("../public/sw.js");
+  const app = read("../src/App.tsx");
+  assert.ok(sw.includes("searchParams.set('conversation', conversationId)"), "service worker adds conversation id");
+  assert.ok(sw.includes("JP_NOTIFICATION_CLICK"), "service worker can notify an open tab");
+  assert.ok(sw.includes("clients.openWindow(absoluteUrl)"), "service worker opens exact absolute URL");
+  assert.ok(app.includes("payload?.type === 'JP_NOTIFICATION_CLICK'"), "app applies deep-link from open-tab fallback");
+  assert.ok(app.includes("const conversationParam = new URLSearchParams(window.location.search).get('conversation')"), "app opens conversation on login");
+});

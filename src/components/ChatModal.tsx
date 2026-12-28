@@ -418,6 +418,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   const isBothVoiceCompleted = myHasSentVoice && otherHasSentVoice;
 
   const isLockedForMe = myMessageCount >= 5 && !myHasSentVoice;
+  const isIncompleteRegistration = currentUser.registrationTier !== 'full';
   const messagesRemaining = Math.max(0, 5 - myMessageCount);
 
   // File upload handler
@@ -1399,6 +1400,17 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                   </button>
                 </>
               )}
+            </div>
+          ) : isIncompleteRegistration ? (
+            <div className="p-3 bg-[#FFF8F5] border border-[#F1D7CB] rounded-2xl text-center space-y-1">
+              <p className="text-xs font-extrabold text-[#2D151E]">
+                {lang === 'fr' ? 'Terminez votre inscription pour r?pondre' : 'Complete registration to reply'}
+              </p>
+              <p className="text-[10px] text-[#7A666F] leading-relaxed">
+                {lang === 'fr'
+                  ? 'Vous pouvez voir le message, mais les r?ponses sont bloqu?es jusqu?? ce que votre profil soit complet.'
+                  : 'You can view this message, but replying is locked until your profile is fully completed.'}
+              </p>
             </div>
           ) : isBlocked ? (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-2xl text-center text-xs font-semibold text-rose-700">

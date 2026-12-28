@@ -780,7 +780,7 @@ export default function App() {
   // worker's version on startup and force one update + reload when stale.
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
-    const EXPECTED_SW_VERSION = 'jp-v19';
+    const EXPECTED_SW_VERSION = 'jp-v20';
     const CHECKED_KEY = `jp_sw_version_checked_${EXPECTED_SW_VERSION}`;
     const verifyServiceWorker = async () => {
       const controller = navigator.serviceWorker.controller;
@@ -1200,6 +1200,22 @@ export default function App() {
       return false;
     }
   };
+
+  // Service-worker fallback: when an already-open app tab is focused instead
+  // of navigated, apply the exact notification URL from postMessage immediately.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onServiceWorkerMessage = (event: MessageEvent) => {
+      const payload = event.data as { type?: string; url?: string } | undefined;
+      if (payload?.type === 'JP_NOTIFICATION_CLICK' && payload.url) {
+        applyNotificationTarget(payload.url);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onServiceWorkerMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onServiceWorkerMessage);
+    // applyNotificationTarget is stable for this feature and intentionally closes
+    // over the current app state for conversation/user lookup.
+  }, [currentUser.id, isLoggedIn]);
 
   // Out-of-app push click: the service worker opens/navigates to data.url.
   useEffect(() => {

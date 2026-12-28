@@ -193,6 +193,21 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: true });
     }
 
+    // Only fully registered members may reply/send in Match. Incomplete simple-
+    // registration users may view a received double-tap / like message, but cannot
+    // use text, photo or voice reply controls until profile completion is finished.
+    if (action === 'send' || action === 'sendVoice') {
+      const senderRow = await env.DB.prepare(
+        'SELECT profile_json FROM wallet_auth_users WHERE app_user_id = ? LIMIT 1'
+      ).bind(session.app_user_id).first();
+      let senderProfile = {};
+      try { senderProfile = JSON.parse(senderRow?.profile_json || '{}') || {}; } catch { senderProfile = {}; }
+      const senderFull = senderProfile.registrationTier === 'full' || senderProfile.profileCompleted === true;
+      if (!senderFull) {
+        return json({ error: 'Complete full registration before replying in Match.' }, 403);
+      }
+    }
+
     // ---- send ----
     if (conversation.status === 'blocked') {
       return json({ error: 'Messaging is disabled because this user is blocked.' }, 409);
