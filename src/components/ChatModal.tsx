@@ -1020,8 +1020,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           </div>
         )}
 
-        {/* 5-MESSAGE WARNING & VOICE REQUIREMENT BANNER (per-user) */}
-        {!myHasSentVoice && (
+        {/* 5-MESSAGE WARNING & VOICE REQUIREMENT BANNER (per-user, full accounts only) */}
+        {!myHasSentVoice && !isIncompleteRegistration && (
           <div className={`px-3 py-2.5 text-xs border-b flex flex-wrap items-center justify-between gap-2 shrink-0 ${
             isLockedForMe 
               ? 'bg-rose-50 border-rose-200 text-rose-700' 

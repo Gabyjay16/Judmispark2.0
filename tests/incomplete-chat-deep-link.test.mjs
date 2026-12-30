@@ -46,3 +46,9 @@ test("cold-start notification deep links wait for server conversation hydration"
   assert.ok(app.includes("await storage.hydrateMatchChat()"), "waits for match hydration");
   assert.ok(app.includes("fetch('/api/match/conversations'"), "falls back to server conversation list");
 });
+
+test("voice-note rule banner is hidden until full registration", () => {
+  const chat = read("../src/components/ChatModal.tsx");
+  assert.ok(chat.includes("!myHasSentVoice && !isIncompleteRegistration"),
+    "incomplete users do not see the voice-note sending banner");
+});
