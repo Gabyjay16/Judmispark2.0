@@ -29,7 +29,7 @@ test("out-of-app notification tap builds and opens exact chat deep-link", () => 
   assert.ok(sw.includes("JP_NOTIFICATION_CLICK"), "service worker can notify an open tab");
   assert.ok(sw.includes("clients.openWindow(absoluteUrl)"), "service worker opens exact absolute URL");
   assert.ok(app.includes("payload?.type === 'JP_NOTIFICATION_CLICK'"), "app applies deep-link from open-tab fallback");
-  assert.ok(app.includes("const conversationParam = new URLSearchParams(window.location.search).get('conversation')"), "app opens conversation on login");
+  assert.ok(app.includes("void resolveConversationTarget(conversationId"), "app opens conversation on login / notification tap");
 });
 
 test("full registration reuses a photo already uploaded during simple signup", () => {
@@ -38,4 +38,11 @@ test("full registration reuses a photo already uploaded during simple signup", (
   assert.ok(modal.includes("const requiresPhotoUpload = !existingRealPhoto"), "fresh upload only required when no real photo exists");
   assert.ok(modal.includes("no need to upload it again"), "UI explains photo reuse");
   assert.ok(modal.includes("profilePhotoUrl: existingRealPhoto ?"), "form keeps the existing photo");
+});
+
+test("cold-start notification deep links wait for server conversation hydration", () => {
+  const app = read("../src/App.tsx");
+  assert.ok(app.includes("resolveConversationTarget"), "app resolves conversation target asynchronously");
+  assert.ok(app.includes("await storage.hydrateMatchChat()"), "waits for match hydration");
+  assert.ok(app.includes("fetch('/api/match/conversations'"), "falls back to server conversation list");
 });

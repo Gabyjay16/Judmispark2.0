@@ -488,30 +488,6 @@ export default function App() {
         if (user.preferredLanguage) setLanguage(user.preferredLanguage);
         refreshData(user);
 
-        // Tapping a WhatsApp-style message notification lands with
-        // ?conversation=<id>. Open that chat (which marks it read) instead of
-        // leaving the notification unread forever.
-        try {
-          const conversationParam = new URLSearchParams(window.location.search).get('conversation');
-          if (conversationParam) {
-            const conv = storage.getMatches().find(
-              (m) => m.id === conversationParam && m.participants.includes(user.id)
-            );
-            if (conv) {
-              const otherId = conv.participants.find((p) => p !== user.id);
-              const other = otherId ? storage.getUsers().find((u) => u.id === otherId) : null;
-              if (other) {
-                setActiveChat({ conversation: conv, otherUser: other });
-                storage.markConversationNotificationsAsRead(user.id, conv.id);
-                markReadReliable({ conversationId: conv.id });
-              }
-            }
-            window.history.replaceState({ judmiApp: true }, '', window.location.pathname);
-          }
-        } catch {
-          // ignore malformed deep links
-        }
-
         // Notifications are hydrated by the single authoritative
         // storage.hydrateNotifications() path in the login effect below. This
         // duplicate fetch used different relatedId rules and re-imported rows
@@ -780,7 +756,7 @@ export default function App() {
   // worker's version on startup and force one update + reload when stale.
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
-    const EXPECTED_SW_VERSION = 'jp-v21';
+    const EXPECTED_SW_VERSION = 'jp-v22';
     const CHECKED_KEY = `jp_sw_version_checked_${EXPECTED_SW_VERSION}`;
     const verifyServiceWorker = async () => {
       const controller = navigator.serviceWorker.controller;
@@ -1130,6 +1106,47 @@ export default function App() {
   // Shared target resolver for in-app notification taps and out-of-app Web
   // Push clicks: both land on the exact chat/job/event the notification came
   // from instead of a generic tab.
+  // Cold-start deep links arrive before local storage is hydrated from D1.
+  // Resolve the conversation through hydration (or a direct server fallback)
+  // so tapping a notification always opens the originating chat.
+  const resolveConversationTarget = async (conversationId: string, rawUrl?: string): Promise<boolean> => {
+    const findConversation = () =>
+      storage.getMatches().find((m) => m.id === conversationId && m.participants.includes(currentUser.id));
+    let conv = findConversation();
+    if (!conv) {
+      await storage.hydrateMatchChat().catch(() => false);
+      conv = findConversation();
+    }
+    if (!conv) {
+      const res = await fetch('/api/match/conversations', { credentials: 'same-origin', cache: 'no-store' })
+        .catch(() => null);
+      const data = res && res.ok ? await res.json().catch(() => ({})) : null;
+      const serverConv = Array.isArray(data?.conversations)
+        ? data.conversations.find((c: MatchConversation) => c.id === conversationId)
+        : null;
+      if (serverConv) {
+        storage.setMatches([serverConv, ...storage.getMatches().filter((m) => m.id !== serverConv.id)]);
+        conv = serverConv;
+      }
+    }
+    if (!conv) return false;
+    const otherId = conv.participants.find((p) => p !== currentUser.id);
+    if (!otherId) return false;
+    let other = storage.getUsers().find((u) => u.id === otherId);
+    if (!other) {
+      await storage.hydrateProfiles().catch(() => false);
+      other = storage.getUsers().find((u) => u.id === otherId);
+    }
+    if (!other) return false;
+    setActiveChat({ conversation: conv, otherUser: other });
+    storage.markConversationNotificationsAsRead(currentUser.id, conv.id);
+    markReadReliable({ conversationId: conv.id });
+    try {
+      window.history.replaceState({ judmiApp: true }, '', window.location.pathname);
+    } catch { /* ignore */ }
+    return true;
+  };
+
   const applyNotificationTarget = (rawUrl?: string | null) => {
     if (!rawUrl) return false;
     try {
@@ -1156,15 +1173,8 @@ export default function App() {
         }
       }
       if (conversationId) {
-        const conv = storage.getMatches().find((m) => m.id === conversationId);
-        if (conv) {
-          const otherId = conv.participants.find((p) => p !== currentUser.id);
-          const other = otherId ? storage.getUsers().find((u) => u.id === otherId) : undefined;
-          if (other) {
-            setActiveChat({ conversation: conv, otherUser: other });
-            return true;
-          }
-        }
+        void resolveConversationTarget(conversationId, rawUrl);
+        return true;
       }
       if (eventChat) {
         setEventsChatRoomId(eventChat);
