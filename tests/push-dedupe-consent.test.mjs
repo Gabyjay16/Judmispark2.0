@@ -26,7 +26,7 @@ function makeEnv(savedPrefs = null, dedupeRows = []) {
             if (sql.includes('FROM wallet_sessions')) return SESSION;
             if (sql.includes('FROM push_preferences')) return savedPrefs;
             if (sql.includes('FROM push_subscriptions')) return null;
-            if (sql.includes('FROM push_notifications') && sql.includes('sent:')) {
+            if (sql.includes('FROM push_notifications') && sql.includes('tag = ?') && !sql.includes('read_at IS NULL')) {
               return dedupeRows.find((r) => r.tag === this.values[1]) || null;
             }
             return null;
@@ -77,7 +77,9 @@ test('push dedupe is permanent, so an old event never re-alerts on refresh', asy
       tag: 'job-old', dedupeKey: 'job-old-1'
     });
     assert.equal(res.delivered, 0);
+    assert.equal(res.suppressed, true);
     assert.equal(pushCalls, 0, 'even a months-old dedupe row suppresses a re-alert');
+    assert.equal(env.writes.length, 0, 'suppressed deduped event must not insert a new unread row');
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -89,6 +91,7 @@ test('consent one-tap, stale OS notification cleanup, and no forced vibrate', ()
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
   const notify = readFileSync(new URL('../functions/api/push/notify.js', import.meta.url), 'utf8');
+  const readEndpoint = readFileSync(new URL('../functions/api/push/read.js', import.meta.url), 'utf8');
   assert.ok(banner.includes('saveConsent(true)') && banner.includes('requestPermission()'),
     'one tap saves cookie consent and asks browser permission');
   assert.ok(service.includes('clearStaleDeviceNotifications') && service.includes('getNotifications'),
@@ -98,4 +101,7 @@ test('consent one-tap, stale OS notification cleanup, and no forced vibrate', ()
   assert.ok(!sw.includes('vibrate:'), 'no forced vibrate that Firefox treats as silent');
   assert.ok(app.includes('clearStaleDeviceNotifications()'), 'clears stale shade entries on login/visible');
   assert.ok(notify.includes('dedupeKey'), 'client mirror forwards a stable dedupe key');
+  const deleteQueries = readEndpoint.match(/DELETE FROM push_notifications[^\n;]*/gi) || [];
+  assert.ok(deleteQueries.length > 0 && deleteQueries.every((q) => q.includes("type <> 'push_dedupe'")),
+    'read/clear endpoints must never delete permanent push_dedupe rows');
 });

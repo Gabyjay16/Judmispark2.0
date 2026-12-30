@@ -353,6 +353,11 @@ export async function notifyUser(env, appUserId, payload) {
       if (deliveredBefore) suppressed = true;
     } catch { /* not suppressed if we cannot check */ }
   }
+  // An already-delivered deduped event must never send another push OR
+  // resurrect a new unread row in the in-app notification list.
+  if (suppressed) {
+    return { delivered: 0, suppressed: true, subscriptions: 0 };
+  }
   // Respect the recipient's saved per-category preferences across browsers
   // (including Firefox). In-app rows still display; only Web Push is muted.
   const allowedByPrefs = await isPushAllowedByPreferences(env, appUserId, type);

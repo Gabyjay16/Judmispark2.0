@@ -2189,6 +2189,7 @@ class StorageManager {
 
   addNotification(notif: InAppNotification): void {
     const list = this.getNotifications();
+    if (notif.id && list.some((n) => n.id === notif.id)) return;
     list.unshift(notif);
     this.setNotifications(list);
 
@@ -4243,7 +4244,7 @@ class StorageManager {
       if (info.withdrawableNowCfa > 0 && info.periodsElapsed > (g.lastDueNotifiedPeriod || 0)) {
         changed = true;
         this.addNotification({
-          id: `notif_alw_due_${Date.now()}_${g.id}`,
+          id: `notif_alw_due_${g.id}_p${info.periodsElapsed}`,
           userId: g.recipientId,
           title: '🎁 Allowance Ready to Withdraw!',
           message: `${g.gifterName}'s allowance has ${info.withdrawableNowCfa.toLocaleString()} CFA ready for you to withdraw.`,

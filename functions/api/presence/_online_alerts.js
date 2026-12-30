@@ -80,6 +80,7 @@ export async function notifyOnlineWatchers(env, userId, previousLastSeenAt) {
             preview: `${actorName} came online on JudmiSpark. Tap to chat.`,
             body: `${actorName} came online on JudmiSpark. Tap to chat.`,
             tag: `online-alert-${a.ownerId}-${userId}-${today}`,
+            dedupeKey: `online-alert-${a.ownerId}-${userId}-${today}`,
             type: 'online_alert',
             url: '/?tab=matches'
           }).catch(() => undefined)
@@ -113,6 +114,7 @@ export async function notifyExpiringAccesses(env, onlineUserIds) {
             preview: 'Your 25 CFA online alerts expire in 6 hours. Renew to keep them on.',
             body: 'Your 25 CFA online alerts expire in 6 hours. Renew to keep them on.',
             tag: `online-alert-expiry-${a.ownerId}-${a.payload.weekStart || todayIso()}`,
+            dedupeKey: `online-alert-expiry-${a.ownerId}-${a.payload.weekStart || todayIso()}`,
             type: 'online_alert_expiry',
             url: '/?tab=matches'
           }).catch(() => undefined);

@@ -194,16 +194,20 @@ class NotificationService {
     }
 
     const tag = options.tag || `judmispark-${Date.now()}`;
-    const data = { timestamp: new Date().toISOString(), ...(options.data || { url: '/' }) };
+    const data: Record<string, unknown> = { timestamp: new Date().toISOString(), ...(options.data || { url: '/' }) };
     // Never re-alert an event we already showed on this device (hydration,
-    // refresh, or a mirrored row replaying). Key by the stable tag + body.
+    // refresh, or a mirrored row replaying). Key permanently by notificationId
+    // when available, otherwise by the stable tag + body.
+    const notifIdKey = typeof data.notificationId === 'string' && data.notificationId ? `id:${data.notificationId}` : '';
     const alertKey = `${tag}|${body}`.slice(0, 400);
     try {
       const seen = JSON.parse(localStorage.getItem('judmispark_alerted_os') || '{}') as Record<string, number>;
-      if (seen[alertKey] && Date.now() - seen[alertKey] < 7 * 24 * 60 * 60 * 1000) return false;
-      seen[alertKey] = Date.now();
+      if ((notifIdKey && seen[notifIdKey]) || seen[alertKey]) return false;
+      const now = Date.now();
+      seen[alertKey] = now;
+      if (notifIdKey) seen[notifIdKey] = now;
       const keys = Object.keys(seen);
-      if (keys.length > 250) keys.slice(0, keys.length - 250).forEach((k) => delete seen[k]);
+      if (keys.length > 500) keys.slice(0, keys.length - 500).forEach((k) => delete seen[k]);
       localStorage.setItem('judmispark_alerted_os', JSON.stringify(seen));
     } catch { /* if storage unavailable, still avoid renotify below */ }
 
