@@ -85,16 +85,16 @@ test('voice note is centered on profile views and discovery card', () => {
   );
 });
 
-test('simple and Google users must upload a profile photo to complete full registration', () => {
+test('a real photo is required once and reused when upgrading to full registration', () => {
   const r = read('src/components/RegistrationModal.tsx');
   assert.ok(r.includes('profilePhotoUploaded'), 'upload is tracked explicitly');
-  assert.ok(r.includes("existingUser.registrationTier !== 'full'"),
-    'only simple/Google (non-full) accounts are forced to upload');
+  assert.ok(r.includes('const requiresPhotoUpload = !existingRealPhoto'),
+    'photo upload is only required when no real photo has been uploaded yet');
   assert.ok(r.includes('You must upload a profile photo to complete full registration.'),
     'hard error when photo was not uploaded');
-  assert.ok(r.includes('setProfilePhotoUploaded(true)'), 'flag set only after successful upload');
-  assert.ok(r.includes("profilePhotoUrl: existingUser.registrationTier === 'full'"),
-    'no default/Google avatar prefill for simple/Google users');
+  assert.ok(r.includes('setProfilePhotoUploaded(true)'), 'flag set after successful upload');
+  assert.ok(r.includes('profilePhotoUrl: existingRealPhoto ?'),
+    'existing real photo is reused rather than default/Google avatar');
 });
 
 test('voice introduction and Follow share one polished bar', () => {

@@ -31,3 +31,11 @@ test("out-of-app notification tap builds and opens exact chat deep-link", () => 
   assert.ok(app.includes("payload?.type === 'JP_NOTIFICATION_CLICK'"), "app applies deep-link from open-tab fallback");
   assert.ok(app.includes("const conversationParam = new URLSearchParams(window.location.search).get('conversation')"), "app opens conversation on login");
 });
+
+test("full registration reuses a photo already uploaded during simple signup", () => {
+  const modal = read("../src/components/RegistrationModal.tsx");
+  assert.ok(modal.includes("existingRealPhoto"), "detects the previously uploaded real photo");
+  assert.ok(modal.includes("const requiresPhotoUpload = !existingRealPhoto"), "fresh upload only required when no real photo exists");
+  assert.ok(modal.includes("no need to upload it again"), "UI explains photo reuse");
+  assert.ok(modal.includes("profilePhotoUrl: existingRealPhoto ?"), "form keeps the existing photo");
+});

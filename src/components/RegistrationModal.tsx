@@ -222,10 +222,14 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const [recordedVoice, setRecordedVoice] = useState<RecordedAudioData | null>(null);
   // Simple/Google accounts must upload a real profile photo during full
   // registration â€” a default/Google avatar must never satisfy the requirement.
-  const [profilePhotoUploaded, setProfilePhotoUploaded] = useState(false);
-  // Simple (nickname/password) and Google accounts start on the 'simple' tier.
-  // They must upload a real photo as part of completing full registration.
-  const requiresPhotoUpload = !existingUser || existingUser.registrationTier !== 'full';
+  // A real uploaded photo is required exactly once. Simple registration already
+  // collects photo + town, so upgrading to full must NOT ask for the photo again.
+  const existingRealPhoto = Boolean(
+    existingUser?.profilePicture &&
+    !isDefaultAvatar(existingUser.profilePicture)
+  );
+  const [profilePhotoUploaded, setProfilePhotoUploaded] = useState(existingRealPhoto);
+  const requiresPhotoUpload = !existingRealPhoto;
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -237,9 +241,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     setStep(1);
     setError(null);
     setSimplePhotoUrl('');
-    // A new full registration always requires a freshly uploaded photo, so start
-    // with the upload flag cleared on every open.
-    setProfilePhotoUploaded(false);
+    setProfilePhotoUploaded(existingRealPhoto);
     if (existingUser) {
       const country = getCountryByName(existingUser.nationality || 'Cameroon');
       setFormData(prev => ({
@@ -253,9 +255,9 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         confirmPin: '',
         nationality: country.name,
         town: existingUser.town || country.towns[0] || 'Bamenda',
-        // Do NOT pre-fill from a default/Google avatar: simple and Google users
-        // must upload a real photo to complete full registration.
-        profilePhotoUrl: existingUser.registrationTier === 'full' ? (existingUser.profilePicture || '') : '',
+        // Reuse the real photo already uploaded during simple registration;
+        // never pre-fill from a default/Google avatar.
+        profilePhotoUrl: existingRealPhoto ? (existingUser?.profilePicture || '') : '',
         bio: existingUser.bio || '',
         relationshipIntentions: existingUser.relationshipIntentions || ['Relationship']
       }));
@@ -976,13 +978,15 @@ profilePicture: simplePhotoUrl,
                 <div className="grid grid-cols-1 gap-3 items-center">
                   <div>
                     <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                      {lang === 'fr' ? 'Photo de Profil (Obligatoire)' : 'Profile Photo (Required)'}
+                      {existingRealPhoto
+                        ? (lang === 'fr' ? 'Photo de profil (d?j? enregistr?e)' : 'Profile photo (already saved)')
+                        : (lang === 'fr' ? 'Photo de Profil (Obligatoire)' : 'Profile Photo (Required)')}
                     </label>
                     <label className="flex items-center gap-2 bg-[#FAF4F0] border border-dashed border-[#E5D7CE] hover:border-[#FF4A70] rounded-xl py-2 px-3 text-xs text-[#5C454F] cursor-pointer transition">
                       <Camera size={14} className="text-[#FF4A70] shrink-0" />
                       <span className="truncate">
                         {formData.profilePhotoUrl
-                          ? (lang === 'fr' ? 'Photo ajoutÃ©e âœ“' : 'Photo attached âœ“')
+                          ? (lang === 'fr' ? 'Photo ajout?e ?' : 'Photo attached ?')
                           : (lang === 'fr' ? 'Ajouter selfie/photo' : 'Upload selfie/photo')}
                       </span>
                       <input
@@ -1002,9 +1006,13 @@ profilePicture: simplePhotoUrl,
                       />
                     </label>
                     <p className="text-[10px] text-[#8A767E] mt-1">
-                      {lang === 'fr'
-                        ? 'Vous pourrez ajouter dâ€™autres photos Ã  votre profil aprÃ¨s lâ€™inscription.'
-                        : 'You can add more photos to your profile after registration.'}
+                      {existingRealPhoto
+                        ? (lang === 'fr'
+                          ? 'Votre photo d?inscription simple est conserv?e ? inutile de la t?l?verser ? nouveau.'
+                          : 'Your simple-registration photo is kept ? no need to upload it again.')
+                        : (lang === 'fr'
+                          ? 'Vous pourrez ajouter d?autres photos ? votre profil apr?s l?inscription.'
+                          : 'You can add more photos to your profile after registration.')}
                     </p>
                   </div>
                 </div>
