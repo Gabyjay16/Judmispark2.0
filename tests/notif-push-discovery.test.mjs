@@ -27,7 +27,7 @@ test('client uses shared grouping key in modal, badge and mark-read', () => {
 test('out-of-app push is deduped so refresh cannot re-alert', () => {
   const w = read('functions/api/push/_webpush.js');
   assert.ok(w.includes('dedupeKey'), 'callers supply a stable dedupe key');
-  assert.ok(w.includes('suppressed'), 'push send is gated by dedupe');
+  assert.ok(w.includes('deduped: true'), 'push send returns early when deduped');
   assert.ok(w.includes("WHERE app_user_id = ? AND tag = ? LIMIT 1"), 'permanent delivery dedupe');
   assert.ok(w.includes("type <> 'push_dedupe'") || read('functions/api/push/notifications.js').includes('push_dedupe'), 'dedupe rows hidden');
   const m = read('functions/api/match/messages.js');

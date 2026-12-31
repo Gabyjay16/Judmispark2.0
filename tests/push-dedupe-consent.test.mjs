@@ -26,7 +26,7 @@ function makeEnv(savedPrefs = null, dedupeRows = []) {
             if (sql.includes('FROM wallet_sessions')) return SESSION;
             if (sql.includes('FROM push_preferences')) return savedPrefs;
             if (sql.includes('FROM push_subscriptions')) return null;
-            if (sql.includes('FROM push_notifications') && sql.includes('sent:')) {
+            if (sql.includes('FROM push_notifications') && String(this.values[1] || '').startsWith('sent:')) {
               return dedupeRows.find((r) => r.tag === this.values[1]) || null;
             }
             return null;

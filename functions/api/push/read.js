@@ -30,7 +30,7 @@ export async function onRequestPost({ request, env }) {
       // "Clear all": rows are deleted server-side so a later hydration can
       // never resurrect them as unread again.
       const result = await env.DB.prepare(
-        'DELETE FROM push_notifications WHERE app_user_id = ?'
+        'DELETE FROM push_notifications WHERE app_user_id = ? AND type <> \'push_dedupe\''
       ).bind(session.app_user_id).run();
       marked += Number(result?.meta?.changes || 0);
     } else if (ids.length || conversationId || senderId) {
@@ -40,26 +40,26 @@ export async function onRequestPost({ request, env }) {
       if (ids.length) {
         const placeholders = ids.map(() => '?').join(', ');
         const result = await env.DB.prepare(
-          `DELETE FROM push_notifications WHERE app_user_id = ? AND id IN (${placeholders})`
+          `DELETE FROM push_notifications WHERE app_user_id = ? AND id IN (${placeholders}) AND type <> 'push_dedupe'`
         ).bind(session.app_user_id, ...ids).run();
         marked += Number(result?.meta?.changes || 0);
       }
       if (conversationId) {
         const result = await env.DB.prepare(
-          'DELETE FROM push_notifications WHERE app_user_id = ? AND conversation_id = ?'
+          'DELETE FROM push_notifications WHERE app_user_id = ? AND conversation_id = ? AND type <> \'push_dedupe\''
         ).bind(session.app_user_id, conversationId).run();
         marked += Number(result?.meta?.changes || 0);
       }
       if (senderId) {
         try {
           const result = await env.DB.prepare(
-            'DELETE FROM push_notifications WHERE app_user_id = ? AND sender_app_user_id = ?'
+            'DELETE FROM push_notifications WHERE app_user_id = ? AND sender_app_user_id = ? AND type <> \'push_dedupe\''
           ).bind(session.app_user_id, senderId).run();
           marked += Number(result?.meta?.changes || 0);
         } catch (err) {
           if (!/no such column:\s*sender_app_user_id/i.test(String(err?.message || err || ''))) throw err;
           const result = await env.DB.prepare(
-            'DELETE FROM push_notifications WHERE app_user_id = ? AND (tag LIKE ? OR tag LIKE ?)'
+            'DELETE FROM push_notifications WHERE app_user_id = ? AND (tag LIKE ? OR tag LIKE ?) AND type <> \'push_dedupe\''
           ).bind(session.app_user_id, `follow-${senderId}-%`, `like-${senderId}-%`).run();
           marked += Number(result?.meta?.changes || 0);
         }
@@ -67,7 +67,7 @@ export async function onRequestPost({ request, env }) {
     } else {
       // Mark-all-read (empty body) clears every server row for this user.
       const result = await env.DB.prepare(
-        'DELETE FROM push_notifications WHERE app_user_id = ?'
+        'DELETE FROM push_notifications WHERE app_user_id = ? AND type <> \'push_dedupe\''
       ).bind(session.app_user_id).run();
       marked += Number(result?.meta?.changes || 0);
     }

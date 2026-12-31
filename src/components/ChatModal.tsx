@@ -619,11 +619,13 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     if (result.ok) {
       const saved = (result.data?.message || { ...newMsg, imageUrl: finalImageUrl }) as ChatMessage;
       storage.setMessages(
-        [...storage.getMessages().filter((m) => m.id !== saved.id), saved],
+        [...storage.getMessages().filter((m) => m.id !== saved.id && m.id !== newMsg.id), saved],
         { skipSync: true }
       );
-      setMessages((prev) => [...prev.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
-      syncConvCountsFromMessages([...messages.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+      storage.markChatMessageSyncedToServer(newMsg.id);
+      storage.markChatMessageSyncedToServer(saved.id);
+      setMessages((prev) => [...prev.filter((m) => m.id !== saved.id && m.id !== newMsg.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+      syncConvCountsFromMessages([...messages.filter((m) => m.id !== saved.id && m.id !== newMsg.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
       void storage.hydrateMatchChat();
       onRefresh();
       return;
@@ -756,11 +758,13 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     if (voiceResult.ok) {
       const saved = (voiceResult.data?.message || newMsg) as ChatMessage;
       storage.setMessages(
-        [...storage.getMessages().filter((m) => m.id !== saved.id), saved],
+        [...storage.getMessages().filter((m) => m.id !== saved.id && m.id !== newMsg.id), saved],
         { skipSync: true }
       );
-      setMessages((prev) => [...prev.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
-      syncConvCountsFromMessages([...messages.filter((m) => m.id !== saved.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+      storage.markChatMessageSyncedToServer(newMsg.id);
+      storage.markChatMessageSyncedToServer(saved.id);
+      setMessages((prev) => [...prev.filter((m) => m.id !== saved.id && m.id !== newMsg.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+      syncConvCountsFromMessages([...messages.filter((m) => m.id !== saved.id && m.id !== newMsg.id), saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
       setReplyingTo(null);
       void storage.hydrateMatchChat();
       onRefresh();

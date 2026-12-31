@@ -33,6 +33,12 @@ function sanitizeReplyTo(value) {
   };
 }
 
+async function stableFallbackMessageId(seed) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(seed || '')));
+  const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  return `msg_fb_${hex.slice(0, 32)}`;
+}
+
 async function assertParticipant(env, session, conversationId) {
   const conversation = await getConversationById(env, conversationId);
   if (!conversation) return { status: 404, error: 'Conversation not found.' };
@@ -214,7 +220,15 @@ export async function onRequestPost({ request, env }) {
     }
 
     const requestedId = typeof body.id === 'string' ? body.id.trim() : '';
-    const messageId = MESSAGE_ID_PATTERN.test(requestedId) ? requestedId : `msg_${crypto.randomUUID()}`;
+    // Deterministic fallback: replaying the same payload after a refresh must
+    // map to the SAME server id (and hit the already-processed guard below),
+    // never mint a fresh UUID that would insert and notify again.
+    const messageId = MESSAGE_ID_PATTERN.test(requestedId)
+      ? requestedId
+      : await stableFallbackMessageId([
+          session.app_user_id, effectiveConversationId, requestedId,
+          body.createdAt || '', body.text || '', body.imageUrl || '', body.voiceUrl || ''
+        ].join('|'));
 
     const existing = await env.DB.prepare(
       'SELECT * FROM match_messages WHERE id = ? LIMIT 1'

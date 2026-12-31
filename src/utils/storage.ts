@@ -899,8 +899,38 @@ class StorageManager {
     void this.syncChatMessageToServer(msg);
   }
 
+  // Ids of messages the server has already accepted. Persisted so a page
+  // refresh (which resets every in-memory migration flag) can never re-post
+  // an already-sent message and re-notify the other person.
+  private getSyncedMessageIds(): Set<string> {
+    try {
+      const raw = localStorage.getItem('judmispark_synced_message_ids');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  private markMessageSyncedToServer(id: string): void {
+    if (!id || typeof window === 'undefined') return;
+    try {
+      const ids = this.getSyncedMessageIds();
+      ids.add(id);
+      localStorage.setItem('judmispark_synced_message_ids', JSON.stringify(Array.from(ids).slice(-1000)));
+    } catch { /* storage unavailable: server-side dedupe still protects */ }
+  }
+
+  public markChatMessageSyncedToServer(id: string): void {
+    this.markMessageSyncedToServer(id);
+  }
+
+  private isMessageSyncedToServer(id: string): boolean {
+    return Boolean(id) && this.getSyncedMessageIds().has(id);
+  }
+
   private async syncChatMessageToServer(msg: ChatMessage): Promise<void> {
-    if (this.syncingMessageIds.has(msg.id)) return;
+    if (this.syncingMessageIds.has(msg.id) || this.isMessageSyncedToServer(msg.id)) return;
     this.syncingMessageIds.add(msg.id);
     try {
       let imageUrl = msg.imageUrl || '';
@@ -949,7 +979,17 @@ class StorageManager {
           createdAt: msg.createdAt
         })
       });
-      if (
+      if (response.ok) {
+        this.markMessageSyncedToServer(msg.id);
+        const saved = (await response.json().catch(() => null))?.message;
+        if (saved?.id && saved.id !== msg.id) {
+          this.markMessageSyncedToServer(saved.id);
+          this.setItem(
+            STORAGE_KEYS.MESSAGES,
+            this.getMessages().map((m) => (m.id === msg.id ? saved : m))
+          );
+        }
+      } else if (
         response.status >= 400 &&
         response.status < 500 &&
         response.status !== 408 &&
@@ -1261,10 +1301,11 @@ class StorageManager {
     createdAt?: string;
     thread?: PageChatThread;
   }): Promise<void> {
+    if (!payload.id || this.isMessageSyncedToServer(payload.id)) return;
     try {
       const imageUrl = payload.imageUrl ? await this.uploadIfNeeded(payload.imageUrl) : '';
       const voiceUrl = payload.voiceUrl ? await this.uploadIfNeeded(payload.voiceUrl) : '';
-      await fetch('/api/community/messages', {
+      const response = await fetch('/api/community/messages', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
@@ -1283,6 +1324,7 @@ class StorageManager {
           thread: payload.thread
         })
       });
+      if (response.ok) this.markMessageSyncedToServer(payload.id);
     } catch {
       // Offline: local copy stays and the one-time migration retries it.
     }
@@ -1741,11 +1783,12 @@ class StorageManager {
   }
 
   private async syncJobInquiryMessageToServer(msg: JobInquiryMessage, thread?: JobInquiryThread): Promise<void> {
+    if (!msg.id || this.isMessageSyncedToServer(msg.id)) return;
     try {
       const imageUrl = msg.imageUrl ? await this.uploadIfNeeded(msg.imageUrl) : '';
       const voiceUrl = msg.voiceUrl ? await this.uploadIfNeeded(msg.voiceUrl) : '';
       const attachmentUrl = msg.attachmentUrl ? await this.uploadIfNeeded(msg.attachmentUrl) : '';
-      await fetch('/api/job-inquiry-messages', {
+      const response = await fetch('/api/job-inquiry-messages', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
@@ -1764,6 +1807,7 @@ class StorageManager {
           createdAt: msg.createdAt
         })
       });
+      if (response.ok) this.markMessageSyncedToServer(msg.id);
     } catch {
       // Offline: local copy stays for the next migration/sync.
     }
@@ -2189,6 +2233,9 @@ class StorageManager {
 
   addNotification(notif: InAppNotification): void {
     const list = this.getNotifications();
+    // Same notification id can only ever be added (and mirrored) once, so a
+    // refresh/hydration replay can never re-send it to the other person.
+    if (list.some((n) => n.id === notif.id)) return;
     list.unshift(notif);
     this.setNotifications(list);
 
@@ -4243,7 +4290,7 @@ class StorageManager {
       if (info.withdrawableNowCfa > 0 && info.periodsElapsed > (g.lastDueNotifiedPeriod || 0)) {
         changed = true;
         this.addNotification({
-          id: `notif_alw_due_${Date.now()}_${g.id}`,
+          id: `notif_alw_due_${g.id}_${info.periodsElapsed}`,
           userId: g.recipientId,
           title: '🎁 Allowance Ready to Withdraw!',
           message: `${g.gifterName}'s allowance has ${info.withdrawableNowCfa.toLocaleString()} CFA ready for you to withdraw.`,

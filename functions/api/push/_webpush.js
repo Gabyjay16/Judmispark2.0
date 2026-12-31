@@ -254,6 +254,35 @@ function capPushPayload(payload) {
   };
 }
 
+async function dedupeMarkerId(appUserId, dedupeKey) {
+  const raw = `${appUserId}:${dedupeKey}`;
+  try {
+    const digest = await crypto.subtle.digest('SHA-256', encoder.encode(raw));
+    const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    return `dedupe_${hex.slice(0, 48)}`;
+  } catch {
+    return `dedupe_${raw.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 160)}`;
+  }
+}
+
+async function claimDedupeMarker(env, appUserId, dedupeKey, conversationId) {
+  const markerId = await dedupeMarkerId(appUserId, dedupeKey);
+  const result = await env.DB.prepare(
+    `INSERT INTO push_notifications
+       (id, app_user_id, title, body, url, type, created_at, delivered, sender_name, full_body, conversation_id, tag, source, read_at)
+     VALUES (?, ?, '', '', '', 'push_dedupe', ?, 0, '', '', ?, ?, 'Dedupe', ?)
+     ON CONFLICT(id) DO NOTHING`
+  ).bind(
+    markerId,
+    appUserId,
+    new Date().toISOString(),
+    conversationId || null,
+    `sent:${dedupeKey}`,
+    new Date().toISOString()
+  ).run();
+  return Number(result?.meta?.changes ?? 1) > 0;
+}
+
 export async function notifyUser(env, appUserId, payload) {
   const subs = await env.DB.prepare(
     'SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE app_user_id = ?'
@@ -267,6 +296,26 @@ export async function notifyUser(env, appUserId, payload) {
   const conversationId = String(payload.conversationId || '').slice(0, 200);
   const source = String(payload.source || sourceLabelFor(type, conversationId)).slice(0, 60);
   const pushTitle = source && payload.senderName ? `${senderName} · ${source}` : displayTitle;
+
+  // Permanent dedupe, checked BEFORE any grouping/update: a refresh or
+  // hydration replay of an event that was already notified must be a complete
+  // no-op: no Web Push, no visible-row bump, and no duplicated message text.
+  // The marker is claimed first (per recipient) so concurrent replays cannot
+  // both alert, and it lives in rows the inbox-clearing endpoint preserves.
+  const dedupeKey = String(payload.dedupeKey || '').slice(0, 240);
+  if (dedupeKey) {
+    const deliveredBefore = await env.DB.prepare(
+      `SELECT id FROM push_notifications
+        WHERE app_user_id = ? AND tag = ? LIMIT 1`
+    ).bind(appUserId, `sent:${dedupeKey}`).first().catch(() => null);
+    if (deliveredBefore) {
+      return { delivered: 0, subscriptions: (subs.results || []).length, deduped: true };
+    }
+    const claimed = await claimDedupeMarker(env, appUserId, dedupeKey, conversationId).catch(() => true);
+    if (!claimed) {
+      return { delivered: 0, subscriptions: (subs.results || []).length, deduped: true };
+    }
+  }
 
   // Every chat-like notification (match, page/event, job inquiry, support,
   // trip, talk) carries a stable conversation id. Fold them all WhatsApp-style
@@ -339,26 +388,13 @@ export async function notifyUser(env, appUserId, payload) {
   // full text for in-app display.
   const wirePayload = capPushPayload(pushPayload);
 
-  // Permanent dedupe: a given event must NEVER re-alert out of app, even days
-  // later on refresh/reconnect. The dedupe row is keyed by event and kept in
-  // push_notifications (indexed by app_user_id, tag).
-  const dedupeKey = String(payload.dedupeKey || '').slice(0, 240);
-  let suppressed = false;
-  if (dedupeKey) {
-    try {
-      const deliveredBefore = await env.DB.prepare(
-        `SELECT id FROM push_notifications
-          WHERE app_user_id = ? AND tag = ? LIMIT 1`
-      ).bind(appUserId, `sent:${dedupeKey}`).first().catch(() => null);
-      if (deliveredBefore) suppressed = true;
-    } catch { /* not suppressed if we cannot check */ }
-  }
   // Respect the recipient's saved per-category preferences across browsers
   // (including Firefox). In-app rows still display; only Web Push is muted.
+  // (The dedupe marker was already claimed above, before any re-alert path.)
   const allowedByPrefs = await isPushAllowedByPreferences(env, appUserId, type);
 
   let delivered = 0;
-  if (!suppressed && allowedByPrefs) {
+  if (allowedByPrefs) {
     for (const sub of subs.results || []) {
       const result = await sendWebPush(
         { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
@@ -369,22 +405,6 @@ export async function notifyUser(env, appUserId, payload) {
       if (result.expired) {
         await env.DB.prepare('DELETE FROM push_subscriptions WHERE id = ?').bind(sub.id).run();
       }
-    }
-    // Record that this event was delivered so a later sync cannot re-alert.
-    if (dedupeKey) {
-      await env.DB.prepare(
-        `INSERT INTO push_notifications
-          (id, app_user_id, title, body, url, type, created_at, delivered, sender_name, full_body, conversation_id, tag, source, read_at)
-         VALUES (?, ?, '', '', '', 'push_dedupe', ?, 0, '', '', ?, ?, 'Dedupe', ?)
-         ON CONFLICT(id) DO NOTHING`
-      ).bind(
-        `dedupe_${dedupeKey.replace(/[^A-Za-z0-9_-]/g, '_')}`,
-        appUserId,
-        new Date().toISOString(),
-        conversationId || null,
-        `sent:${dedupeKey}`,
-        new Date().toISOString()
-      ).run().catch(() => undefined);
     }
   }
 
