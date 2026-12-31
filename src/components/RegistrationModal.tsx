@@ -5,7 +5,6 @@ import {
   UserProfile
 } from '../types';
 import { AudioRecorder } from './AudioRecorder';
-import { GoogleSignInButton } from './GoogleSignInButton';
 import { RecordedAudioData } from '../utils/audio';
 import { processAndUploadMediaFile } from '../utils/mediaUpload';
 import { isDefaultAvatar } from '../utils/avatars';
@@ -27,7 +26,6 @@ import {
   Mail,
   AtSign,
   Camera,
-  Zap,
   Mic
 } from 'lucide-react';
 
@@ -35,7 +33,7 @@ interface RegistrationModalProps {
   isOpen: boolean;
   onClose: () => void;
   onRegistered: (user: UserProfile) => void;
-  initialMode?: 'simple' | 'full' | 'upgrade';
+  initialMode?: 'upgrade';
   existingUser?: UserProfile | null;
 }
 
@@ -119,82 +117,11 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   isOpen,
   onClose,
   onRegistered,
-  initialMode = 'simple',
+  initialMode = 'upgrade',
   existingUser = null
 }) => {
   const { lang, setLang } = useTranslation();
-  const [mode, setMode] = useState<'simple' | 'full' | 'upgrade'>(initialMode);
   const [step, setStep] = useState<1 | 2>(1);
-
-  // Simple registration state (Nickname, Email or Phone, Country, Town, Language, Password)
-  const [simpleForm, setSimpleForm] = useState({
-    nickname: '',
-    contact: '',
-    nationality: 'Cameroon',
-    town: 'Bamenda' as TownLocation,
-    customTown: '',
-    language: lang as SupportedLanguage,
-    password: '',
-    confirmPassword: ''
-  });
-  const [simplePhotoUrl, setSimplePhotoUrl] = useState('');
-
-  const [googleClientId, setGoogleClientId] = useState<string | null>(null);
-  const [nicknameCheck, setNicknameCheck] = useState<{
-    checking: boolean;
-    available: boolean | null;
-    suggestions: string[];
-  }>({ checking: false, available: null, suggestions: [] });
-
-  useEffect(() => {
-    if (!isOpen) return;
-    let active = true;
-    fetch('/api/auth/config', { credentials: 'same-origin', cache: 'no-store' })
-      .then((response) => response.json().catch(() => ({})))
-      .then((data) => {
-        if (active) setGoogleClientId(typeof data?.googleClientId === 'string' && data.googleClientId ? data.googleClientId : null);
-      })
-      .catch(() => {
-        if (active) setGoogleClientId(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (mode !== 'simple') return;
-    const candidate = nicknameToUsername(simpleForm.nickname);
-    if (candidate.length < 3) {
-      setNicknameCheck({ checking: false, available: null, suggestions: [] });
-      return;
-    }
-    let active = true;
-    setNicknameCheck({ checking: true, available: null, suggestions: [] });
-    const timer = window.setTimeout(() => {
-      fetch(`/api/auth/username-available?username=${encodeURIComponent(candidate)}`, {
-        credentials: 'same-origin',
-        cache: 'no-store'
-      })
-        .then((response) => response.json().catch(() => ({})))
-        .then((data) => {
-          if (active) {
-            setNicknameCheck({
-              checking: false,
-              available: data?.available === true,
-              suggestions: Array.isArray(data?.suggestions) ? data.suggestions : []
-            });
-          }
-        })
-        .catch(() => {
-          if (active) setNicknameCheck({ checking: false, available: null, suggestions: [] });
-        });
-    }, 350);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [simpleForm.nickname, mode]);
 
   // Full / Upgrade registration state
   const [formData, setFormData] = useState({
@@ -220,10 +147,8 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   });
 
   const [recordedVoice, setRecordedVoice] = useState<RecordedAudioData | null>(null);
-  // Simple/Google accounts must upload a real profile photo during full
-  // registration â€” a default/Google avatar must never satisfy the requirement.
-  // A real uploaded photo is required exactly once. Simple registration already
-  // collects photo + town, so upgrading to full must NOT ask for the photo again.
+  // A real photo is collected once during Google onboarding; full
+  // registration reuses it and only adds the voice intro.
   const existingRealPhoto = Boolean(
     existingUser?.profilePicture &&
     !isDefaultAvatar(existingUser.profilePicture)
@@ -237,10 +162,8 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setMode(initialMode);
     setStep(1);
     setError(null);
-    setSimplePhotoUrl('');
     setProfilePhotoUploaded(existingRealPhoto);
     if (existingUser) {
       const country = getCountryByName(existingUser.nationality || 'Cameroon');
@@ -255,35 +178,21 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         confirmPin: '',
         nationality: country.name,
         town: existingUser.town || country.towns[0] || 'Bamenda',
-        // Reuse the real photo already uploaded during simple registration;
-        // never pre-fill from a default/Google avatar.
         profilePhotoUrl: existingRealPhoto ? (existingUser?.profilePicture || '') : '',
         bio: existingUser.bio || '',
         relationshipIntentions: existingUser.relationshipIntentions || ['Relationship']
       }));
     }
-  }, [isOpen, initialMode, existingUser]);
+  }, [isOpen, existingUser]);
 
   if (!isOpen) return null;
 
-  const activeNationality = mode === 'simple' ? simpleForm.nationality : formData.nationality;
-  const currentCountry: CountryData = getCountryByName(activeNationality);
+  const currentCountry: CountryData = getCountryByName(formData.nationality);
 
   const toggleLang = (target?: SupportedLanguage) => {
     const nextLang: SupportedLanguage = target || (lang === 'en' ? 'fr' : 'en');
     setLang(nextLang);
     setStoredLanguage(nextLang);
-    setSimpleForm(prev => ({ ...prev, language: nextLang }));
-  };
-
-  const handleSimpleCountryChange = (countryName: string) => {
-    const c = getCountryByName(countryName);
-    setSimpleForm(prev => ({
-      ...prev,
-      nationality: c.name,
-      town: c.towns[0] || 'Bamenda',
-      customTown: ''
-    }));
   };
 
   const handleCountryChange = (countryName: string) => {
@@ -314,129 +223,6 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       setFormData({ ...formData, relationshipIntentions: [...current, intent] });
     } else {
       setFormData({ ...formData, relationshipIntentions: [current[0], intent] });
-    }
-  };
-
-  // ================= SIMPLE REGISTRATION SUBMIT =================
-  const handleSimpleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanNickname = simpleForm.nickname.trim();
-    const cleanContact = simpleForm.contact.trim();
-    if (cleanNickname.length < 2) {
-      setError(lang === 'fr' ? 'Veuillez entrer un surnom (au moins 2 caractÃ¨res).' : 'Please enter your nickname (at least 2 characters).');
-      return;
-    }
-    const usernameCandidate = nicknameToUsername(cleanNickname);
-    if (usernameCandidate.length >= 3 && nicknameCheck.available === false) {
-      setError(
-        lang === 'fr'
-          ? `Ce pseudo est dÃ©jÃ  utilisÃ©. Choisissez-en un autre${nicknameCheck.suggestions.length ? ` : ${nicknameCheck.suggestions.join(' ou ')}` : ''}.`
-          : `That nickname is already taken. Please choose another${nicknameCheck.suggestions.length ? `: ${nicknameCheck.suggestions.join(' or ')}` : ''}.`
-      );
-      return;
-    }
-    if (!cleanContact) {
-      setError(lang === 'fr' ? 'Veuillez entrer votre email ou numÃ©ro de tÃ©lÃ©phone.' : 'Please enter your email or phone number.');
-      return;
-    }
-    const isEmail = cleanContact.includes('@');
-    if (isEmail) {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanContact.toLowerCase())) {
-        setError(lang === 'fr' ? 'Adresse email invalide.' : 'Please enter a valid email address.');
-        return;
-      }
-    } else {
-      const digits = cleanContact.replace(/[^0-9]/g, '');
-      if (digits.length < 6) {
-        setError(lang === 'fr' ? 'NumÃ©ro de tÃ©lÃ©phone invalide.' : 'Please enter a valid phone number.');
-        return;
-      }
-    }
-
-    if (simpleForm.password.length < 10) {
-      setError(lang === 'fr' ? 'Le mot de passe doit contenir au moins 10 caractÃ¨res.' : 'Password must be at least 10 characters.');
-      return;
-    }
-        if (!simplePhotoUrl) {
-      setError(lang === 'fr'
-        ? 'Veuillez ajouter une photo de profil pour continuer.'
-        : 'Please upload a profile photo to continue.');
-      return;
-    }
-if (simpleForm.password !== simpleForm.confirmPassword) {
-      setError(lang === 'fr' ? 'Les mots de passe ne correspondent pas.' : 'Passwords do not match.');
-      return;
-    }
-
-    const country = getCountryByName(simpleForm.nationality);
-    const finalTown = simpleForm.town === 'custom' ? (simpleForm.customTown.trim() || country.towns[0]) : simpleForm.town;
-    setIsSubmitting(true);
-    try {
-      const response = await fetch('/api/auth/register', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          password: simpleForm.password,
-          profile: {
-            fullName: cleanNickname,
-            displayName: cleanNickname,
-            username: usernameCandidate.length >= 3 ? usernameCandidate : undefined,
-            email: isEmail ? cleanContact.toLowerCase() : '',
-            phoneNumber: isEmail ? '' : cleanContact,
-            nationality: country.name,
-            countryCode: country.code,
-            currency: country.currency,
-            preferredLanguage: simpleForm.language,
-            town: finalTown,
-profilePicture: simplePhotoUrl,
-            photos: [simplePhotoUrl],
-            bio: simpleForm.language === 'fr' ? 'Nouveau membre sur la plateforme.' : 'New community member.',
-            interests: ['Networking', 'Travel'],
-            relationshipIntention: 'Networking',
-            relationshipIntentions: ['Networking'],
-            registrationTier: 'simple',
-            referralCode: new URLSearchParams(window.location.search).get('ref') || ''
-          }
-        })
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data?.authenticated || !data?.user?.id) {
-        setError(data?.error || (lang === 'fr' ? 'Impossible de crÃ©er le compte.' : 'Unable to create your account.'));
-        return;
-      }
-      setStoredLanguage(simpleForm.language);
-      setLang(simpleForm.language);
-      onRegistered(data.user as UserProfile);
-    } catch {
-      setError(lang === 'fr' ? 'Erreur rÃ©seau pendant lâ€™inscription.' : 'Network error during registration.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleGoogleCredential = async (credential: string) => {
-    setError(null);
-    setIsSubmitting(true);
-    try {
-      const response = await fetch('/api/auth/google', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential, language: simpleForm.language, referralCode: new URLSearchParams(window.location.search).get('ref') || '' })
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data?.authenticated || !data?.user?.id) {
-        setError(data?.error || (lang === 'fr' ? 'Connexion Google impossible.' : 'Google sign-in failed.'));
-        return;
-      }
-      setStoredLanguage(simpleForm.language);
-      setLang(simpleForm.language);
-      onRegistered(data.user as UserProfile);
-    } catch {
-      setError(lang === 'fr' ? 'Erreur rÃ©seau lors de la connexion Google.' : 'Network error during Google sign-in.');
-    } finally {
-      setIsSubmitting(false);
     }
   };
 
@@ -566,14 +352,15 @@ profilePicture: simplePhotoUrl,
     setIsSubmitting(true);
     setError(null);
     try {
-      const response = await fetch(existingUser ? '/api/auth/profile' : '/api/auth/register', {
+      if (!existingUser) return;
+      const response = await fetch('/api/auth/profile', {
         method: existingUser ? 'PUT' : 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(existingUser ? { profile } : { profile, password: generatedPassword })
+        body: JSON.stringify({ profile })
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data?.user?.id || (existingUser ? !data.authenticated : !data.authenticated)) {
+      if (!response.ok || !data?.user?.id || !data.authenticated) {
         setError(data?.error || (lang === 'fr' ? 'Impossible de terminer lâ€™inscription.' : 'Unable to complete registration.'));
         return;
       }
@@ -596,20 +383,16 @@ profilePicture: simplePhotoUrl,
         <div className="flex items-center justify-between pb-3 border-b border-[#EFE3DB]">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#F73B66] via-[#FF5864] to-[#FF874F] flex items-center justify-center text-white font-black text-sm shadow-xs">
-              {mode === 'simple' ? <Zap size={15} /> : <Crown size={15} />}
+              <Crown size={15} />
             </div>
             <div>
               <h2 className="text-base font-extrabold text-[#2D151E]">
-                {mode === 'upgrade'
-                  ? (lang === 'fr' ? 'ComplÃ©ter le profil' : 'Complete Full Registration')
-                  : mode === 'simple'
-                  ? (lang === 'fr' ? 'Inscription Rapide' : 'Simple Registration')
-                  : (lang === 'fr' ? 'Inscription ComplÃ¨te' : 'Full Registration')}
+                {lang === 'fr' ? 'Inscription Complète' : 'Complete Full Registration'}
               </h2>
               <p className="text-[10px] text-[#8A767E]">
-                {mode === 'simple'
-                  ? (lang === 'fr' ? 'AccÃ¨s rapide aux discussions, trajets, avis & favoris' : 'Quick access to chat, saves, reviews & ride bookings')
-                  : (lang === 'fr' ? 'ComplÃ©tez votre profil pour publier des emplois et services' : 'Complete your profile to post Jobs & Services')}
+                {lang === 'fr'
+                  ? 'Ajoutez votre empreinte vocale pour utiliser Match.'
+                  : 'Add your voice intro to unlock the Match section.'}
               </p>
             </div>
           </div>
@@ -630,47 +413,10 @@ profilePicture: simplePhotoUrl,
               onClick={onClose}
               className="text-[#8A767E] hover:text-[#2D151E] text-xs font-bold px-2 py-1 rounded-full hover:bg-[#FAF4F0] cursor-pointer"
             >
-              âœ•
+              ✕
             </button>
           </div>
         </div>
-
-        {/* Mode Switcher (unless upgrading existing simple account) */}
-        {mode !== 'upgrade' && (
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#FAF4F0] border border-[#E5D7CE]">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('simple');
-                setError(null);
-              }}
-              className={`py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                mode === 'simple'
-                  ? 'bg-white text-[#2D151E] shadow-xs border border-[#EFE3DB]'
-                  : 'text-[#8A767E] hover:text-[#2D151E]'
-              }`}
-            >
-              <Zap size={13} className="text-[#FF4A70]" />
-              <span>{lang === 'fr' ? 'Simple (Rapide)' : 'Simple (Quick)'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('full');
-                setStep(1);
-                setError(null);
-              }}
-              className={`py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                mode === 'full'
-                  ? 'bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white shadow-xs'
-                  : 'text-[#8A767E] hover:text-[#2D151E]'
-              }`}
-            >
-              <Crown size={13} />
-              <span>{lang === 'fr' ? 'ComplÃ¨te' : 'Full'}</span>
-            </button>
-          </div>
-        )}
 
         {error && (
           <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
@@ -678,253 +424,15 @@ profilePicture: simplePhotoUrl,
           </div>
         )}
 
-        {/* ================= SIMPLE REGISTRATION FORM ================= */}
-        {mode === 'simple' && (
-          <>
-            {googleClientId && (
-              <div className="space-y-2 pb-3 border-b border-[#EFE3DB]">
-                <GoogleSignInButton
-                  clientId={googleClientId}
-                  onCredential={handleGoogleCredential}
-                  disabled={isSubmitting}
-                />
-                <p className="text-center text-[10px] text-[#8A767E]">
-                  {lang === 'fr'
-                    ? 'Un compte simple est crÃ©Ã© avec votre email Google vÃ©rifiÃ©.'
-                    : 'A simple account is created with your verified Google email.'}
-                </p>
-              </div>
-            )}
-            {googleClientId && (
-              <div className="flex items-center gap-2 py-1">
-                <div className="h-px flex-1 bg-[#EFE3DB]" />
-                <span className="text-[10px] font-bold uppercase text-[#8A767E]">
-                  {lang === 'fr' ? 'ou' : 'or'}
-                </span>
-                <div className="h-px flex-1 bg-[#EFE3DB]" />
-              </div>
-            )}
-            <form onSubmit={handleSimpleSubmit} className="space-y-3.5">
-            <div>
-              <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                {lang === 'fr' ? 'Surnom / Pseudo' : 'Nickname'}
-              </label>
-              <div className="relative">
-                <User size={14} className="absolute left-3 top-3 text-[#8A767E]" />
-                <input
-                  type="text"
-                  required
-                  minLength={2}
-                  value={simpleForm.nickname}
-                  onChange={(e) => setSimpleForm({ ...simpleForm, nickname: e.target.value })}
-                  placeholder={lang === 'fr' ? 'ex: Sparky237' : 'e.g. Sparky237'}
-                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
-                />
-              </div>
-              {nicknameToUsername(simpleForm.nickname).length >= 3 && (
-                <div className="mt-1.5 text-[10px] flex flex-wrap items-center gap-1.5">
-                  {nicknameCheck.checking && (
-                    <span className="text-[#8A767E]">
-                      {lang === 'fr' ? 'VÃ©rification du pseudoâ€¦' : 'Checking nicknameâ€¦'}
-                    </span>
-                  )}
-                  {!nicknameCheck.checking && nicknameCheck.available === true && (
-                    <span className="text-emerald-600 font-bold">
-                      âœ“ {lang === 'fr' ? 'Pseudo disponible' : 'Nickname available'}
-                    </span>
-                  )}
-                  {!nicknameCheck.checking && nicknameCheck.available === false && (
-                    <>
-                      <span className="text-rose-600 font-bold">
-                        {lang === 'fr' ? 'DÃ©jÃ  utilisÃ©. Essayez :' : 'Already taken. Try:'}
-                      </span>
-                      {nicknameCheck.suggestions.map((suggestion) => (
-                        <button
-                          key={suggestion}
-                          type="button"
-                          onClick={() => setSimpleForm((prev) => ({ ...prev, nickname: suggestion }))}
-                          className="px-2 py-0.5 rounded-full border border-[#FF4A70] text-[#FF4A70] font-bold cursor-pointer"
-                        >
-                          {suggestion}
-                        </button>
-                      ))}
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                {lang === 'fr' ? 'Photo de profil (obligatoire)' : 'Profile photo (required)'}
-              </label>
-              <label className="flex items-center gap-2 bg-[#FAF4F0] border border-dashed border-[#E5D7CE] hover:border-[#FF4A70] rounded-xl py-2.5 px-3 text-xs text-[#5C454F] cursor-pointer transition">
-                <Camera size={14} className="text-[#FF4A70] shrink-0" />
-                <span className="truncate">
-                  {simplePhotoUrl
-                    ? (lang === 'fr' ? 'Photo ajoutee' : 'Photo added')
-                    : (lang === 'fr' ? 'Ajouter une photo' : 'Upload a photo')}
-                </span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    void processAndUploadMediaFile(file, { publicUpload: true }).then((url) => {
-                      if (url) setSimplePhotoUrl(url);
-                    });
-                  }}
-                />
-              </label>
-              <p className="text-[10px] text-[#8A767E] mt-1 leading-relaxed">
-                {lang === 'fr'
-                  ? "Ajoute une vraie photo pour apparaitre sur Discover. Termine l'inscription complete pour debloquer messages, likes et appels."
-                  : "Add a real photo to appear on Discover. Complete full registration to unlock messages, likes and calls."}
-              </p>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                {lang === 'fr' ? 'Email ou NumÃ©ro de TÃ©lÃ©phone' : 'Email or Phone Number'}
-              </label>
-              <div className="relative">
-                <Mail size={14} className="absolute left-3 top-3 text-[#8A767E]" />
-                <input
-                  type="text"
-                  required
-                  value={simpleForm.contact}
-                  onChange={(e) => setSimpleForm({ ...simpleForm, contact: e.target.value })}
-                  placeholder="you@email.com or +237 671..."
-                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70]"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  {lang === 'fr' ? 'Pays' : 'Country'}
-                </label>
-                <select
-                  value={simpleForm.nationality}
-                  onChange={(e) => handleSimpleCountryChange(e.target.value)}
-                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 px-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70] cursor-pointer"
-                >
-                  {COUNTRIES.map(c => (
-                    <option key={c.code} value={c.name}>
-                      {c.flag} {c.name} ({c.currency})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  {lang === 'fr' ? `Ville (${currentCountry.name})` : `Town (${currentCountry.name})`}
-                </label>
-                <select
-                  value={simpleForm.town}
-                  onChange={(e) => setSimpleForm({ ...simpleForm, town: e.target.value as TownLocation })}
-                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 px-3 text-xs text-[#2D151E] focus:outline-none focus:border-[#FF4A70] cursor-pointer"
-                >
-                  {currentCountry.towns.map(t => (
-                    <option key={t} value={t}>{t}</option>
-                  ))}
-                  <option value="custom">{lang === 'fr' ? 'Autre ville...' : 'Other City...'}</option>
-                </select>
-                {simpleForm.town === 'custom' && (
-                  <input
-                    type="text"
-                    required
-                    value={simpleForm.customTown}
-                    onChange={(e) => setSimpleForm({ ...simpleForm, customTown: e.target.value })}
-                    placeholder={lang === 'fr' ? 'Nom de la ville' : 'Enter town name'}
-                    className="mt-1.5 w-full bg-[#FAF4F0] border border-[#FF4A70] rounded-xl py-2 px-3 text-xs text-[#2D151E]"
-                  />
-                )}
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                {lang === 'fr' ? 'Langue prÃ©fÃ©rÃ©e' : 'Preferred Language'}
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                {(['en', 'fr'] as SupportedLanguage[]).map(code => (
-                  <button
-                    key={code}
-                    type="button"
-                    onClick={() => toggleLang(code)}
-                    className={`py-2 px-3 rounded-xl border text-xs font-bold cursor-pointer transition ${
-                      simpleForm.language === code
-                        ? 'bg-[#FF4A70] text-white border-[#FF4A70]'
-                        : 'bg-[#FAF4F0] text-[#5C454F] border-[#E5D7CE]'
-                    }`}
-                  >
-                    {code === 'en' ? 'English (EN)' : 'FranÃ§ais (FR)'}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  {lang === 'fr' ? 'Mot de passe (10+ car.)' : 'Password (10+ chars)'}
-                </label>
-                <div className="relative">
-                  <Lock size={14} className="absolute left-3 top-3 text-[#8A767E]" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    minLength={10}
-                    value={simpleForm.password}
-                    onChange={(e) => setSimpleForm({ ...simpleForm, password: e.target.value })}
-                    placeholder="â€¢â€¢â€¢â€¢â€¢â€¢"
-                    className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 pl-9 pr-9 text-xs text-[#2D151E]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-2.5 text-[#8A767E] cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#2D151E] mb-1">
-                  {lang === 'fr' ? 'Confirmer mot de passe' : 'Confirm Password'}
-                </label>
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  minLength={10}
-                  value={simpleForm.confirmPassword}
-                  onChange={(e) => setSimpleForm({ ...simpleForm, confirmPassword: e.target.value })}
-                  placeholder="â€¢â€¢â€¢â€¢â€¢â€¢"
-                  className="w-full bg-[#FAF4F0] border border-[#E5D7CE] rounded-xl py-2.5 px-3 text-xs text-[#2D151E]"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs shadow-md shadow-rose-500/20 transition cursor-pointer flex items-center justify-center gap-2"
-            >
-              <span>{lang === 'fr' ? 'CrÃ©er mon compte rapide' : 'Create Simple Account'}</span>
-              <ArrowRight size={14} />
-            </button>
-            </form>
-          </>
+        {!existingUser && (
+          <div className="p-3 rounded-2xl bg-[#FFF8F5] border border-[#F1D7CB] text-[#5C454F] text-xs font-semibold">
+            {lang === 'fr'
+              ? 'Connectez-vous avec Google pour terminer votre inscription complète.'
+              : 'Sign in with Google before completing full registration.'}
+          </div>
         )}
 
         {/* ================= FULL / UPGRADE REGISTRATION ================= */}
-        {mode !== 'simple' && (
-          <>
             <div className="flex items-center justify-between text-xs font-bold text-[#8A767E] px-1">
               <div className="flex items-center gap-2">
                 <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs ${
@@ -979,7 +487,7 @@ profilePicture: simplePhotoUrl,
                   <div>
                     <label className="block text-xs font-semibold text-[#2D151E] mb-1">
                       {existingRealPhoto
-                        ? (lang === 'fr' ? 'Photo de profil (d?j? enregistr?e)' : 'Profile photo (already saved)')
+                        ? (lang === 'fr' ? 'Photo de profil (déjà enregistrée)' : 'Profile photo (already saved)')
                         : (lang === 'fr' ? 'Photo de Profil (Obligatoire)' : 'Profile Photo (Required)')}
                     </label>
                     <label className="flex items-center gap-2 bg-[#FAF4F0] border border-dashed border-[#E5D7CE] hover:border-[#FF4A70] rounded-xl py-2 px-3 text-xs text-[#5C454F] cursor-pointer transition">
@@ -1008,10 +516,10 @@ profilePicture: simplePhotoUrl,
                     <p className="text-[10px] text-[#8A767E] mt-1">
                       {existingRealPhoto
                         ? (lang === 'fr'
-                          ? 'Votre photo d?inscription simple est conserv?e ? inutile de la t?l?verser ? nouveau.'
-                          : 'Your simple-registration photo is kept ? no need to upload it again.')
+                          ? 'Votre photo est conservée : inutile de la téléverser à nouveau.'
+                          : 'Your photo is kept — no need to upload it again.')
                         : (lang === 'fr'
-                          ? 'Vous pourrez ajouter d?autres photos ? votre profil apr?s l?inscription.'
+                          ? 'Vous pourrez ajouter d’autres photos à votre profil après l’inscription.'
                           : 'You can add more photos to your profile after registration.')}
                     </p>
                   </div>
@@ -1235,22 +743,6 @@ profilePicture: simplePhotoUrl,
                   </div>
                 </div>
 
-                {!existingUser && (
-                  <div className="bg-[#FAF4F0] border border-[#E5D7CE] rounded-2xl p-3 space-y-1">
-                    <div className="flex items-center gap-1.5 text-[#FF4A70] text-xs font-bold">
-                      <Crown size={14} />
-                      <span>{lang === 'fr' ? 'Code de parrainage (Optionnel)' : 'Friend Referral Code (Optional)'}</span>
-                    </div>
-                    <input
-                      type="text"
-                      placeholder="e.g. BRANDON92"
-                      value={formData.referralCode}
-                      onChange={(e) => setFormData({ ...formData, referralCode: e.target.value.toUpperCase() })}
-                      className="w-full bg-white border border-[#E5D7CE] rounded-xl p-2 text-xs font-mono font-bold text-[#2D151E] uppercase"
-                    />
-                  </div>
-                )}
-
                 <button
                   type="submit"
                   className="w-full py-3 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-xs shadow-md shadow-rose-500/20 transition cursor-pointer flex items-center justify-center gap-2"
@@ -1318,8 +810,6 @@ profilePicture: simplePhotoUrl,
                 </div>
               </div>
             )}
-          </>
-        )}
       </div>
     </div>
   );

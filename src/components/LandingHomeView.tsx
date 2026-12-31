@@ -13,10 +13,10 @@ import {
 import { UserProfile } from '../types';
 import { useTranslation } from '../utils/i18n';
 import { PWAInstallButton } from './PWAInstallButton';
-import { GoogleSignInButton } from './GoogleSignInButton';
+import { GoogleSignInAction } from './GoogleSignInAction';
 
 interface LandingHomeViewProps {
-  onOpenRegister: (mode?: 'simple' | 'full') => void;
+  onOpenRegister: () => void;
   onLoginSuccess: (user: UserProfile) => void;
   onBrowseTravel?: () => void;
   onBrowseJobs?: () => void;
@@ -39,7 +39,6 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
   const [googleBusy, setGoogleBusy] = useState(false);
 
   useEffect(() => {
-    if (!isLoginModalOpen) return;
     let active = true;
     fetch('/api/auth/config', { credentials: 'same-origin', cache: 'no-store' })
       .then((response) => response.json().catch(() => ({})))
@@ -56,7 +55,7 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
     return () => {
       active = false;
     };
-  }, [isLoginModalOpen]);
+  }, []);
 
   const handleGoogleCredential = async (credential: string) => {
     setGoogleBusy(true);
@@ -273,41 +272,40 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
               </div>
             </div>
 
-            {/* ACCOUNT REGISTRATION OPTIONS */}
+            {/* GOOGLE-ONLY REGISTRATION */}
             <div className="bg-white rounded-[26px] border border-[#EFE3DB] p-4 shadow-sm space-y-2.5">
               <PWAInstallButton variant="banner" />
-
-              <button
-                type="button"
-                onClick={() => onOpenRegister('simple')}
-                className="w-full py-3.5 px-5 rounded-full bg-gradient-to-r from-[#F73B66] via-[#FF5864] to-[#FF874F] hover:opacity-95 text-white font-extrabold text-sm shadow-lg shadow-rose-500/25 transition cursor-pointer flex items-center justify-center gap-2"
-              >
-                <Zap size={16} />
-                <span>{t.simpleRegisterTitle}</span>
-              </button>
-              <p className="text-[11px] text-center text-[#7A666F]">
-                {t.simpleRegisterDesc}
-              </p>
-
-              <button
-                type="button"
-                onClick={() => onOpenRegister('full')}
-                className="w-full py-3.5 px-5 rounded-full bg-[#2D151E] hover:bg-black text-white font-extrabold text-sm shadow-sm transition cursor-pointer flex items-center justify-center gap-2"
-              >
-                <Crown size={15} className="text-amber-400" />
-                <span>{t.fullRegisterTitle}</span>
-              </button>
-              <p className="text-[11px] text-center text-[#7A666F]">
-                {t.fullRegisterDesc}
-              </p>
-
+              <div>
+                <h2 className="text-sm font-black text-[#2D151E]">
+                  {lang === 'fr' ? 'Rejoindre JudmiSpark' : 'Join JudmiSpark'}
+                </h2>
+                <p className="text-[11px] text-[#7A666F] mt-0.5">
+                  {lang === 'fr'
+                    ? 'Inscrivez-vous avec Google, puis ajoutez votre photo et votre ville.'
+                    : 'Sign up with Google, then add your photo and town to finish registration.'}
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <GoogleSignInAction
+                  onCredential={(credential) => void handleGoogleCredential(credential)}
+                  disabled={googleBusy}
+                  label="signup_with"
+                />
+                {googleClientId && (
+                  <p className="text-[10px] text-[#8A767E] text-center">
+                    {lang === 'fr'
+                      ? 'Photo de profil et ville demandées après Google.'
+                      : 'Profile photo and town are requested right after Google.'}
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => {
                   setLoginError(null);
                   setIsLoginModalOpen(true);
                 }}
-                className="w-full py-3 px-5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] font-extrabold text-xs border border-[#EADBD2] transition cursor-pointer text-center"
+                className="w-full py-2.5 px-5 rounded-full bg-[#FAF4F0] hover:bg-[#F2E7DF] text-[#2D151E] font-extrabold text-xs border border-[#EADBD2] transition cursor-pointer text-center"
               >
                 {lang === 'fr' ? 'J’ai déjà un compte' : 'I already have an account'}
               </button>
@@ -344,23 +342,20 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
               </div>
             )}
 
-            {googleClientId && (
-              <div className="space-y-2.5">
-                <GoogleSignInButton
-                  clientId={googleClientId}
-                  onCredential={handleGoogleCredential}
-                  disabled={googleBusy}
-                  label="signin_with"
-                />
-                <div className="flex items-center gap-2 py-0.5">
-                  <div className="h-px flex-1 bg-[#EFE3DB]" />
-                  <span className="text-[10px] font-bold uppercase text-[#8A767E]">
-                    {lang === 'fr' ? 'ou' : 'or'}
-                  </span>
-                  <div className="h-px flex-1 bg-[#EFE3DB]" />
-                </div>
+            <div className="space-y-2.5">
+              <GoogleSignInAction
+                onCredential={(credential) => void handleGoogleCredential(credential)}
+                disabled={googleBusy}
+                label="signin_with"
+              />
+              <div className="flex items-center gap-2 py-0.5">
+                <div className="h-px flex-1 bg-[#EFE3DB]" />
+                <span className="text-[10px] font-bold uppercase text-[#8A767E]">
+                  {lang === 'fr' ? 'ou connexion existante' : 'or existing member sign-in'}
+                </span>
+                <div className="h-px flex-1 bg-[#EFE3DB]" />
               </div>
-            )}
+            </div>
 
             <form onSubmit={handleEmailLogin} className="space-y-4">
               <div>
@@ -430,11 +425,11 @@ export const LandingHomeView: React.FC<LandingHomeViewProps> = ({
                 type="button"
                 onClick={() => {
                   setIsLoginModalOpen(false);
-                  onOpenRegister('simple');
+                  onOpenRegister();
                 }}
                 className="text-xs font-bold text-[#FF4A70] hover:underline cursor-pointer"
               >
-                {t.noAccount}
+                {lang === 'fr' ? 'Nouveau ? Inscription Google' : 'New here? Sign up with Google'}
               </button>
             </div>
           </div>

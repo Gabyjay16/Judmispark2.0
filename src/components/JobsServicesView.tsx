@@ -76,7 +76,7 @@ interface JobsServicesViewProps {
   initialThreadId?: string | null;
   onInitialThreadHandled?: () => void;
   onInitialJobHandled?: () => void;
-  onRequireRegistration?: (tier: 'simple' | 'full') => void;
+  onRequireRegistration?: (tier?: 'simple' | 'full') => void;
   onViewProfile?: (user: UserProfile) => void;
   onRefreshUser?: () => void;
 }
@@ -272,7 +272,7 @@ export const JobsServicesView: React.FC<JobsServicesViewProps> = ({
 
   const requireSimpleAccess = (): boolean => {
     if (isGuest) {
-      onRequireRegistration?.('simple');
+      onRequireRegistration?.();
       return false;
     }
     return true;

@@ -74,7 +74,7 @@ interface TravelViewProps {
   isGuest?: boolean;
   initialRideId?: string | null;
   onClearInitialRide?: () => void;
-  onRequireRegistration?: (tier: 'simple' | 'full') => void;
+  onRequireRegistration?: (tier?: 'simple' | 'full') => void;
   onRefreshUser?: () => void;
   onOpenKYC?: () => void;
 }
@@ -280,7 +280,7 @@ export const TravelView: React.FC<TravelViewProps> = ({
 
   const requireSimpleAccess = (): boolean => {
     if (isGuest) {
-      onRequireRegistration?.('simple');
+      onRequireRegistration?.();
       return false;
     }
     return true;

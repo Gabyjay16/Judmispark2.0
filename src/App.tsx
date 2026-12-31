@@ -32,6 +32,7 @@ import { AdminView } from './components/AdminView';
 import { ChatModal } from './components/ChatModal';
 import { WebRTCCallModal } from './components/WebRTCCallModal';
 import { RegistrationModal } from './components/RegistrationModal';
+import { GoogleRegistrationModal } from './components/GoogleRegistrationModal';
 import { VoiceReportModal } from './components/VoiceReportModal';
 import { GiftSparkModal } from './components/GiftSparkModal';
 import { ProfileDetailModal } from './components/ProfileDetailModal';
@@ -185,10 +186,8 @@ export default function App() {
   const [walletInitialTab, setWalletInitialTabState] = useState<WalletTabType>(readSavedWalletTab);
 
   // Modals state
-  const [registrationModal, setRegistrationModal] = useState<{
-    open: boolean;
-    mode: 'simple' | 'full' | 'upgrade';
-  }>({ open: false, mode: 'simple' });
+  const [registrationModal, setRegistrationModal] = useState(false);
+  const [googleRegistrationOpen, setGoogleRegistrationOpen] = useState(false);
   const [isReferralPromoOpen, setIsReferralPromoOpen] = useState(false);
   const [isKYCOpen, setIsKYCOpen] = useState(false);
   const [isSupportChatOpen, setIsSupportChatOpen] = useState(false);
@@ -309,7 +308,7 @@ export default function App() {
       isKYCOpen,
       isSupportChatOpen,
       isReferralPromoOpen,
-      registrationOpen: registrationModal.open
+      registrationOpen: registrationModal || googleRegistrationOpen
     };
   }, [
     activeChat,
@@ -320,7 +319,8 @@ export default function App() {
     isKYCOpen,
     isSupportChatOpen,
     isReferralPromoOpen,
-    registrationModal.open
+    registrationModal,
+    googleRegistrationOpen
   ]);
 
   // Prevent browser/device Back button from logging out the user
@@ -337,7 +337,9 @@ export default function App() {
       const m = modalsStateRef.current;
       // Close any open modal first before changing tab, and never log out
       if (m.registrationOpen) {
-        setRegistrationModal({ open: false, mode: 'simple' });
+        setRegistrationModal(false);
+      } else if (googleRegistrationOpen) {
+        setGoogleRegistrationOpen(false);
       } else if (m.activeVoiceReport) {
         setActiveVoiceReport(null);
       } else if (m.activeGiftUser) {
@@ -531,6 +533,45 @@ export default function App() {
       }
     } catch {
       setSharedAuthError(lang === 'fr' ? 'Erreur r?seau lors de la connexion Google.' : 'Network error during Google sign-in.');
+    }
+  };
+
+  // Guest Google signup: auth first, then ProfileCompletionGate collects the
+  // required real photo and town. Full registration for Match comes afterwards.
+  const handleGuestGoogleCredential = async (credential: string) => {
+    try {
+      const response = await fetch('/api/auth/google', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          credential,
+          language: lang,
+          referralCode: new URLSearchParams(window.location.search).get('ref') || ''
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      const user = data?.user as UserProfile | undefined;
+      if (!response.ok || !user?.id || !data?.authenticated) return;
+      setCurrentUser(user);
+      setIsLoggedIn(true);
+      setGoogleRegistrationOpen(false);
+      if (user.preferredLanguage) setLanguage(user.preferredLanguage);
+      refreshData(user);
+      if (pendingSharedJobIdRef.current) {
+        setJobsInitialJobId(pendingSharedJobIdRef.current);
+        pendingSharedJobIdRef.current = null;
+        setActiveTab('jobs');
+      } else if (pendingGroupCodeRef.current) {
+        setDjangiInitialGroupCode(pendingGroupCodeRef.current);
+        pendingGroupCodeRef.current = null;
+        setActiveTab('djangi');
+      } else {
+        setActiveTab('discover');
+      }
+      setGuestBrowseView('home');
+    } catch {
+      // GoogleRegistrationModal shows the error state on failure.
     }
   };
 
@@ -756,7 +797,7 @@ export default function App() {
   // worker's version on startup and force one update + reload when stale.
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
-    const EXPECTED_SW_VERSION = 'jp-v24';
+    const EXPECTED_SW_VERSION = 'jp-v25';
     const CHECKED_KEY = `jp_sw_version_checked_${EXPECTED_SW_VERSION}`;
     const verifyServiceWorker = async () => {
       const controller = navigator.serviceWorker.controller;
@@ -1440,7 +1481,7 @@ export default function App() {
       <div className="min-h-[var(--app-vh,100dvh)] bg-[#FAF4F0] text-[#2D151E] flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
         {guestBrowseView === 'home' ? (
           <LandingHomeView
-            onOpenRegister={(mode = 'simple') => setRegistrationModal({ open: true, mode })}
+            onOpenRegister={() => setGoogleRegistrationOpen(true)}
             onLoginSuccess={(user) => {
               setCurrentUser(user);
               if (user.preferredLanguage) {
@@ -1492,10 +1533,10 @@ export default function App() {
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setRegistrationModal({ open: true, mode: 'simple' })}
+                    onClick={() => setGoogleRegistrationOpen(true)}
                     className="py-1.5 px-3.5 rounded-full bg-gradient-to-r from-[#F73B66] to-[#FF874F] text-white text-xs font-extrabold cursor-pointer shadow-xs"
                   >
-                    {t.simpleRegisterBtn}
+                    {lang === 'fr' ? 'Inscription Google' : 'Sign up with Google'}
                   </button>
                 </div>
               </div>
@@ -1506,9 +1547,7 @@ export default function App() {
                 <TravelView
                   currentUser={GUEST_VIEW_USER}
                   isGuest={true}
-                  onRequireRegistration={(tier) =>
-                    setRegistrationModal({ open: true, mode: tier || 'simple' })
-                  }
+                  onRequireRegistration={() => setGoogleRegistrationOpen(true)}
                 />
               ) : (
                 <JobsServicesView
@@ -1516,45 +1555,32 @@ export default function App() {
                   isGuest={true}
                   initialJobId={jobsInitialJobId}
                   onInitialJobHandled={() => setJobsInitialJobId(null)}
-                  onRequireRegistration={(tier) =>
-                    setRegistrationModal({ open: true, mode: tier || 'simple' })
-                  }
+                  onRequireRegistration={() => setGoogleRegistrationOpen(true)}
                 />
               )}
             </main>
           </div>
         )}
 
-        <RegistrationModal
-          isOpen={registrationModal.open}
-          initialMode={registrationModal.mode}
-          onClose={() => setRegistrationModal({ open: false, mode: 'simple' })}
+        <GoogleRegistrationModal
+          isOpen={googleRegistrationOpen}
+          onClose={() => setGoogleRegistrationOpen(false)}
           onRegistered={(user) => {
             setCurrentUser(user);
-            if (user.preferredLanguage) {
-              setLanguage(user.preferredLanguage);
-            }
+            if (user.preferredLanguage) setLanguage(user.preferredLanguage);
             setIsLoggedIn(true);
-            setRegistrationModal({ open: false, mode: 'simple' });
+            setGoogleRegistrationOpen(false);
             refreshData(user);
-            if (guestBrowseView === 'travel') {
-              setActiveTab('travel');
-            } else if (guestBrowseView === 'jobs') {
-              setActiveTab('jobs');
-            } else {
-              setActiveTab('discover');
-            }
-            // Return to the shared job card after registering (Google auth or
-            // simple signup), so a guest who tapped Apply lands back on it.
             if (pendingSharedJobIdRef.current) {
               setJobsInitialJobId(pendingSharedJobIdRef.current);
               pendingSharedJobIdRef.current = null;
               setActiveTab('jobs');
-            }
-            if (pendingGroupCodeRef.current) {
+            } else if (pendingGroupCodeRef.current) {
               setDjangiInitialGroupCode(pendingGroupCodeRef.current);
               pendingGroupCodeRef.current = null;
               setActiveTab('djangi');
+            } else {
+              setActiveTab('discover');
             }
             setGuestBrowseView('home');
           }}
@@ -1807,7 +1833,7 @@ export default function App() {
             onOpenChat={(conv, other) => setActiveChat({ conversation: conv, otherUser: other })}
             onOpenProfile={(user) => setActiveProfileDetail(user)}
             onOpenPremium={() => setIsReferralPromoOpen(true)}
-            onUpgradeFullRegistration={() => setRegistrationModal({ open: true, mode: 'upgrade' })}
+            onUpgradeFullRegistration={() => setRegistrationModal(true)}
           />
         )}
 
@@ -1896,7 +1922,7 @@ export default function App() {
             onInitialThreadHandled={() => setJobsInitialThreadId(null)}
             onInitialJobHandled={() => setJobsInitialJobId(null)}
             onRequireRegistration={(tier) =>
-              setRegistrationModal({ open: true, mode: tier === 'full' ? 'upgrade' : 'simple' })
+              setRegistrationModal(true)
             }
             onViewProfile={(user) => setActiveProfileDetail(user)}
             onRefreshUser={refreshData}
@@ -1911,7 +1937,7 @@ export default function App() {
             onRefreshUser={refreshData}
             onOpenKYC={() => setIsKYCOpen(true)}
             onRequireRegistration={(tier) =>
-              setRegistrationModal({ open: true, mode: tier === 'full' ? 'upgrade' : 'simple' })
+              setRegistrationModal(true)
             }
           />
         )}
@@ -1933,7 +1959,7 @@ export default function App() {
             initialGroupCode={djangiInitialGroupCode}
             onInitialGroupHandled={() => setDjangiInitialGroupCode(null)}
             onRequireRegistration={(tier) =>
-              setRegistrationModal({ open: true, mode: tier === 'full' ? 'upgrade' : 'simple' })
+              setRegistrationModal(true)
             }
             onRefreshUser={refreshData}
           />
@@ -1958,7 +1984,7 @@ export default function App() {
             onOpenReferralPromo={() => setIsReferralPromoOpen(true)}
             onOpenKYC={() => setIsKYCOpen(true)}
             onOpenSupportChat={() => setIsSupportChatOpen(true)}
-            onUpgradeFullRegistration={() => setRegistrationModal({ open: true, mode: 'upgrade' })}
+            onUpgradeFullRegistration={() => setRegistrationModal(true)}
           />
         )}
 
@@ -2123,17 +2149,17 @@ export default function App() {
       )}
 
       <RegistrationModal
-        isOpen={registrationModal.open}
-        initialMode={registrationModal.mode}
-        existingUser={registrationModal.mode === 'upgrade' ? currentUser : null}
-        onClose={() => setRegistrationModal({ open: false, mode: 'simple' })}
+        isOpen={registrationModal}
+        initialMode="upgrade"
+        existingUser={currentUser}
+        onClose={() => setRegistrationModal(false)}
         onRegistered={(user) => {
           setCurrentUser(user);
           if (user.preferredLanguage) {
             setLanguage(user.preferredLanguage);
           }
           setIsLoggedIn(true);
-          setRegistrationModal({ open: false, mode: 'simple' });
+          setRegistrationModal(false);
           refreshData(user);
           showToast(
             user.registrationTier === 'full'

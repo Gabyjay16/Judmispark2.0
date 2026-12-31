@@ -86,7 +86,7 @@ export const ProfileCompletionGate: React.FC<ProfileCompletionGateProps> = ({
           </h1>
           <p className="text-xs text-[#7A666F] leading-relaxed">
             {txText(
-              'Complete the missing details so members can find you on Discover. If you already uploaded a photo, keep it?there is no need to upload it again.',
+              'Upload a real profile photo and choose your town. That completes your Google registration and puts you on Discover. You can add your voice intro later to unlock Match.',
               'Votre photo Google ne peut pas être utilisée. Téléversez une vraie photo de profil et choisissez votre ville pour apparaître sur Discover.'
             )}
           </p>
@@ -99,7 +99,7 @@ export const ProfileCompletionGate: React.FC<ProfileCompletionGateProps> = ({
                 <img src={existingPhoto} alt="Your profile" className="w-14 h-14 rounded-xl object-cover shrink-0" />
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-extrabold text-[#2D151E]">{txText('Profile photo saved', 'Photo de profil enregistr?e')}</p>
-                  <p className="text-[10px] text-[#7A666F] mt-0.5">{txText('You already uploaded this during simple registration. No need to upload it again.', 'Vous l?avez d?j? t?l?vers?e lors de l?inscription simple. Aucun nouveau t?l?versement n?cessaire.')}</p>
+                  <p className="text-[10px] text-[#7A666F] mt-0.5">{txText('You already uploaded this photo. No need to upload it again.', 'Votre photo enregistr?e sera utilis?e.')}</p>
                 </div>
                 <Check size={17} className="text-emerald-600 shrink-0" />
               </div>
