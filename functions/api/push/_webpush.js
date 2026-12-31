@@ -309,11 +309,11 @@ export async function notifyUser(env, appUserId, payload) {
         WHERE app_user_id = ? AND tag = ? LIMIT 1`
     ).bind(appUserId, `sent:${dedupeKey}`).first().catch(() => null);
     if (deliveredBefore) {
-      return { delivered: 0, subscriptions: (subs.results || []).length, deduped: true };
+      return { delivered: 0, subscriptions: (subs.results || []).length, deduped: true, suppressed: true };
     }
     const claimed = await claimDedupeMarker(env, appUserId, dedupeKey, conversationId).catch(() => true);
     if (!claimed) {
-      return { delivered: 0, subscriptions: (subs.results || []).length, deduped: true };
+      return { delivered: 0, subscriptions: (subs.results || []).length, deduped: true, suppressed: true };
     }
   }
 
